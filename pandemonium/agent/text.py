@@ -66,6 +66,14 @@ def passed_on(said):
     return m.groups() if m else None
 
 
+PASTED = re.compile(r'\s*<pasted_content id="([^"\n]{1,40})">\n?(.*?)\n?</pasted_content id="\1">\s*', re.S)
+
+
+def unpacked(said):
+    """Claude Code puts marks around long messages that arrive in one piece, as all of ours do. They are for the model, not for reading."""
+    return PASTED.sub(lambda m: "\n\n" + m.group(2) + "\n\n", said).strip() if "<pasted_content" in said else said
+
+
 def pictures(said):
     """What was said without the signs that stand for pictures, and how many there were."""
     said, n = re.subn(r"^\[(?:image|localImage)\]$\n?", "", said, flags=re.M)

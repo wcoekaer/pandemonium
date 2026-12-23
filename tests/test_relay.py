@@ -160,6 +160,23 @@ def test_how_a_talk_ends_early(tmp_path):
     world(tmp_path, work)
 
 
+def test_you_stop_it_at_the_last_moment(tmp_path):
+    async def work(h, r, here, far):
+        here.add("ann", "One?")
+        far.add("bob")
+        await r.pass_on({"a": A, "b": B, "rounds": 6})
+        far.reply("bob", "Yes")
+        watch = far.watch
+
+        async def slow(*a):
+            r.stop(r.all[0]["id"])
+            return await watch(*a)
+        far.watch = slow
+        await on(r)
+        assert here.sent == [] and r.all[0]["state"] == "stopped"
+    world(tmp_path, work)
+
+
 def test_who_may_and_what_is_written_down(tmp_path):
     key = lambda may: {"kind": "key", "may": may}
     assert web.allowed(key("work"), {"do": "pass_on"}) and not web.allowed(key("look"), {"do": "pass_on"}) and web.allowed(key("look"), {"do": "replay"})

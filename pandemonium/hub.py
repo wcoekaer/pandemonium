@@ -214,6 +214,7 @@ class Hub:
         self.log, self.history = Diary(config["data"] / "log", 90), Diary(config["data"] / "history", 14)
         self.known, self.told = {k: (s["st"], s["t"], s["p"]) for k, s in self.then(time.time()).items()}, {}      # what the history has written down last
         self.parts = []                                     # what builds on the hub: each may add to the state and hear about changes
+        self.broken = []
         self.dirty = asyncio.Event()
         self.book = config["data"] / "accounts.json"        # every account seen, with its last figures
         try:
@@ -278,7 +279,12 @@ class Hub:
             links += [dict(one, machine=x.id) for one in s.get("links") or []]
         out = {"machines": machines, "sessions": sessions, "links": links, "projects": [p["name"] for p in self.config["projects"]], "accounts": list(self.accounts.values()), "clashes": self.clashes()}
         for part in self.parts:
-            out.update(part.state())
+            try:
+                out.update(part.state())
+            except Exception:                   # one broken part must not take the whole page with it
+                if part not in self.broken:
+                    self.broken.append(part)
+                    log.exception("%s cannot say how it is", type(part).__name__)
         return out
 
     def session(self, machine, sid):

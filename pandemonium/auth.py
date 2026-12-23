@@ -72,7 +72,7 @@ class Slow(Exception):
         self.seconds = seconds
 
 
-LEVELS = ("look", "work", "all")
+LEVELS = ("brief", "look", "work", "all")
 
 
 class Gate:
@@ -134,7 +134,7 @@ class Gate:
             return self.add(device, address)
 
     def add(self, device, address="", kind="computer", may=""):
-        """`may` is what a key is good for: look, work or all."""
+        """`may` is what a key is good for: brief, look, work or all."""
         token, now = secrets.token_urlsafe(32), int(self.clock())
         self.devices[self.digest(token)] = {"id": secrets.token_hex(6), "name": device[:80] or "A computer", "kind": kind, "since": now, "seen": now, "address": address}
         if kind == "key":

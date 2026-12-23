@@ -63,12 +63,14 @@ export const missions = {
   id: null, at: null, full: null,
   sign: () => svg('svg', { class: 'g', viewBox: '0 0 18 18', 'aria-hidden': 'true' }, svg('path', { fill: 'none', stroke: 'currentColor', 'stroke-width': 1.6, d: 'M3 9h4M7 9l5-5M7 9l5 5' }), ...[[3, 9], [13, 4], [13, 14]].map(([x, y]) => svg('circle', { cx: x, cy: y, r: 2.6, fill: 'currentColor' }))),
   links: () => (A.missions || []).flatMap(m => m.tasks.flatMap(t => t.runs.filter(r => r.session && r.reviewer).map(r => ({ machine: m.places[t.place].machine, from: r.session, to: r.reviewer, at: A.now(), text: '' })))),
-  open(id) { if (this.id !== id) { this.id = id; this.at = null; this.full = null; } go('missions'); },
+  open(id) { this.want = id; this.turn(id); go('missions'); },
+  turn(id) { if (this.id !== id) { this.id = id; this.at = null; this.full = null; } },
   show() { this.update(); },
 
   update() {
     const list = A.missions || [];
-    if (!list.some(m => m.id === this.id)) { this.id = (list.find(needs) || list.find(m => !over(m)) || list[0])?.id || null; this.at = null; this.full = null; }
+    if (this.want && list.some(m => m.id === this.want)) { this.turn(this.want); this.want = null; }      // a new one arrives a moment after its number
+    if (!list.some(m => m.id === this.id)) this.turn((list.find(needs) || list.find(m => !over(m)) || list[0])?.id || null);
     const m = list.find(x => x.id === this.id), root = $('#mission');
     put($('#fleet'), JSON.stringify([list.map(x => [x.id, x.title, says(x), needs(x)]), this.id]), () => [h('button', { class: 'b holo', onclick: () => newMission() }, 'New mission'), list.map(x => h('button', { class: 'p ship ' + (needs(x) ? 'asks' : ''), 'aria-pressed': String(x.id === this.id), data: { s: x.id }, onclick: () => this.open(x.id) }, h('b', null, x.title), h('small', null, says(x))))]);
     if (!m) return put(root, 'none', () => h('div', { class: 'empty' }, h('h1', null, 'One goal, several agents'), h('p', { style: 'max-width:620px' }, 'A lead agent reads the code and splits your goal into tasks. You approve the plan. Agents then work at the same time, each in its own copy of the code. Every result is checked, and reviewed by the other kind of agent. Nothing reaches your branch without your click.'), h('div', null, h('button', { class: 'b holo', onclick: () => newMission() }, 'Start a mission'))));

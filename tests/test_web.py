@@ -219,7 +219,7 @@ def test_what_keys_may_do_and_the_log(tmp_path):
     async def work(s):
         await enter(s)
 
-        async def do(key=None, **d):
+        async def do(key=None, /, **d):
             async with s.http.post(s.url + "/api/do", json=d, headers=dict(s.origin, **({"Authorization": "Bearer " + key} if key else {}))) as r:
                 return await r.json()
         look, work_, all_ = [(await do(do="add_key", name="A " + may, may=may))["ok"]["key"] for may in ("look", "work", "all")]
@@ -230,7 +230,11 @@ def test_what_keys_may_do_and_the_log(tmp_path):
                 assert "ok" in await do(key, do=what, machine="a", session="s1", ask="q", option=0), what
             for what in refused + ("devices", "add_key", "sign_off", "sign_out", "sign_in", "add_profile", "remember"):
                 assert await do(key, do=what, machine="a", session="s1", name="x", may="all") == no, what
-        assert await do(work_, do="start", machine="a", mode="all") == no
+        for more in ({"do": "start", "mode": "all"}, {"do": "start", "mode": "bypassPermissions"}, {"do": "reopen", "mode": "bypassPermissions"}, {"do": "fork", "mode": ["all"]}, {"do": "start", "direct": "here"},
+                     {"do": "key", "key": "enter"}, {"do": "key", "key": "down"}, {"do": "key"}, {"do": "send", "text": " !rm x"}, {"do": "start", "text": "!rm x"},
+                     {"do": "send", "text": "\x01\n\u200b!rm x"}, {"do": "reopen", "text": "\uff01rm x"}):
+            assert await do(work_, machine="a", session="s1", **more) == no, more
+        assert "ok" in await do(work_, do="key", key="escape", machine="a", session="s1")
         async with s.http.post(s.url + "/api/paste?machine=a", data=b"x", headers=dict(s.origin, Authorization="Bearer " + look)) as r:
             assert r.status == 403
         with pytest.raises(WSServerHandshakeError) as e:
@@ -244,4 +248,25 @@ def test_what_keys_may_do_and_the_log(tmp_path):
         assert (last[0]["by"], last[0]["who"], last[0]["title"], last[0]["note"]) == ("you", "Laptop", "Fix the cart", "Do you want to proceed? make test: No")
         assert "private" not in json.dumps(notes) and "no such machine" in last[2]["error"] and [n["who"] for n in notes if n["by"] == "key" and n["do"] == "answer"] == ["A all"]
         assert not any(look in f.read_text() for f in (tmp_path / "log").iterdir())
+    site(tmp_path, work)
+
+
+def test_a_key_that_only_asks_what_needs_you(tmp_path):
+    async def work(s):
+        await enter(s)
+        async with s.http.post(s.url + "/api/do", json={"do": "add_key", "name": "Siri", "may": "brief"}, headers=s.origin) as r:
+            key = {"Authorization": "Bearer " + (await r.json())["ok"]["key"]}
+        async with ClientSession(connector=TCPConnector(ssl=False)) as phone:
+            async with phone.get(s.url + "/api/brief", headers=key) as r:
+                assert r.status == 200 and r.content_type == "text/plain" and "working" in await r.text()
+            async with phone.get(s.url + "/api/brief") as r:
+                assert r.status == 401
+            for what in ("state", "read", "brief", "log", "send"):
+                async with phone.post(s.url + "/api/do", json={"do": what, "machine": "a", "session": "s1"}, headers=dict(s.origin, **key)) as r:
+                    assert r.status == 403, what
+            for path in ("/api/me", "/ws", "/ws/terminal?machine=a&session=s1"):
+                async with phone.get(s.url + path, headers=dict(s.origin, **key)) as r:
+                    assert r.status == 403, path
+            async with phone.get(s.url + "/sw.js") as r:
+                assert r.status == 200 and "javascript" in r.headers["Content-Type"]
     site(tmp_path, work)

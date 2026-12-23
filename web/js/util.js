@@ -53,3 +53,6 @@ export const store = {
   get: k => { try { return localStorage.getItem(k); } catch { return null; } },
   set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* private window */ } },
 };
+
+// A device used with a finger: nothing may open its keyboard but a tap.
+export const TOUCH = matchMedia('(pointer:coarse)').matches;

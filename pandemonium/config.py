@@ -29,9 +29,14 @@ def load(path):
 def complete(c):
     if not isinstance(c, dict):
         raise Problem("The configuration must be a list of settings.")
-    c = dict({"listen": "0.0.0.0", "port": 8796, "names": [], "days": 30, "machines": [{"id": "here", "name": "This Mac"}], "projects": [], "folders": {}}, **c)
+    c = dict({"listen": "0.0.0.0", "port": 8796, "names": [], "days": 30, "machines": [{"id": "here", "name": "This Mac"}], "projects": [], "folders": {}, "quiet": "22:00-07:00"}, **c)
     c["user"] = c.get("user") or getpass.getuser()
     c["data"] = Path(os.path.expanduser(str(c.get("data") or DATA)))
+    if c["quiet"] and not isinstance(c["quiet"], list):
+        hours = re.match(r"^((?:[01]\d|2[0-3]):[0-5]\d)\s*-\s*((?:[01]\d|2[0-3]):[0-5]\d)$", str(c["quiet"]))
+        if not hours:
+            raise Problem("quiet needs hours such as 22:00-07:00, in quotes, or nothing for no quiet hours.")
+        c["quiet"] = list(hours.groups())
     seen = set()
     for m in c["machines"]:
         if not isinstance(m, dict) or not re.match(r"^[a-z0-9][a-z0-9-]*$", str(m.get("id") or "")):

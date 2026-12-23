@@ -33,7 +33,7 @@ export function talking() {
   const list = A.talks || [];
   return { mark: list.map(t => [t.id, t.left, t.state, t.error, t.turn]), build: () => list.map(t => {
     const side = x => { const s = A.by.get(x.machine + '/' + x.session); return h('div', { class: 'who' }, s ? glyph(s.tool) : null, s ? h('button', { onclick: () => openSession(s) }, h('b', null, s.title), place(s)) : h('span', null, x.title)); }, on = t.state === 'talking', done = t.of - t.left;
-    return h('div', { class: 'p q ' + (on ? 'live' : '') }, h('h3', null, on ? 'Two agents are talking' : t.state === 'done' ? 'Two agents have talked' : 'The talk has stopped'), side(t.a), side(t.b), h('p', { class: 'words' + (t.error ? ' bad' : '') }, t.error || `${done} of ${t.of} messages${on ? '' : '. The last one sums it up for you.'}`),
+    return h('div', { class: 'p q ' + (on ? 'live' : '') }, h('h3', null, on ? 'Two agents are talking' : t.state === 'done' ? 'Two agents have talked' : 'The talk has stopped'), side(t.a), side(t.b), h('p', { class: 'words' + (t.error ? ' bad' : '') }, t.error || `${done} of ${t.of} messages${t.state === 'done' ? '. The last one sums it up for you.' : ''}`),
       h('div', { class: 'btns' }, h('button', { class: 'b', onclick: () => A.link.ask('pass_stop', { talk: t.id }).catch(trouble) }, on ? 'Stop them' : 'Done')));
   }) };
 }

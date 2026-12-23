@@ -26,6 +26,7 @@ def picture(data):
     kind = next((k for start, k in PICTURES.items() if data.startswith(start)), None)
     return None if kind == "webp" and data[8:12] != b"WEBP" else kind
 
+KEPT = 60000              # bytes of what a command says
 
 class Code:
     def __init__(self, env):
@@ -148,19 +149,30 @@ class Code:
 
     async def check(self, path, command, seconds=1200):
         """Runs the command that proves the work, in the copy, and says how it ended."""
-        path = await self.ours(path)
+        return await self.through(await self.ours(path), command, seconds)
+
+    async def probe(self, cwd, command, seconds=300):
+        """Runs a command of yours in a folder of yours, to see whether there is something to do."""
+        cwd = os.path.expanduser(str(cwd))
+        if not os.path.isdir(cwd):
+            raise Refused("There is no folder %s." % cwd)
+        return await self.through(cwd, str(command), seconds, KEPT)
+
+    async def through(self, path, command, seconds, most=12000):
         began = time.monotonic()
         p = await asyncio.create_subprocess_exec(self.env.get("SHELL") or "/bin/sh", "-lc", command, cwd=path, env=dict(self.env, CI="1"), start_new_session=True,
                                                  stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
-        kept, late = bytearray(), False
+        kept, late, size = bytearray(), False, 0
 
         async def drain():
+            nonlocal size
             while True:
                 b = await p.stdout.read(65536)
                 if not b:
                     return
+                size += len(b)
                 kept.extend(b)
-                del kept[:-60000]
+                del kept[:-KEPT]
         try:
             await asyncio.wait_for(drain(), seconds)
             await asyncio.wait_for(p.wait(), 10)
@@ -173,7 +185,7 @@ class Code:
                 pass
             await p.wait()
         out = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]|\r(?!\n)", "", kept.decode("utf-8", "replace"))
-        return {"ok": not late and p.returncode == 0, "code": p.returncode, "late": late, "seconds": round(time.monotonic() - began, 1), "output": out[-12000:].strip()}
+        return {"ok": not late and p.returncode == 0, "code": p.returncode, "late": late, "seconds": round(time.monotonic() - began, 1), "cut": size > KEPT, "output": out[-most:].strip()}
 
     async def merge(self, path, branch, message):
         """Merges a finished branch into a copy. A conflict changes nothing; it is only reported."""

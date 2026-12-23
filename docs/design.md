@@ -100,7 +100,8 @@ The console started as a way to see and steer single sessions. The parts below l
 
 ### Groundwork
 
-- *Keys* have a level: `look` (read), `work` (also start sessions and write to them) or `all`. No key can make keys, sign devices out or change accounts.
+- *Keys* have a level: `brief` (one question), `look` (read), `work` (also start sessions and write to them) or `all`. Whoever may not say yes to commands cannot get
+  around the question either: no session that never asks, no key presses but Escape, no message that starts with `!`. No key can make keys, sign devices out or change accounts.
 - *Diary*: one file a day, `log/` for actions (90 days) and `history/` for what the sessions did (14 days).
 - *Search* reads the conversations on each machine as they are, the newest first, for at most 15 seconds, and says how far back it came. No index:
   2 GB take about 3 seconds, and an index would be one more thing to keep on every machine.
@@ -132,7 +133,8 @@ Answers questions by rules you write in plain words. A model reads the rules and
 code, not in the prompt: it only sees questions where every command is on a list of harmless ones (reading, building, testing), it never picks an answer
 that lasts longer than this once, and it never touches trust questions, sign-ins, secrets, pushes, deployments, deletions or other machines.
 
-- `harmless.py` is a list of what is allowed, word by word, not of what is forbidden. What it does not understand completely is not harmless.
+- `harmless.py` is a list of what is allowed, word by word and option by option, not of what is forbidden. What it does not understand completely is not harmless:
+  test runners have options that upload results or write them over any file.
 - The exact command comes from the program, not from the screen, which wraps and cuts it. Codex sends it. Claude writes it into its transcript only after the
   answer, so sessions started here get a hook (`--settings`, next to your own hooks) that writes each request into a private file and answers nothing. The
   question on the screen must be exactly that command and its description; if two requests would look the same, it is yours.
@@ -162,6 +164,11 @@ stands in the line that Pandemonium writes above each message, never in the text
 
 ### Phone, voice, night shift
 
-- The pages work on a phone. With "Notify me", the hub sends Web Push messages; they are encrypted for the device, and carry the title of the session and no more.
-- `brief` answers "what needs me?" in sentences for any voice assistant, with a `look` key.
-- The night shift starts sessions at a time, when a command fails, or when a command prints something new. Hours, a budget floor and a most-per-night apply.
+- *Notify me* (`push.py`): Web Push with a key pair of this console (VAPID) and encryption for the device (RFC 8291). Only the push services of the known browser
+  makers are accepted as a destination, so a stolen session cannot make the hub call other addresses. A device that is signed out hears nothing more. Something is
+  sent only when it has waited 20 seconds and no page was touched lately; several things at once become one message. What was sent is remembered across restarts.
+- *Voice*: `GET /api/brief` answers "what needs me?" in sentences. A Shortcut keeps its key in plain sight, so there is a level `brief` that opens this one address.
+- *Night shift* (`night.py`): a rule starts a mission, never a loose session, so its worst case is spent budget. That is limited by the hours, the number of missions
+  and the part of the account that must be left. "Never ask" does not exist at night. Its commands run in your folder, as you, so only you can write rules: no key can.
+  A missed time is made up for two hours at most. After each wait it looks again whether the shift and the rule are still as they were, and starts happen one after
+  the other, so that the limits hold. What you start yourself does not count for the night.

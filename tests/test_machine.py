@@ -156,6 +156,9 @@ def test_a_start_that_fails_says_why(tmp_path):
         await until(m, lambda: not m.sessions)
         with pytest.raises(Refused, match="does not exist"):
             await m.start("claude", shop + "/nowhere")
+        for more in ({"mode": "bypassPermissions"}, {"mode": "x"}, {"model": "--dangerously-skip-permissions"}):
+            with pytest.raises(Refused, match="no such"):
+                await m.start("claude", shop, **more)
     machine(tmp_path, "--bad", work)
 
 

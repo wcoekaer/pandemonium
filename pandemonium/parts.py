@@ -8,6 +8,11 @@ import os
 log = logging.getLogger("pandemonium")
 
 
+def between(now, a, b):
+    """Whether a time such as "23:10" lies between two others, also across midnight."""
+    return a <= now < b if a < b else now >= a or now < b
+
+
 def load(path, empty):
     try:
         d = json.loads(path.read_text())

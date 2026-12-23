@@ -1,5 +1,5 @@
 // The console: keeps the picture of all sessions and shows it in three views.
-import { $, $$, h, glyph, ago, clock, model, store } from './util.js';
+import { $, $$, TOUCH, h, glyph, ago, clock, model, store } from './util.js';
 import { Link } from './link.js';
 import { Talks } from './talks.js';
 import { View, gate, counts } from './view.js';
@@ -8,11 +8,12 @@ import { Holo, wave } from './holo.js';
 import { launch, accounts, settings, jump, sure, whoIs } from './panels.js';
 import { replay } from './replay.js';
 import { passOn, carry, talking } from './relay.js';
+import { morning } from './night.js';
 import { missions, newMission, members, says, needs, cards } from './missions.js';
 
 const B = document.body, link = new Link(), talks = new Talks(link), native = window.webkit?.messageHandlers?.pandemonium;
 export const A = {
-  link, native, machines: [], sessions: [], links: [], clashes: [], missions: null, team: null, talks: null, officer: null, members: new Map(), accounts: [], projects: [], memory: {}, skew: 0, by: new Map(), past: new Map(), cur: null, loaded: false,
+  link, native, machines: [], sessions: [], links: [], clashes: [], missions: null, team: null, talks: null, officer: null, night: null, members: new Map(), accounts: [], projects: [], memory: {}, skew: 0, by: new Map(), past: new Map(), cur: null, loaded: false,
   now: () => Date.now() / 1000 + A.skew,
   machine: id => A.machines.find(m => m.id === id) || { id, name: id, up: false, accounts: [], models: [], folders: [] },
   session: key => A.by.get(key) || A.past.get(key),
@@ -61,7 +62,7 @@ export function go(view, key, { mode, focus } = {}) {
   store.set('place', JSON.stringify({ view, cur: A.cur, mode: B.dataset.mode }));
   if (link.up && view !== 'list') A.remember('place', { view, cur: A.cur, mode: B.dataset.mode });
   render();
-  if (focus) $('#reply')?.focus();
+  if (focus && !TOUCH) $('#reply')?.focus();          // on a phone it would open the keyboard
 }
 export const openSession = (s, more) => {
   if (!A.by.has(s.key)) A.past.set(s.key, s);
@@ -97,16 +98,16 @@ export const gateOf = (s, title) => gate(s, { answer: answer(s), title, officer:
 function drawQueue() {
   const live = A.sessions.filter(s => A.machine(s.machine).up), busyTalking = new Set((A.talks || []).filter(t => t.state === 'talking').flatMap(t => [t.a, t.b].map(x => x.machine + '/' + x.session)));
   const asks = live.filter(s => s.state === 'asks').sort((a, b) => a.since - b.since), wrong = live.filter(s => s.state === 'failed'),
-    mine = cards(), duo = talking(), away = A.away && live.filter(s => s.last > A.away).length, turn = live.filter(s => unseen(s) && !A.members.has(s.key) && !busyTalking.has(s.key)).sort((a, b) => b.asks_you - a.asks_you || b.last - a.last).slice(0, 10), down = A.machines.filter(m => !m.up && A.loaded);
+    mine = cards(), duo = talking(), dawn = morning(), away = A.away && live.filter(s => s.last > A.away).length, turn = live.filter(s => unseen(s) && !A.members.has(s.key) && !busyTalking.has(s.key)).sort((a, b) => b.asks_you - a.asks_you || b.last - a.last).slice(0, 10), down = A.machines.filter(m => !m.up && A.loaded);
   const n = asks.length + mine.mark.length, clash = A.clashes.filter(c => !(A.memory['clash:' + c.machine + '/' + c.a + '/' + c.b] >= c.at)).map(c => ({ ...c, one: A.by.get(c.machine + '/' + c.a), two: A.by.get(c.machine + '/' + c.b) })).filter(c => c.one && c.two);
   document.title = n ? `(${n}) Pandemonium` : 'Pandemonium';
   if (A.native && A.badge !== n) { A.badge = n; A.native.postMessage({ type: 'badge', count: n }); }
-  put($('#queue'), JSON.stringify([asks.map(s => [s.key, s.title, s.ask, noteOn(s)]), wrong.map(s => [s.key, s.say]), turn.map(s => [s.key, s.title, s.say, s.asks_you]), down.map(m => [m.id, m.error]), clash, mine.mark, duo.mark, away && A.away]), () => [
+  put($('#queue'), JSON.stringify([asks.map(s => [s.key, s.title, s.ask, noteOn(s)]), wrong.map(s => [s.key, s.say]), turn.map(s => [s.key, s.title, s.say, s.asks_you]), down.map(m => [m.id, m.error]), clash, mine.mark, duo.mark, dawn.mark, away && A.away]), () => [
     h('h2', null, n ? mine.mark.length ? `${n} ${n === 1 ? 'thing waits' : 'things wait'} for you` : `${n} ${n === 1 ? 'agent needs' : 'agents need'} you` : 'Nobody waits for you'),
     ...mine.build(),
     ...asks.map(s => s.ask ? gateOf(s, who(s)) : h('div', { class: 'p q asks' }, who(s), h('p', null, 'It waits for an answer.'))),
     ...wrong.map(s => h('div', { class: 'p q' }, who(s), h('p', { class: 'words bad' }, s.say || 'It stopped with an error.'), h('div', { class: 'btns' }, h('button', { class: 'b', onclick: () => openSession(s) }, 'Open'), h('button', { class: 'b', onclick: () => A.call('stop', s).catch(trouble) }, 'Close it')))),
-    ...duo.build(),
+    ...dawn.build(), ...duo.build(),
     away > 1 && h('div', { class: 'p q' }, h('h3', null, 'While you were away'), h('p', { class: 'words' }, `${away} sessions moved on since ${clock(A.away)}.`), h('div', { class: 'btns' }, h('button', { class: 'b', onclick: () => { const at = A.away; A.away = 0; render(); replay.open(at); } }, 'Play it back'), h('button', { class: 'b', onclick: () => { A.away = 0; render(); } }, 'Not now'))),
     ...clash.map(c => h('div', { class: 'p q clash' }, h('h3', null, 'Two agents changed the same file'), h('p', { class: 'words' }, c.files.slice(0, 3).map(f => f.split('/').pop()).join(', ') + (c.files.length > 3 ? ` and ${c.files.length - 3} more` : '')), who(c.one), who(c.two), h('div', { class: 'btns' }, h('button', { class: 'b', onclick: () => { A.remember('clash:' + c.machine + '/' + c.a + '/' + c.b, c.at); render(); } }, 'That is fine')))),
     ...turn.map(s => h('div', { class: 'p q' }, who(s), h('p', { class: 'words' }, s.say || 'It is your turn.'), h('div', { class: 'btns' }, h('button', { class: 'b', onclick: () => openSession(s) }, s.asks_you ? 'Reply' : 'Read it'), h('button', { class: 'b', onclick: () => { A.remember('seen:' + s.key, Math.ceil(s.last)); render(); } }, 'Not now')))),
@@ -168,7 +169,7 @@ const desk = {
     const s = A.session(this.key), m = A.machine(s.machine), mode = B.dataset.mode;
     const line = [place(s), s.branch && s.branch !== 'HEAD' ? 'branch ' + s.branch : '', status(s)].filter(Boolean).join(', ');
     put(this.head, JSON.stringify([s.title, line, mode, s.write, s.state === 'closed']), () => [glyph(s.tool), h('div', null, h('h1', null, s.title), h('p', null, line)),
-      s.state !== 'closed' && s.write && h('div', { class: 'flip', role: 'group', 'aria-label': 'How to show the session' }, ['conversation', 'terminal'].map(x => h('button', { 'aria-pressed': String(mode === x), onclick: () => flip(x) }, x === 'terminal' ? 'Terminal ⌘J' : 'Conversation')))]);
+      s.state !== 'closed' && s.write && h('div', { class: 'flip', role: 'group', 'aria-label': 'How to show the session' }, ['conversation', 'terminal'].map(x => h('button', { 'aria-pressed': String(mode === x), onclick: () => flip(x) }, x === 'terminal' ? ['Terminal', h('span', { class: 'desk' }, ' ⌘J')] : 'Conversation')))]);
     if (mode === 'conversation') {
       const busy = s.state === 'working' || s.state === 'command', ask = s.state === 'asks' && s.ask;
       const mark = JSON.stringify([ask, ask && noteOn(s), busy && (s.live || s.doing || s.state), m.up, this.box.sending]);
@@ -300,7 +301,7 @@ function composer(key, view) {
     if (now !== kind) {
       kind = now;
       root.replaceChildren(...(now === 'plain' ? [h('p', null, 'This session runs in a plain terminal, so it can only be read here.'), h('button', { class: 'b holo', onclick: () => takeover(A.session(key)) }, 'Take it over')] : [shots, text, h('div', { class: 'btns', style: 'margin:0' }, halt, go_), wrong]));
-      if (now === 'write') requestAnimationFrame(() => document.activeElement === B && text.focus());
+      if (now === 'write') requestAnimationFrame(() => !TOUCH && document.activeElement === B && text.focus());
     }
     halt.hidden = !(s.state === 'working' || s.state === 'command') || now !== 'write';
     go_.disabled = now === 'away';
@@ -361,8 +362,12 @@ function pane(key) {
 // ---- keeping up ----
 
 // When somebody was last here, on any computer: after a longer time away the bridge offers to play back what happened.
+let touched = Date.now();
+for (const k of ['pointermove', 'pointerdown', 'keydown', 'wheel']) addEventListener(k, () => { if (Date.now() - touched > 60000) { touched = Date.now(); render(); } touched = Date.now(); }, { passive: true, capture: true });
 function present() {
   if (document.hidden || !link.up) return;
+  // While you are at a page, nothing is sent to your phone.
+  if (Date.now() - touched < 90000 && Date.now() - (present.said || 0) > 15000) { present.said = Date.now(); link.ask('here').catch(() => {}); }
   const now = Math.floor(A.now()), last = A.memory.here || 0;
   if (last && now - last > 1800) A.away = last;
   if (now - last > 240) A.remember('here', now);
@@ -386,7 +391,7 @@ link.addEventListener('state', ({ detail: { state, now } }) => {
   const before = A.by;
   A.skew = now - Date.now() / 1000;
   const was = A.missions;
-  Object.assign(A, { missions: state.missions || null, team: state.team || null, talks: state.talks || null, officer: state.officer || null, clashes: state.clashes || [], machines: state.machines, links: state.links, projects: state.projects, accounts: state.accounts });
+  Object.assign(A, { missions: state.missions || null, team: state.team || null, talks: state.talks || null, night: state.night || null, officer: state.officer || null, clashes: state.clashes || [], machines: state.machines, links: state.links, projects: state.projects, accounts: state.accounts });
   A.sessions = state.sessions.map(s => ({ ...s, key: s.machine + '/' + s.id, quiet: s.state === 'turn' && now - s.last > 86400 }));
   A.by = new Map(A.sessions.map(s => [s.key, s]));
   A.members = members(A.missions || []);
@@ -414,8 +419,15 @@ function begin() {
   let at = A.memory.place;
   try { at = at || JSON.parse(store.get('place')); } catch { /* none */ }
   if (location.hash.length > 1) at = { view: location.hash.slice(1) };
+  const from = lead(location.hash);
+  if (from) { history.replaceState(null, '', '/'); go('bridge'); if (from.key) COMMANDS.open(from.key); return; }
   go(at?.view && at.view !== 'list' ? at.view : 'bridge', at?.cur, { mode: at?.mode || 'conversation' });
 }
+
+// Where a notification leads: '#to=machine/session', or the id of a mission.
+const lead = hash => { const m = hash.match(/^#to=(.*)$/); try { return m && { key: decodeURIComponent(m[1]) }; } catch { return { key: '' }; } };
+addEventListener('hashchange', () => { const to = A.loaded && lead(location.hash); if (to) { history.replaceState(null, '', '/'); if (to.key) COMMANDS.open(to.key); else go('bridge'); } });
+navigator.serviceWorker?.addEventListener('message', e => { if (A.loaded && typeof e.data?.to === 'string' && B.dataset.view !== 'login') { if (e.data.to) COMMANDS.open(e.data.to); else go('bridge'); } });
 
 let gone = 0;
 link.addEventListener('up', ({ detail }) => {
@@ -462,6 +474,7 @@ const start = text => launch({ text });
 $$('[data-go]').forEach(b => b.addEventListener('click', () => go(b.dataset.go)));
 $('#new').addEventListener('click', () => start());
 $('#newkey').textContent = native ? '⌘N' : '⌥N';
+if (TOUCH) $('#ask').placeholder = 'Tell an agent what to do';
 $('#deck').addEventListener('submit', e => { e.preventDefault(); start($('#ask').value); $('#ask').value = ''; });
 $('#budget').addEventListener('click', () => accounts());
 $('#more').addEventListener('click', () => settings());

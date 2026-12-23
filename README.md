@@ -10,6 +10,8 @@ where you were.
 - **Side by side**: four sessions at once.
 - **Missions**: one goal, several agents. A lead makes a plan, you approve it, Claude and Codex work at the same time in copies of the
   code, every result is checked and reviewed by the other one, and nothing reaches your branch without your click.
+- **Night shift**: missions that start by themselves, at a time, when a command fails or when it prints something new.
+- **Phone**: the whole console on a small screen, with notifications when an agent needs you, and a question for Siri.
 - **Launch**: start Claude Code or Codex on any machine, or open a closed session again.
 - **Accounts**: who is signed in where, how much budget is left, switching through the tools' own sign-in, and several accounts
   side by side on one machine.
@@ -40,6 +42,7 @@ folder stay.
 - **Browser**: open `https://<your-mac>.local:8796`. The browser warns about the certificate until you trust the console's own
   authority: Settings, Get the certificate, open it, and set it to "Always Trust" in Keychain Access. That authority can only vouch
   for your console's names and for private addresses.
+- **iPhone or iPad**: see [On your phone](#on-your-phone).
 
 You sign in with the user name and password of the Mac account that runs the console. macOS checks the password; it is never
 stored. A computer stays signed in for 30 days, and Settings lists all of them, each with a button to sign it out.
@@ -119,10 +122,45 @@ build or test", and put it on duty. It is off until you do. You have five second
 sign-in) reads your rules and the question, and answers "Yes" or "No", or leaves it to you and says why.
 
 Your rules can only narrow what it may do. It never sees a command unless every word of it is on a list of commands that read, build or test, and these are always
-yours: edits, trust, sign-ins, network access, anything about merging, pushing, deploying, deleting, money, accounts or secrets, and answers that count for longer
+yours: edits, trust, sign-ins, commands whose purpose is the network, anything about merging, pushing, deploying, deleting, money, accounts or secrets, and answers that count for longer
 than this once. For Claude this works in sessions that Pandemonium has started, because only those report the exact command.
 
-Building and testing runs the code of the project. If an agent could have put something harmful in a project's tests, keep that project out of its rules.
+Building and testing runs the code of the project, and a build may download what the project needs. If an agent could have put something harmful in a project's tests, keep that project out of its rules.
+
+## Night shift
+
+Settings, *Night shift*: rules that start agents while you sleep. It is off until you turn it on. A rule begins
+
+- at a time, for example "at 01:00, settle one small TODO note",
+- when a command fails, for example `make test`,
+- or when a command prints something new, for example `gh issue list --label bug`. The first look only learns what is there already.
+
+"Try it" runs the command once and shows what it says. Every start is a [mission](#missions): the agent works in a copy of the code, the result is checked and
+reviewed by the other kind of agent, and nothing reaches your branch without your click. A rule waits while its last mission is unfinished. You choose the hours,
+the most missions in a night, and how much of the account must be left. In the morning a card tells you what started, why, and how it ended.
+
+An agent that needs a yes waits for you until the morning, unless the first officer may answer it or the rule uses *Auto*. The output of a command is handed to
+the agent as information from strangers, between marks that are new each time, not as instructions. That lowers the risk of a hostile issue text; it does not remove it, so read such results with care.
+
+## On your phone
+
+Everything works on a small screen: read, reply, approve, launch, merge.
+
+1. Open `https://<your-mac>.local:8796` in Safari and sign in. Choose Settings, Get the certificate, and allow the download. Install it under
+   Settings, General, VPN & Device Management, and trust it under General, About, Certificate Trust Settings.
+2. Tap Share, Add to Home Screen, and open Pandemonium from there. iOS allows notifications only for pages on the Home Screen.
+3. Choose Settings, *Notify me*.
+
+You are told when an agent has waited for 20 seconds, a plan is ready, or a mission can be merged, and only if you have not touched a page of the console in the last
+two minutes or so. Tapping it opens the session. Between 22:00 and 07:00 nothing is sent; what still waits comes after that (`quiet` in `config.yaml`). The messages
+travel through the push service of the browser's maker, encrypted for your device. They carry the title of the session and no more.
+
+**Ask Siri.** Settings, *Ask Siri*, makes a key that can ask one question, "What needs me?", and shows how to put it into a Shortcut that reads the answer aloud.
+Other voice assistants can use the same address:
+
+```bash
+curl --cacert pandemonium.crt -H "Authorization: Bearer $KEY" https://studio.local:8796/api/brief
+```
 
 ## Two accounts on one machine
 
@@ -170,7 +208,7 @@ curl --cacert pandemonium.crt -H "Authorization: Bearer $KEY" -H "Content-Type: 
 `state`, `brief` (what needs you, in sentences), `read`, `search`, `closed`, `start`, `send`, `answer`, `key`, `reopen`, `takeover`,
 `stop`, `rename`, `history` and `log` are the useful ones. Entries of a conversation are described in [docs/entries.md](docs/entries.md).
 
-A key may `look`, `work` (also start sessions and write to them) or do `all` with sessions (also say yes to commands). You can make and
+A key may only ask what needs you (`brief`), `look`, `work` (also start sessions and write to them) or do `all` with sessions (also say yes to commands). You can make and
 delete keys in Settings too. No key can change accounts, make keys or sign computers out. Guard them like your password.
 
 ## How it is built

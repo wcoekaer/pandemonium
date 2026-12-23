@@ -13,7 +13,9 @@ from . import config, tls
 from .auth import LEVELS, Gate
 from .hub import Hub
 from .missions import Missions
+from .night import Night
 from .officer import Officer
+from .push import Push
 from .relay import Relay
 from .team import Team
 from .web import Console, Memory
@@ -28,9 +30,10 @@ async def serve(c):
     gate = Gate(c["data"] / "devices.json", c["user"], c["days"])
     missions = Missions(hub, c["data"] / "missions.json")
     officer, team, relay = Officer(hub, c["data"] / "officer.json"), Team(hub, c["data"] / "team.json"), Relay(hub, c["data"] / "relay.json")
-    hub.parts += [missions, officer, team, relay]
+    night, push = Night(hub, c["data"] / "night.json", missions), Push(hub, c["data"] / "push.json", gate)
+    hub.parts += [missions, officer, team, relay, night, push]
     console = Console(hub, gate, Memory(c["data"] / "state.json"), tls.own_names(c["names"]), authority, ROOT / "build" / "Pandemonium.zip")
-    console.missions, console.officer, console.team, console.relay = missions, officer, team, relay
+    console.missions, console.officer, console.team, console.relay, console.night, console.push = missions, officer, team, relay, night, push
     runner = web.AppRunner(console.app(), access_log=None, shutdown_timeout=2)
     await runner.setup()
     await web.TCPSite(runner, c["listen"], c["port"], ssl_context=tls.context(crt, key)).start()
@@ -49,7 +52,7 @@ def main():
     p.add_argument("--config", default=str(ROOT / "config.yaml"))
     p.add_argument("what", nargs="?", default="run", choices=["run", "key", "devices", "fingerprint"])
     p.add_argument("name", nargs="?", help="for key: what the key is for")
-    p.add_argument("--may", default="look", choices=LEVELS, help="for key: only look (the default), also work with sessions, or all")
+    p.add_argument("--may", default="look", choices=LEVELS, help="for key: only ask what needs you (brief), look (the default), also work with sessions, or all")
     a = p.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     try:

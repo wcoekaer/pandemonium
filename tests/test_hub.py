@@ -141,3 +141,17 @@ def test_an_odd_record_does_not_stop_the_updates(caplog):
         await until(lambda: len(seen) > 1)
         assert "went wrong while looking" in caplog.text
     run(work)
+
+
+def test_one_broken_part_does_not_take_the_page_with_it(tmp_path):
+    h = hub.Hub(config.complete({"machines": [], "data": str(tmp_path)}))
+
+    class Bad:
+        def state(self):
+            raise TypeError("old data")
+
+    class Good:
+        def state(self):
+            return {"good": 1}
+    h.parts += [Bad(), Good()]
+    assert h.state()["good"] == 1 and h.state()["machines"] == []

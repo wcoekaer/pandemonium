@@ -18,7 +18,7 @@ from .mux import Refused
 
 FAST, SLOW = .4, 1.5
 # What missions do with the code. Only the hub itself asks for these, never a browser.
-CODE = {"code_look": "look", "code_copy": "copy", "code_commit": "commit", "code_changes": "changes", "code_check": "check", "code_merge": "merge", "code_update": "update", "code_deliver": "deliver",
+CODE = {"code_look": "look", "code_copy": "copy", "code_commit": "commit", "code_changes": "changes", "code_check": "check", "code_probe": "probe", "code_merge": "merge", "code_update": "update", "code_deliver": "deliver",
         "code_drop": "drop", "code_shown": "shown"}
 
 

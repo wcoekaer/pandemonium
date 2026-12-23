@@ -603,6 +603,8 @@ class Machine:
 
     async def start(self, tool, cwd, words="", model="", mode="", title="", resume="", extra=(), profile="", tools=None, how=None, file=""):
         """Starts a session, or opens a closed one again. Returns its id."""
+        if mode and mode != "all" and mode not in MODES and mode not in KNOWN or str(model).startswith("-"):
+            raise Refused("There are no such rules for a session, or no such model.")
         cwd = os.path.expanduser(cwd or "~")
         if tool == "codex":
             c = await self.ready(profile)

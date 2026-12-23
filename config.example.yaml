@@ -37,3 +37,6 @@ projects:
 # Shown first in the start dialog, for each machine id.
 folders:
   studio: [~/git/shop]
+
+# No notifications to your phone in these hours; what still waits is sent afterward. "" for no quiet hours.
+quiet: "22:00-07:00"

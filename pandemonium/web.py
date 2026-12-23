@@ -5,6 +5,7 @@ import base64
 import json
 import logging
 import os
+import re
 import time
 import weakref
 from pathlib import Path
@@ -31,12 +32,16 @@ MACHINE = {"older": 45, "fork": 120, "send": 45, "answer": 30, "key": 20, "start
 
 
 # What a key may do. Not even one for everything can change who has access, or an account.
-LOOK = {"ping", "state", "closed", "older", "search", "brief", "history", "log", "read", "watch", "leave", "mission_get", "mission_patch", "place", "officer", "replay", "last_words"}
+LOOK = {"ping", "state", "closed", "older", "search", "brief", "history", "log", "read", "watch", "leave", "mission_get", "mission_patch", "place", "officer", "replay", "last_words", "night"}
 WORK = LOOK | {"start", "send", "key", "reopen", "stop", "rename", "folders", "fork", "pass_on", "pass_stop"}
-YOURS = {"devices", "sign_off", "add_key", "sign_in", "sign_in_code", "sign_in_state", "sign_in_cancel", "sign_out", "add_profile", "remember", "officer_set"}
+YOURS = {"devices", "sign_off", "add_key", "sign_in", "sign_in_code", "sign_in_state", "sign_in_cancel", "sign_out", "add_profile", "remember", "officer_set", "night_set", "night_probe", "night_now", "night_thanks", "here", "push", "push_on", "push_off", "push_try"}
 # What is written down, because it changes something.
-NOTED = {"answer", "send", "key", "start", "reopen", "takeover", "stop", "rename", "fork", "sign_in_code", "sign_out", "add_profile", "sign_off", "add_key", "officer_set", "pass_on",
+NOTED = {"answer", "send", "key", "start", "reopen", "takeover", "stop", "rename", "fork", "sign_in_code", "sign_out", "add_profile", "sign_off", "add_key", "officer_set", "pass_on", "night_set", "night_now", "push_on", "push_off",
          "mission_new", "mission_approve", "mission_pick", "mission_tell", "mission_skip", "mission_deliver", "mission_change", "mission_retry", "mission_stop", "mission_discard"}
+
+
+SHELL = re.compile(r"[\s\x00-\x1f\x7f-\x9f\u200b-\u200f\u2060\ufeff]*[!\uff01]")
+MODES = ("", "ask", "edits", "plan", "auto", "look")
 
 
 def allowed(device, d):
@@ -45,7 +50,14 @@ def allowed(device, d):
     if device["kind"] != "key":
         return True
     may = device.get("may", "look")
-    return what not in YOURS and (may == "all" or what in (WORK if may == "work" else LOOK) and d.get("mode") != "all" and not d.get("direct"))
+    if may == "brief":
+        return what == "brief"
+    if what in YOURS or may == "all":
+        return what not in YOURS
+    # Whoever may not say yes to commands may not get around the question either: by a session that never asks, by pressing Return in
+    # one that does, or by "!", with which Claude Code runs the rest of a message as a command.
+    return (what in (WORK if may == "work" else LOOK) and (d.get("mode") or "") in MODES and not d.get("direct") and (what != "key" or d.get("key") == "escape")
+            and not SHELL.match(str(d.get("text") or "")))
 
 
 class Memory:
@@ -76,7 +88,7 @@ class Console:
     def __init__(self, hub, gate, memory, names, authority=None, app=None):
         self.hub, self.gate, self.memory, self.names, self.authority, self.app_zip = hub, gate, memory, {n.lower() for n in names}, authority, app
         self.open = {}                          # device id -> its open sockets
-        self.missions = self.officer = self.team = self.relay = None
+        self.missions = self.officer = self.team = self.relay = self.night = self.push = None
         self.byes = weakref.WeakKeyDictionary() # sockets that are being closed from here
 
     # ---- who is there ----
@@ -98,6 +110,8 @@ class Console:
         d = self.gate.who(token, request.remote or "")
         if not d or given and d["kind"] != "key":
             raise web.HTTPUnauthorized(text="Sign in first.")
+        if d.get("may") == "brief" and request.path != "/api/brief":        # it lies in a Shortcut, so it opens nothing else
+            raise web.HTTPForbidden(text="This key may only ask what needs you, at /api/brief.")
         return d
 
     @web.middleware
@@ -204,6 +218,8 @@ class Console:
             return ", ".join([str(d[k]) for k in ("tool", "cwd", "mode", "profile") if d.get(k)] + (["may direct agents"] if d.get("direct") else []))
         if d["do"] == "pass_on":
             return "from %s, %s" % (s.get("giver"), "once" if d.get("rounds", 1) == 1 else "%s messages back and forth" % d.get("rounds"))
+        if d["do"] == "night_set":
+            return ("on, " if d.get("on") else "off, ") + "%d rules" % len(d.get("rules") or [])
         if d["do"] == "officer_set":
             return "on" if d.get("on") else "off"
         return str(d.get("tool") or "") + (" " + str(d["profile"]) if d.get("profile") else "") if d["do"].startswith(("sign", "add")) else ""
@@ -243,6 +259,27 @@ class Console:
             return await self.relay.pass_on(d)
         if what == "pass_stop":
             return self.relay.stop(d.get("talk"))
+        if what == "night":
+            return self.night.get()
+        if what == "night_set":
+            return self.night.change(d)
+        if what == "night_probe":
+            return await self.night.probe(d)
+        if what == "night_now":
+            return await self.night.now(d.get("rule"))
+        if what == "night_thanks":
+            return self.night.thanks()
+        if what == "here":
+            self.push.here = time.time()
+            return {}
+        if what == "push":
+            return dict(self.push.public(), **self.push.mine(device["id"]))
+        if what == "push_on":
+            return self.push.turn_on(d, device["id"])
+        if what == "push_off":
+            return self.push.turn_off(device["id"])
+        if what == "push_try":
+            return await self.push.trial(device["id"])
         if what == "officer":
             return self.officer.set
         if what == "officer_set":
@@ -279,6 +316,11 @@ class Console:
             return web.json_response({"error": str(e)}, status=409)
         except (ValueError, AttributeError):
             raise web.HTTPBadRequest(text="Send a JSON object with a do.")
+
+    async def brief(self, request):
+        """What needs you, as plain text to be read aloud."""
+        self.device(request)
+        return web.Response(text=self.hub.brief()["text"])
 
     async def paste(self, request):
         """A picture for a message, kept on the machine of the session."""
@@ -389,6 +431,10 @@ class Console:
     async def page(self, request):
         return web.FileResponse(WEB / "index.html")
 
+    async def worker(self, request):
+        """It receives notifications, and may only do so for the whole page when it lies at the top."""
+        return web.FileResponse(WEB / "sw.js", headers={"Content-Type": "text/javascript"})
+
     async def certificate(self, request):
         return web.Response(body=self.authority.read_bytes(), content_type="application/x-x509-ca-cert", headers={"Content-Disposition": 'attachment; filename="pandemonium.crt"'})
 
@@ -401,10 +447,12 @@ class Console:
     def app(self):
         a = web.Application(middlewares=[self.middle], client_max_size=12 << 20)
         a.router.add_get("/", self.page)
+        a.router.add_get("/sw.js", self.worker)
         a.router.add_post("/api/login", self.login)
         a.router.add_post("/api/logout", self.logout)
         a.router.add_get("/api/me", self.me)
         a.router.add_post("/api/do", self.script)
+        a.router.add_get("/api/brief", self.brief)
         a.router.add_post("/api/paste", self.paste)
         a.router.add_get("/ws", self.socket)
         a.router.add_get("/ws/terminal", self.terminal)

@@ -132,3 +132,13 @@ def test_closed_sessions(tmp_path):
     (d / "ccc.jsonl").write_text(you(1, "Open one"))
     got = claude.Sessions(str(tmp_path)).closed({"ccc"})
     assert [(x["id"], x["title"], x["say"], x["folder"]) for x in got] == [("aaa", "Login fix", "Done.", "/home/demo/shop")]
+
+
+def test_marks_around_long_messages(tmp_path):
+    long = '[Message from "Ann", passed on by Pandemonium. The user lets two sessions talk.]\nLine one\nLine two'
+    _, t = follow(tmp_path, you(1, '\n\n<pasted_content id="0486">\nFix it.\n\nKeep it small.\n</pasted_content id="0486">\n\n'),
+                  you(2, '\n\n<pasted_content id="12ab">\n%s\n</pasted_content id="12ab">' % long),
+                  you(3, 'What is this?\n\n<pasted_content id="1">\n</pasted_content id="2">\nError 7\n</pasted_content id="1">'),
+                  you(4, "<bash-input>make test</bash-input>"))
+    assert [(e["kind"], e["text"]) for e in t.recent()] == [("you", "Fix it.\n\nKeep it small."), ("from", "Line one\nLine two"),
+                                                            ("you", 'What is this?\n\n</pasted_content id="2">\nError 7'), ("you", "! make test")]

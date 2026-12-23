@@ -48,6 +48,27 @@ date +%F
 echo "done"; ls
 command -v node
 prettier --check .
+pytest -xvs --tb=short --maxfail 1 -p no:cacheprovider --cov=shop --cov-report=term-missing tests
+python3 -m unittest discover -s tests -v
+ruff check --select=E,F src
+black --check --diff src
+node --test --test-reporter=spec tests/cart.test.js
+grep -rn /api/do src
+rg -n /api/do src
+ctest --output-on-failure -j8 -R cart
+cargo nextest run
+cargo test -- --nocapture --test-threads=1
+go test -run TestCart -count=1 -race ./...
+go vet ./...
+jest --ci --runInBand -t "adds a line"
+npx --no jest --coverage
+xcodebuild -project Shop.xcodeproj -scheme Shop -only-testing:ShopTests/CartTests -derivedDataPath build/DD test
+xcodebuild -list
+mvn -q -pl cart -am test
+gradle test --tests 'shop.CartTest'
+npm test -- src/cart.test.ts -t adds
+dotnet test --no-build -c Release
+tsc -p .
 """.strip().splitlines()
 
 NO = r"""
@@ -177,6 +198,82 @@ tail -4f log.txt
 pytest -o addopts=--basetemp=/x
 pytest *
 rg --pre=./x y
+pytest --pastebin=all
+pytest --log-file=app.py
+pytest --junitxml=app.py
+pytest --cov-report=html:src
+pytest -p evil
+pytest -c other.ini
+pytest --rootdir=/x
+pytest @args.txt
+python -m pytest --junit-xml app.py
+python -m mypy --config-file x.ini src
+python -m flake8 --output-file=app.py
+go test -coverprofile=main.go ./...
+go test --coverprofile main.go ./...
+go build -o main.go .
+go list -m example.com/any/data@latest
+go list -m all
+go list example.com/any/data@latest
+go test -mod=mod ./...
+npm outdated
+npm test -- -u
+npm test --script-shell=./x
+npm ls --script-shell=./x -a
+ctest -T Submit
+ctest -D Nightly
+ctest -S x.cmake
+ctest -O main.c
+node --test scripts/deploy-prod.js
+node --test scripts/all.js
+node --test --test-reporter-destination=package.json
+node --test --test-reporter=./x.js
+file --compile
+file --comp x
+eslint --cache-location package.json src
+eslint -f ./x.js src
+eslint --output-file=a.js src
+jest --outputFile=package.json
+jest --config=x.js
+jest -u
+vitest run --reporter=./x.js
+ruff check --config=fix=true .
+ruff check --fix .
+ruff format .
+black src
+prettier --check --write .
+prettier --check --plugin=./x.js .
+gradle build :run
+gradle build :a:run
+gradle checkoutBranch
+gradle test -Pversion=1
+mvn test site
+mvn -f other.xml test
+xcodebuild -importLocalizations -localizationPath x test
+xcodebuild -downloadPlatform iOS build
+xcodebuild -resultBundlePath src test
+xcodebuild -derivedDataPath src test
+cargo nextest self update
+cargo build --target-dir=src
+cargo test --config x
+swift build -Xswiftc -x
+dotnet build -o src
+dotnet test --logger=trx
+dotnet build @x.rsp
+tsc @x
+tsc --outFile a.ts
+tsc src/a.ts
+rspec -r ./x
+rspec -f Evil
+rspec --out a.rb
+rg --files /srv/data
+grep -r -efoo /srv/bob/x
+grep -rnefoo /srv/bob/x
+grep -r /srv/data /srv/data
+grep -rf/etc/hosts src
+grep --reg=foo /srv/bob/x
+rg x /srv/data
+sed -n '1p' /srv/data
 """.strip().splitlines()
 
 

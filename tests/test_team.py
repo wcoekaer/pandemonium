@@ -77,6 +77,8 @@ def test_a_session_directs_others(tmp_path):
         assert team.Team(h, tmp_path / "team.json").all == json.loads(json.dumps(t.all))
         await tool(h, here, "stop_agent", agent="a1")
         assert not far.state["sessions"] and "it was closed" not in await tool(h, here, "wait_for_agents")
+        await tool(h, here, "tell_agent", agent="a1", text="One more thing")
+        assert far.log[-1][0] == "reopen" and far.log[-1][1]["mode"] == "edits"         # closed and told again: no more rights than before
         assert {n["do"] for n in h.log.read() if n["by"] == "agent"} == {"start", "send", "pass", "stop"}
     world(tmp_path, work)
 

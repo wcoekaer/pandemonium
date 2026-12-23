@@ -106,6 +106,8 @@ class Relay(Part):
                 continue
             try:
                 text = await self.words(who, new=True)
+                if t["state"] != "talking":                 # you stopped them meanwhile
+                    continue
                 if not text:
                     if time.time() - t["since"] > (10 if t.get("moved") else SILENT):
                         self.end(t, "stopped", "%s gave no answer." % who["title"])

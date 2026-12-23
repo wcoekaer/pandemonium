@@ -200,6 +200,9 @@ class Reader:
 
     def words(self, said, origin, at, uid):
         """What came in as a message: from you, from another agent, or a notice."""
+        said = T.unpacked(said)
+        m = re.match(r"\s*<bash-input>(.*?)</bash-input>", said, re.S)
+        said = "! " + m.group(1).strip() if m else said
         m = FROM.search(said)
         if m:
             who = attr(m.group(2), "from-name") or origin.get("name") or attr(m.group(2), "from") or "Another agent"
