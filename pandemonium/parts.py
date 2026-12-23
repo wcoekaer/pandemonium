@@ -25,6 +25,26 @@ def keep(path, what):
     os.replace(new, path)
 
 
+async def entries(link, sid):
+    """The end of a conversation, once, without following it."""
+    def nobody(*_, **__):
+        pass
+    try:
+        return (await link.watch(sid, nobody))["entries"]
+    finally:
+        await link.leave(sid, nobody)
+
+
+async def said(link, sid, new=False):
+    """What a session said last; with `new` only when it said it after the last message it got."""
+    for e in reversed(await entries(link, sid)):
+        if e.get("kind") == "say" and str(e.get("text") or "").strip():
+            return e["text"].strip()
+        if new and e.get("kind") in ("you", "from"):
+            break
+    return ""
+
+
 class Part:
     EVERY = 1.0
 

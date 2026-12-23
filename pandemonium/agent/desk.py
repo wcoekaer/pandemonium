@@ -57,6 +57,7 @@ class Desk:
         self.folder, self.hub, self.send = os.path.join(home, ".cache", "pandemonium"), re.sub(r"\W", "", str(hub)), send
         self.socket = os.path.join(self.folder, "desk-%s.sock" % self.hub)
         self.waiting_file = os.path.join(self.folder, "first-%s.json" % self.hub)
+        self.closed_file = os.path.join(self.folder, "closed-codex.json")
         self.waiting, self.count, self.server = {}, 0, None
 
     def private(self, *more):

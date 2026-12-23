@@ -14,6 +14,7 @@ from aiohttp import WSMsgType, web
 from . import __version__, terminal
 from .auth import LEVELS, Slow
 from .hub import Trouble
+from .parts import said
 
 log = logging.getLogger("pandemonium")
 
@@ -30,11 +31,11 @@ MACHINE = {"older": 45, "fork": 120, "send": 45, "answer": 30, "key": 20, "start
 
 
 # What a key may do. Not even one for everything can change who has access, or an account.
-LOOK = {"ping", "state", "closed", "older", "search", "brief", "history", "log", "read", "watch", "leave", "mission_get", "mission_patch", "place", "officer"}
-WORK = LOOK | {"start", "send", "key", "reopen", "stop", "rename", "folders", "fork"}
+LOOK = {"ping", "state", "closed", "older", "search", "brief", "history", "log", "read", "watch", "leave", "mission_get", "mission_patch", "place", "officer", "replay", "last_words"}
+WORK = LOOK | {"start", "send", "key", "reopen", "stop", "rename", "folders", "fork", "pass_on", "pass_stop"}
 YOURS = {"devices", "sign_off", "add_key", "sign_in", "sign_in_code", "sign_in_state", "sign_in_cancel", "sign_out", "add_profile", "remember", "officer_set"}
 # What is written down, because it changes something.
-NOTED = {"answer", "send", "key", "start", "reopen", "takeover", "stop", "rename", "fork", "sign_in_code", "sign_out", "add_profile", "sign_off", "add_key", "officer_set",
+NOTED = {"answer", "send", "key", "start", "reopen", "takeover", "stop", "rename", "fork", "sign_in_code", "sign_out", "add_profile", "sign_off", "add_key", "officer_set", "pass_on",
          "mission_new", "mission_approve", "mission_pick", "mission_tell", "mission_skip", "mission_deliver", "mission_change", "mission_retry", "mission_stop", "mission_discard"}
 
 
@@ -75,7 +76,7 @@ class Console:
     def __init__(self, hub, gate, memory, names, authority=None, app=None):
         self.hub, self.gate, self.memory, self.names, self.authority, self.app_zip = hub, gate, memory, {n.lower() for n in names}, authority, app
         self.open = {}                          # device id -> its open sockets
-        self.missions = self.officer = self.team = None
+        self.missions = self.officer = self.team = self.relay = None
         self.byes = weakref.WeakKeyDictionary() # sockets that are being closed from here
 
     # ---- who is there ----
@@ -176,8 +177,11 @@ class Console:
             raise Trouble("This key may not do that.")
         if what not in NOTED:
             return await self.carry_out(d, device)
-        s = self.hub.session(d.get("machine"), d.get("session")) or (self.missions.all.get(d.get("mission")) if self.missions and what.startswith("mission_") else None) or {}
-        about = {"by": "key" if device["kind"] == "key" else "you", "who": device["name"], "do": what, "machine": d.get("machine"), "session": d.get("session"),
+        if what == "pass_on" and isinstance(d.get("a"), dict) and isinstance(d.get("b"), dict):
+            s = dict(self.hub.session(d["b"].get("machine"), d["b"].get("session")) or {}, giver=(self.hub.session(d["a"].get("machine"), d["a"].get("session")) or {}).get("title"))
+        else:
+            s = self.hub.session(d.get("machine"), d.get("session")) or (self.missions.all.get(d.get("mission")) if self.missions and what.startswith("mission_") else None) or {}
+        about = {"by": "key" if device["kind"] == "key" else "you", "who": device["name"], "do": what, "machine": d.get("machine") or s.get("machine"), "session": d.get("session") or s.get("id") if what == "pass_on" else d.get("session"),
                  "title": s.get("title") or d.get("title") or d.get("name"), "note": self.detail(d, s)}
         try:
             got = await self.carry_out(d, device)
@@ -198,6 +202,8 @@ class Console:
             return "%s: %s" % (" ".join(x for x in (q["question"], q["body"][:200]) if x), said)
         if d["do"] in ("start", "reopen", "fork"):
             return ", ".join([str(d[k]) for k in ("tool", "cwd", "mode", "profile") if d.get(k)] + (["may direct agents"] if d.get("direct") else []))
+        if d["do"] == "pass_on":
+            return "from %s, %s" % (s.get("giver"), "once" if d.get("rounds", 1) == 1 else "%s messages back and forth" % d.get("rounds"))
         if d["do"] == "officer_set":
             return "on" if d.get("on") else "off"
         return str(d.get("tool") or "") + (" " + str(d["profile"]) if d.get("profile") else "") if d["do"].startswith(("sign", "add")) else ""
@@ -229,6 +235,14 @@ class Console:
             return {"key": self.gate.add(name, kind="key", may=d["may"])}
         if what.startswith("mission_"):
             return await self.missions.do(what[8:], d)
+        if what == "replay":
+            return self.hub.replay(d.get("since") or time.time() - 3600, d.get("until"))
+        if what == "last_words":
+            return {"text": await said(self.hub.link(d.get("machine")), str(d.get("session")))}
+        if what == "pass_on":
+            return await self.relay.pass_on(d)
+        if what == "pass_stop":
+            return self.relay.stop(d.get("talk"))
         if what == "officer":
             return self.officer.set
         if what == "officer_set":

@@ -8,14 +8,23 @@ const hash = s => { let n = 7; for (const c of s) n = (n * 31 + c.charCodeAt(0))
 
 export class Holo {
   // look(): {machines, sessions, links, view, calm, still, now}; space(): the free area of the map in the window
-  constructor(canvas, { look, space, pick, label }) {
-    Object.assign(this, { c: canvas, g: canvas.getContext('2d'), look, space, pick, label, px: 0, py: 0, mx: 0, my: 0, turn: new Map(), hits: [], last: 0, cost: 0 });
+  // pick(session), land(machine), drop(session, on session, on machine): what a click and a drag do; free(): whether things can be moved now
+  constructor(canvas, { look, space, pick, label, land, drop, free }) {
+    Object.assign(this, { c: canvas, g: canvas.getContext('2d'), look, space, pick, label, land, drop, free, floors: [], drag: null, px: 0, py: 0, mx: 0, my: 0, turn: new Map(), hits: [], last: 0, cost: 0 });
     const size = () => { this.dpr = Math.min(2, devicePixelRatio || 1); canvas.width = innerWidth * this.dpr; canvas.height = innerHeight * this.dpr; this.last = 0; };
     size();
     addEventListener('resize', size);
     addEventListener('pointermove', e => { this.mx = e.clientX / innerWidth - .5; this.my = e.clientY / innerHeight - .5; this.at = [e.clientX, e.clientY]; });
-    canvas.addEventListener('pointermove', () => { canvas.style.cursor = this.near() ? 'pointer' : ''; });
-    canvas.addEventListener('click', () => { const s = this.near(); if (s) pick(s); });
+    canvas.addEventListener('pointermove', e => {
+      const d = this.drag;
+      if (d && !d.on && Math.hypot(e.clientX - d.x, e.clientY - d.y) > 8) d.on = true;
+      canvas.style.cursor = d?.on ? 'grabbing' : this.near() || this.free() && this.floor() ? 'pointer' : '';
+    });
+    canvas.addEventListener('pointerdown', e => { this.at = [e.clientX, e.clientY]; const s = e.button === 0 && this.free() && this.near(); if (s) { this.drag = { s, x: e.clientX, y: e.clientY, on: false }; canvas.setPointerCapture?.(e.pointerId); } });
+    canvas.addEventListener('pointerup', () => { const d = this.drag; this.drag = null; canvas.style.cursor = ''; if (d?.on) { this.moved = performance.now(); const to = this.near(), m = !to && this.floor(); if (to ? to.key !== d.s.key : m) drop(d.s, to, m); } });
+    canvas.addEventListener('pointercancel', () => { this.drag = null; });
+    addEventListener('keydown', e => { if (e.key === 'Escape') this.drag = null; });
+    canvas.addEventListener('click', () => { if (performance.now() - (this.moved || -1e4) < 300) return; const s = this.near(), m = !s && this.free() && this.floor(); if (s) pick(s); else if (m) land(m); });
     const tick = ms => {
       requestAnimationFrame(tick);
       const d = this.look(), quick = /bridge|login/.test(d.view) && !d.calm && !d.still;
@@ -34,6 +43,9 @@ export class Holo {
     for (const h of this.hits) { const x = Math.hypot(h.x - this.at[0], h.y - this.at[1]); if (x < d) { d = x; best = h.s; } }
     return best;
   }
+
+  // The platform under the pointer.
+  floor() { return (this.at && this.floors.find(f => ((this.at[0] - f.x) / f.w) ** 2 + ((this.at[1] - f.y) / f.h) ** 2 < 1)?.m) || null; }
 
   pr(x, y, z) { const a = x * this.cy - z * this.sy, b = x * this.sy + z * this.cy, up = y * this.cp + b * this.sp, k = this.F / (this.far + b * this.cp - y * this.sp); return [this.cx + a * k, this.cY - up * k, k]; }
   line(pts, c, a, w) { const g = this.g; g.beginPath(); pts.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.strokeStyle = rgba(c, a); g.lineWidth = w; g.stroke(); }
@@ -97,7 +109,20 @@ export class Holo {
     const list = d.sessions.filter(s => pos.has(s.key)).map(s => [s, pos.get(s.key), this.pr(...pos.get(s.key))]).sort((a, b) => a[2][2] - b[2][2]);
     for (const x of list) this.agent(...x, t);
     this.hits = list.map(([s, , e]) => ({ s, x: e[0], y: e[1] }));
+    this.floors = d.view === 'bridge' ? d.machines.map(m => { const c = M[m.id], e = this.pr(c.x, 0, c.z), a = this.pr(c.x + R, 0, c.z), b = this.pr(c.x, 0, c.z + R), f = this.pr(c.x, 0, c.z - R); return { m, x: e[0], y: (b[1] + f[1]) / 2, w: Math.hypot(a[0] - e[0], a[1] - e[1]) * 1.05, h: Math.abs(b[1] - f[1]) / 2 * 1.05 }; }) : [];
+    if (this.drag?.on) this.pull(this.drag, list, M, t);
     if (d.view === 'bridge') this.names(d, M, on, list, box);
+  }
+
+  // The line you draw from an agent to where the pointer is, and what is under it.
+  pull(d, list, M, t) {
+    const from = list.find(([s]) => s.key === d.s.key)?.[2], to = this.near(), on = to && to.key !== d.s.key && list.find(([s]) => s.key === to.key), m = !on && this.floor();
+    if (!from) return;
+    const end = on ? on[2] : this.at, mid = [(from[0] + end[0]) / 2, Math.min(from[1], end[1]) - 60], f = u => [(1 - u) ** 2 * from[0] + 2 * u * (1 - u) * mid[0] + u * u * end[0], (1 - u) ** 2 * from[1] + 2 * u * (1 - u) * mid[1] + u * u * end[1]];
+    this.glow(Array.from({ length: 25 }, (_, i) => f(i / 24)), on || m ? ASK : HOLO, .95, 1.8);
+    for (let i = 0; i < 4; i++) { const e = f((t * .8 + i / 4) % 1); this.orb(e[0], e[1], 14, on || m ? ASK : HOLO, .9); }
+    if (on) this.orb(end[0], end[1], 60, ASK, .8);
+    if (m?.up) this.glow(this.ring(M[m.id], R + 6, 0), ASK, 1, 2.4);
   }
 
   road(a, b, up, t) {
@@ -157,13 +182,13 @@ export class Holo {
 
   // Names, readable on top of everything. When there is no room, the ones that matter most win; hovering shows the rest.
   names(d, M, on, list, box) {
-    const g = this.g, taken = [], hover = this.near(), small = box.w < 640;
+    const g = this.g, taken = [], hover = this.near(), small = box.w < 640, land = !hover && this.free() && this.floor();
     g.globalCompositeOperation = 'source-over'; g.shadowColor = '#04060b'; g.shadowBlur = 8;
     const free = r => r[0] > box.x - 6 && r[2] < box.x + box.w + 6 && r[1] > box.y && !taken.some(o => r[0] < o[2] && r[2] > o[0] && r[1] < o[3] && r[3] > o[1]);
     for (const m of d.machines) {
       const s = M[m.id], e = this.pr(s.x, -22, s.z - R - 12), n = on[m.id].length;
       g.textAlign = 'center'; g.font = '400 16px Michroma, Saira, sans-serif'; g.fillStyle = m.up ? rgba(HOLO, 1) : '#ff8095'; g.fillText(m.name, e[0], e[1] + 22);
-      g.font = '500 14px Saira, sans-serif'; g.fillStyle = '#a9bdc3'; g.fillText(m.up ? n + (n === 1 ? ' session' : ' sessions') : 'not connected', e[0], e[1] + 41);
+      g.font = '500 14px Saira, sans-serif'; g.fillStyle = '#a9bdc3'; g.fillText(!m.up ? 'not connected' : m === land ? this.drag?.on ? 'go on here with its answer' : 'start something here' : n + (n === 1 ? ' session' : ' sessions'), e[0], e[1] + 41);
       const w = Math.max(70, m.name.length * 7); taken.push([e[0] - w, e[1] + 4, e[0] + w, e[1] + 48]);
     }
     for (const [, , e] of list) taken.push([e[0] - 15, e[1] - 24, e[0] + 15, e[1] + 24]);

@@ -14,6 +14,7 @@ from .auth import LEVELS, Gate
 from .hub import Hub
 from .missions import Missions
 from .officer import Officer
+from .relay import Relay
 from .team import Team
 from .web import Console, Memory
 
@@ -26,10 +27,10 @@ async def serve(c):
 
     gate = Gate(c["data"] / "devices.json", c["user"], c["days"])
     missions = Missions(hub, c["data"] / "missions.json")
-    officer, team = Officer(hub, c["data"] / "officer.json"), Team(hub, c["data"] / "team.json")
-    hub.parts += [missions, officer, team]
+    officer, team, relay = Officer(hub, c["data"] / "officer.json"), Team(hub, c["data"] / "team.json"), Relay(hub, c["data"] / "relay.json")
+    hub.parts += [missions, officer, team, relay]
     console = Console(hub, gate, Memory(c["data"] / "state.json"), tls.own_names(c["names"]), authority, ROOT / "build" / "Pandemonium.zip")
-    console.missions, console.officer, console.team = missions, officer, team
+    console.missions, console.officer, console.team, console.relay = missions, officer, team, relay
     runner = web.AppRunner(console.app(), access_log=None, shutdown_timeout=2)
     await runner.setup()
     await web.TCPSite(runner, c["listen"], c["port"], ssl_context=tls.context(crt, key)).start()

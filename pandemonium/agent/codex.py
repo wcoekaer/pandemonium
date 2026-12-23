@@ -113,12 +113,41 @@ class Thread:
         return bool(self.info.get("parentThreadId")) or isinstance(self.info.get("source"), dict) and "subAgent" in self.info["source"]
 
 
+class Left:
+    """Threads you have closed. Codex keeps them loaded for a while, so this must outlast a restart, and every console on this machine shares it."""
+    def __init__(self, path=""):
+        self.path, self.at, self.seen = path, {}, None
+
+    def load(self):
+        try:
+            mark = os.stat(self.path).st_mtime_ns if self.path else None
+        except OSError:
+            mark = None
+        if mark != self.seen:
+            self.seen = mark
+            self.at = {str(k): v for k, v in T.load(self.path).items() if isinstance(v, (int, float)) and time.time() - v < 30 * 86400}
+        return self.at
+
+    def change(self, tid, at=None):
+        if tid not in self.load() and at is None:
+            return
+        self.at.pop(tid, None)
+        if at is not None:
+            self.at[tid] = at
+        if self.path:
+            os.makedirs(os.path.dirname(self.path), mode=0o700, exist_ok=True)
+            with open(os.open(self.path + ".new", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+                json.dump(self.at, f)
+            os.replace(self.path + ".new", self.path)
+            self.seen = os.stat(self.path).st_mtime_ns
+
+
 class Codex:
-    def __init__(self, path=SOCKET, changed=lambda: None, profile=""):
+    def __init__(self, path=SOCKET, changed=lambda: None, profile="", left=""):
         self.profile = profile
         self.path, self.changed = os.path.expanduser(path), changed
         self.socket, self.waiting, self.count = None, {}, 0
-        self.threads, self.left = {}, set()         # left: closed here by you, not opened again until it works again
+        self.threads, self.left, self.checked = {}, Left(left), set()       # left: closed by you, not opened again until it works again
         self.who, self.limits, self.limits_at, self.login = {}, {}, 0, None
         self.models = []
         self.settled = False                        # connected, and we know who is signed in
@@ -206,13 +235,23 @@ class Codex:
     async def sync(self):
         """Joins every thread that is open in the service."""
         loaded = (await self.ask("thread/loaded/list", {})).get("data") or []
+        left = self.left.load()
+        for tid in [x for x, t in self.threads.items() if x in left and not t.turn and left[x] >= t.last]:      # closed in another console
+            self.threads.pop(tid)
+            await self.ask("thread/unsubscribe", {"threadId": tid})
         for tid in loaded:
             t = self.threads.get(tid)
-            if t and t.joined or tid in self.left and not t:
+            if t and t.joined or tid in left and tid in self.checked:
                 continue
             try:
                 if not t:
-                    t = self.threads[tid] = Thread((await self.ask("thread/read", {"threadId": tid, "includeTurns": False}))["thread"])
+                    t = Thread((await self.ask("thread/read", {"threadId": tid, "includeTurns": False}))["thread"])
+                    if tid in left:                 # has it been used again since, in a terminal?
+                        if t.last <= left[tid] + 2:
+                            self.checked.add(tid)
+                            continue
+                        self.left.change(tid)
+                    self.threads[tid] = t
                 # Joining changes nothing about the thread: no settings are passed.
                 got = await self.ask("thread/resume", {"threadId": tid, "excludeTurns": True})
                 t.info.update({k: got[k] for k in ("model", "reasoningEffort") if got.get(k)})
@@ -279,7 +318,7 @@ class Codex:
             self.limits_at = 0
         t = self.threads.get(p.get("threadId"))
         if method == "thread/status/changed" and not t and p["status"].get("type") == "active":
-            self.left.discard(p["threadId"])                        # work has started again in a terminal
+            self.left.change(p["threadId"])                         # work has started again in a terminal
         if not t:
             return
         now = time.time()
@@ -397,7 +436,7 @@ class Codex:
 
     async def open(self, tid):
         """Makes sure a thread is open in the service, also when it was closed before."""
-        self.left.discard(tid)
+        self.left.change(tid)
         if tid not in self.threads:
             got = await self.ask("thread/resume", dict({"threadId": tid, "excludeTurns": True}, **({"config": self.extra(tid)} if self.extra(tid) else {})), 60)
             t = Thread(got["thread"])
@@ -462,7 +501,8 @@ class Codex:
         if t and t.turn:
             await self.interrupt(tid)
         await self.ask("thread/unsubscribe", {"threadId": tid})
-        self.left.add(tid)
+        self.left.change(tid, time.time())
+        self.checked.add(tid)
         self.threads.pop(tid, None)
         self.changed()
 

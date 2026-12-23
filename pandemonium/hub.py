@@ -212,7 +212,7 @@ class Hub:
         self.links = {m["id"]: Link(self, m) for m in config["machines"]}
         self.listeners, self.jobs = set(), []
         self.log, self.history = Diary(config["data"] / "log", 90), Diary(config["data"] / "history", 14)
-        self.known, self.told = {}, {}                      # what the history has written down last
+        self.known, self.told = {k: (s["st"], s["t"], s["p"]) for k, s in self.then(time.time()).items()}, {}      # what the history has written down last
         self.parts = []                                     # what builds on the hub: each may add to the state and hear about changes
         self.dirty = asyncio.Event()
         self.book = config["data"] / "accounts.json"        # every account seen, with its last figures
@@ -322,6 +322,27 @@ class Hub:
                 self.told[mark] = True
                 if time.time() - one["at"] < 600:
                     self.history.put(k="m", a=one["machine"] + "/" + one["from"], b=one["machine"] + "/" + one["to"], say=one["text"])
+
+    def then(self, at, notes=None):
+        """The sessions that were open at a time, as the history tells it: key -> its last note."""
+        out = {}
+        for n in self.history.read(at - 3 * 86400, at, 200000) if notes is None else notes:
+            if n.get("k") == "s":
+                out[n["s"]] = {"st": n.get("st", "turn"), "t": n.get("t", ""), "p": n.get("p", ""), "o": n.get("o", "claude"), "say": n.get("say", ""), "at": n["at"]}
+            elif n.get("k") == "x":
+                out.pop(n.get("s"), None)
+        return out
+
+    def replay(self, since, until=None):
+        """What is needed to play a time span again: how it began, and what changed."""
+        since, until = max(float(since), time.time() - 14 * 86400), min(float(until or time.time()), time.time())
+        notes = self.history.read(since, until, 6000)
+        if len(notes) == 6000:                              # too much for one go: the newest part of it
+            since = notes[0]["at"]
+        start = self.then(since)
+        if notes and not start:                             # nothing is known from before that
+            since = notes[0]["at"]
+        return {"since": since, "until": until, "start": start, "notes": notes}
 
     async def search(self, text, machine=None, before=0):
         """Conversations in which all the words were said, on every machine."""

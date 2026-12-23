@@ -11,7 +11,7 @@ import time
 
 from .agent.text import passed
 from .hub import Trouble
-from .parts import Part, keep, load
+from .parts import Part, entries, keep, load
 
 OPEN, HOUR, MESSAGES = 4, 12, 60    # agents at the same time, new ones in an hour, messages in an hour
 RIGHTS = {"": "", "ask": "ask", "edits": "edits", "auto": "auto", "plan": "ask", "all": "edits"}
@@ -151,8 +151,13 @@ class Team(Part):
         await x.ask(*(("send", 45) if self.hub.session(a["machine"], a["session"]) else ("reopen", 90)), session=a["session"], text=body)
         a["asked"], a["told"] = time.time(), ""
         self.save()
+        self.met(link.id, d["session"], a, text)
         self.hub.log.put(by="agent", who=me, do="send", machine=x.id, session=a["session"], title=a["title"])
         return "It has the message."
+
+    def met(self, machine, sid, a, text):
+        """For the replay: the first wrote to the second."""
+        self.hub.history.put(k="m", a=machine + "/" + sid, b=a["machine"] + "/" + a["session"], say=" ".join(text.split())[:160])
 
     def count(self, r, what, most, words):
         now = time.time()
@@ -207,19 +212,14 @@ class Team(Part):
         for old in list(r["agents"])[:-30]:
             del r["agents"][old]
         self.save()
+        self.met(link.id, sid, r["agents"][ident], task)
         self.hub.log.put(by="agent", who=me.get("title") or "An agent", do="start", machine=x.id, session=got["session"], title=title, note="%s, %s" % (which, folder))
         return "%s has started. You are told when it finishes; wait_for_agents waits for it." % ident
 
     async def read(self, x, a, given):
-        def nobody(*_, **__):
-            pass
-        try:
-            got = await x.watch(a["session"], nobody)
-        finally:
-            await x.leave(a["session"], nobody)
         most = given.get("most") if isinstance(given.get("most"), int) else 12
         who = {"you": "Told", "from": "Told", "say": "It said", "tool": "It did", "helper": "It started a helper", "asked": "It asked the user"}
-        lines = ["%s: %s" % (who[e["kind"]], str(e.get("text") or e.get("title") or "")[:4000]) for e in got["entries"] if e.get("kind") in who]
+        lines = ["%s: %s" % (who[e["kind"]], str(e.get("text") or e.get("title") or "")[:4000]) for e in await entries(x, a["session"]) if e.get("kind") in who]
         a["told"] = "%s %s" % (self.how(a)[0], self.last(a))
         return "\n\n".join(lines[-max(1, min(60, most)):]) or "Nothing has been said there yet."
 

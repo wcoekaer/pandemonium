@@ -18,6 +18,7 @@ class Service:
 
     def __init__(self):
         self.heard, self.answers, self.writer = [], [], None
+        self.writers = []
         self.items = [{"startedAtMs": n * 1000, "item": {"type": "agentMessage" if n % 2 else "userMessage", "id": "i%d" % n, "text": "item %d" % n, "content": [{"type": "text", "text": "item %d" % n}]}} for n in range(250)]
         self.thread = {"id": TID, "cwd": "/home/demo/shop", "name": "Fix the cart", "preview": "Fix", "status": {"type": "idle"}, "updatedAt": 5, "source": "cli"}
 
@@ -25,6 +26,7 @@ class Service:
         await r.readuntil(b"\r\n\r\n")
         w.write(b"HTTP/1.1 101 Switching Protocols\r\n\r\n")
         self.writer = w
+        self.writers.append(w)
         try:
             while True:
                 a, b = await r.readexactly(2)
@@ -39,13 +41,14 @@ class Service:
                     self.answers.append(d)
                 elif "id" in d:
                     self.heard.append((d["method"], d["params"]))
-                    self.say({"id": d["id"], "result": self.reply(d["method"], d["params"])})
+                    self.say({"id": d["id"], "result": self.reply(d["method"], d["params"])}, w)
         except asyncio.IncompleteReadError:
             pass
 
-    def say(self, d):
+    def say(self, d, only=None):
         data = json.dumps(d).encode()
-        self.writer.write(b"\x81" + (bytes([len(data)]) if len(data) < 126 else b"\x7f" + struct.pack(">Q", len(data))) + data)
+        for w in [only] if only else self.writers:
+            w.write(b"\x81" + (bytes([len(data)]) if len(data) < 126 else b"\x7f" + struct.pack(">Q", len(data))) + data)
 
     def note(self, method, **p):
         self.say({"method": method, "params": dict(p, threadId=TID)})
@@ -202,3 +205,36 @@ def test_a_long_thread_is_shortened_without_a_gap():
         with pytest.raises(Refused, match="cannot be found"):
             await c.older(TID, "never there")
     run(work)
+
+
+def test_a_closed_thread_stays_closed(tmp_path):
+    file = str(tmp_path / "deep" / "closed.json")
+
+    async def main():
+        s = Service()
+        with tempfile.TemporaryDirectory(dir="/tmp") as d:
+            server = await asyncio.start_unix_server(s.handle, os.path.join(d, "s"))
+            one, two = (Codex(os.path.join(d, "s"), left=file) for _ in range(2))        # two consoles on one machine
+            jobs = [asyncio.ensure_future(c.run()) for c in (one, two)]
+            try:
+                await until(lambda: TID in one.threads and TID in two.threads and one.threads[TID].filled and two.threads[TID].filled)
+                await one.close(TID)
+                await two.sync()
+                assert not one.threads and not two.threads and os.stat(file).st_mode & 0o77 == 0
+                three = Codex(os.path.join(d, "s"), left=file)                         # and one that starts later
+                jobs.append(asyncio.ensure_future(three.run()))
+                await until(lambda: three.settled)
+                await three.sync()
+                assert not three.threads
+                s.thread["updatedAt"] = time.time() + 60                                # used again in a terminal, while nobody looked
+                four = Codex(os.path.join(d, "s"), left=file)
+                jobs.append(asyncio.ensure_future(four.run()))
+                await until(lambda: TID in four.threads)
+                await one.open(TID)
+                assert json.load(open(file)) == {}
+            finally:
+                for j in jobs:
+                    j.cancel()
+                await asyncio.gather(*jobs, return_exceptions=True)
+                server.close()
+    asyncio.run(main())

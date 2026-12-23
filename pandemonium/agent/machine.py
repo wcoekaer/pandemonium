@@ -82,9 +82,9 @@ class Machine:
         self.mux, self.claude = mux or Mux(), claude or Sessions()
         self.wake = asyncio.Event()
         self.home = self.claude.home
-        self.codex = codex or Codex(changed=self.wake.set)
-        self.codexes = {"": self.codex}     # profile -> its service
         self.desk, self.code = Desk(self.home, hub, send), Code(self.mux.env)
+        self.codex = codex or Codex(changed=self.wake.set, left=self.desk.closed_file)
+        self.codexes = {"": self.codex}     # profile -> its service
         self.codex.extra = self.extra
         self.jobs = {}                      # profile -> what keeps us connected to it
         self.procs, self.panes, self.watched = {}, [], set()
@@ -142,7 +142,7 @@ class Machine:
         for name in profiles.found(self.home, "codex"):
             if name not in self.codexes:
                 path = os.path.join(profiles.folder(self.home, "codex", name), "app-server-control", "app-server-control.sock")
-                c = self.codexes[name] = Codex(path, self.wake.set, name)
+                c = self.codexes[name] = Codex(path, self.wake.set, name, self.desk.closed_file)
                 c.extra = self.extra
                 self.jobs[name] = asyncio.ensure_future(self.serve(c))
 

@@ -4,6 +4,7 @@ import { A, go, openSession, toast, trouble, left, calm, place, status } from '.
 import { log, newKey } from './log.js';
 import { newMission } from './missions.js';
 import { officer } from './officer.js';
+import { replay } from './replay.js';
 
 const over = $('#over');
 let closing = null;
@@ -51,7 +52,7 @@ const split = t => t.toLowerCase().split(/\s+/).filter(Boolean);
 
 export function jump() {
   const field = h('input', { type: 'search', placeholder: 'Jump to a session, or find what was said', 'aria-label': 'Jump to a session, or find what was said' }), found = h('div', { class: 'found', role: 'listbox' });
-  const actions = [['New session', () => launch()], ['Bridge', () => go('bridge')], ['Side by side', () => go('wall')], ['Missions', () => go('missions')], ['New mission', () => newMission()], ['Accounts and budget', () => accounts()], ['What happened', () => log()], ['First officer', () => officer()], ['Settings', () => settings()]];
+  const actions = [['New session', () => launch()], ['Bridge', () => go('bridge')], ['Side by side', () => go('wall')], ['Missions', () => go('missions')], ['New mission', () => newMission()], ['Accounts and budget', () => accounts()], ['What happened', () => log()], ['Replay', () => { go('bridge'); replay.open(); }], ['First officer', () => officer()], ['Settings', () => settings()]];
   let old = [], at = 0, rows = [], said = { text: '', found: [], back: new Map(), busy: 0 }, timer;
   const draw = () => {
     const words = split(field.value);
@@ -110,12 +111,13 @@ const RULES = {
 };
 const CLAUDE = [['', 'Its default model'], ['fable', 'Fable'], ['opus', 'Opus'], ['sonnet', 'Sonnet'], ['haiku', 'Haiku']];
 
-export function launch({ text = '' } = {}) {
+export function launch({ text = '', machine, cwd } = {}) {
   let last = {};
   try { last = JSON.parse(store.get('launch')) || {}; } catch { /* first time */ }
   const here = A.by.get(A.cur), up = A.machines.filter(m => m.up);
   const pick = { machine: up.some(m => m.id === last.machine) ? last.machine : here && A.machine(here.machine).up ? here.machine : up[0]?.id, tool: last.tool || 'claude', mode: last.mode && last.mode !== 'all' ? last.mode : '', model: '', cwd: '', profile: last.profile || '' };
-  if (last.cwd && last.machine === pick.machine) pick.cwd = last.cwd;
+  if (machine && up.some(m => m.id === machine)) pick.machine = machine;
+  if (cwd) pick.cwd = cwd; else if (last.cwd && last.machine === pick.machine) pick.cwd = last.cwd;
   let old = [], tab = 'new';
   const words = h('textarea', { 'aria-label': 'First message', placeholder: 'What should it do? You can also leave this empty and start talking later.', value: text });
   const folder = h('input', { type: 'text', 'aria-label': 'Another folder', placeholder: 'Another folder', list: 'folders', autocomplete: 'off', spellcheck: false }), known = h('datalist', { id: 'folders' });

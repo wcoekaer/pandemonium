@@ -252,3 +252,8 @@ def test_going_back_searching_and_pictures(tmp_path):
         with pytest.raises(Refused, match="gone"):
             await m.send(sid, "look", ["/etc/hosts"])
     machine(tmp_path, "trust", work)
+
+
+def test_it_starts_with_nothing_given():
+    m = Machine()
+    assert m.codex.left.path == m.desk.closed_file and m.codexes[""] is m.codex

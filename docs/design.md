@@ -147,7 +147,8 @@ get no tools, so a mistake cannot multiply. A script key needs the level `all` t
 
 ### Time travel
 
-- *Replay*: the hub writes down every change of state; the map plays them back.
+- *Replay*: the hub writes down every change of state; the map plays them back. The hub sends how the time span began and what changed, and the page works out
+  the rest (`tape.js`). A quiet time counts as four minutes at most.
 - *Go back to here*: a new session with the conversation up to a message; the old one stays as it is. Claude gets a shortened copy of the transcript, Codex forks
   the thread. Files stay as they are, or the new session gets a copy of the code as it was committed at that time.
 
@@ -155,6 +156,9 @@ get no tools, so a mistake cannot multiply. A script key needs the level `all` t
 
 Drag from one agent to another to pass an answer on, or let the two talk for a number of messages. Drag to a machine to start something there. Two agents that
 changed the same file within two hours are connected in red.
+
+A talk (`relay.py`) ends by itself: after the number of messages you chose, when one answers "nothing more", stops or gives no answer. Your goal for the talk
+stands in the line that Pandemonium writes above each message, never in the text of the other agent, so neither can pretend to speak for you.
 
 ### Phone, voice, night shift
 

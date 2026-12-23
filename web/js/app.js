@@ -6,11 +6,13 @@ import { View, gate, counts } from './view.js';
 import { sky } from './sky.js';
 import { Holo, wave } from './holo.js';
 import { launch, accounts, settings, jump, sure, whoIs } from './panels.js';
+import { replay } from './replay.js';
+import { passOn, carry, talking } from './relay.js';
 import { missions, newMission, members, says, needs, cards } from './missions.js';
 
 const B = document.body, link = new Link(), talks = new Talks(link), native = window.webkit?.messageHandlers?.pandemonium;
 export const A = {
-  link, native, machines: [], sessions: [], links: [], clashes: [], missions: null, team: null, officer: null, members: new Map(), accounts: [], projects: [], memory: {}, skew: 0, by: new Map(), past: new Map(), cur: null, loaded: false,
+  link, native, machines: [], sessions: [], links: [], clashes: [], missions: null, team: null, talks: null, officer: null, members: new Map(), accounts: [], projects: [], memory: {}, skew: 0, by: new Map(), past: new Map(), cur: null, loaded: false,
   now: () => Date.now() / 1000 + A.skew,
   machine: id => A.machines.find(m => m.id === id) || { id, name: id, up: false, accounts: [], models: [], folders: [] },
   session: key => A.by.get(key) || A.past.get(key),
@@ -93,17 +95,19 @@ export const answer = s => (q, i, words) => A.call('answer', s, { ask: q.id, opt
 export const gateOf = (s, title) => gate(s, { answer: answer(s), title, officer: noteOn(s), terminal: s.write ? () => openSession(s, { mode: 'terminal' }) : null });
 
 function drawQueue() {
-  const live = A.sessions.filter(s => A.machine(s.machine).up);
+  const live = A.sessions.filter(s => A.machine(s.machine).up), busyTalking = new Set((A.talks || []).filter(t => t.state === 'talking').flatMap(t => [t.a, t.b].map(x => x.machine + '/' + x.session)));
   const asks = live.filter(s => s.state === 'asks').sort((a, b) => a.since - b.since), wrong = live.filter(s => s.state === 'failed'),
-    mine = cards(), turn = live.filter(s => unseen(s) && !A.members.has(s.key)).sort((a, b) => b.asks_you - a.asks_you || b.last - a.last).slice(0, 10), down = A.machines.filter(m => !m.up && A.loaded);
+    mine = cards(), duo = talking(), away = A.away && live.filter(s => s.last > A.away).length, turn = live.filter(s => unseen(s) && !A.members.has(s.key) && !busyTalking.has(s.key)).sort((a, b) => b.asks_you - a.asks_you || b.last - a.last).slice(0, 10), down = A.machines.filter(m => !m.up && A.loaded);
   const n = asks.length + mine.mark.length, clash = A.clashes.filter(c => !(A.memory['clash:' + c.machine + '/' + c.a + '/' + c.b] >= c.at)).map(c => ({ ...c, one: A.by.get(c.machine + '/' + c.a), two: A.by.get(c.machine + '/' + c.b) })).filter(c => c.one && c.two);
   document.title = n ? `(${n}) Pandemonium` : 'Pandemonium';
   if (A.native && A.badge !== n) { A.badge = n; A.native.postMessage({ type: 'badge', count: n }); }
-  put($('#queue'), JSON.stringify([asks.map(s => [s.key, s.title, s.ask, noteOn(s)]), wrong.map(s => [s.key, s.say]), turn.map(s => [s.key, s.title, s.say, s.asks_you]), down.map(m => [m.id, m.error]), clash, mine.mark]), () => [
+  put($('#queue'), JSON.stringify([asks.map(s => [s.key, s.title, s.ask, noteOn(s)]), wrong.map(s => [s.key, s.say]), turn.map(s => [s.key, s.title, s.say, s.asks_you]), down.map(m => [m.id, m.error]), clash, mine.mark, duo.mark, away && A.away]), () => [
     h('h2', null, n ? mine.mark.length ? `${n} ${n === 1 ? 'thing waits' : 'things wait'} for you` : `${n} ${n === 1 ? 'agent needs' : 'agents need'} you` : 'Nobody waits for you'),
     ...mine.build(),
     ...asks.map(s => s.ask ? gateOf(s, who(s)) : h('div', { class: 'p q asks' }, who(s), h('p', null, 'It waits for an answer.'))),
     ...wrong.map(s => h('div', { class: 'p q' }, who(s), h('p', { class: 'words bad' }, s.say || 'It stopped with an error.'), h('div', { class: 'btns' }, h('button', { class: 'b', onclick: () => openSession(s) }, 'Open'), h('button', { class: 'b', onclick: () => A.call('stop', s).catch(trouble) }, 'Close it')))),
+    ...duo.build(),
+    away > 1 && h('div', { class: 'p q' }, h('h3', null, 'While you were away'), h('p', { class: 'words' }, `${away} sessions moved on since ${clock(A.away)}.`), h('div', { class: 'btns' }, h('button', { class: 'b', onclick: () => { const at = A.away; A.away = 0; render(); replay.open(at); } }, 'Play it back'), h('button', { class: 'b', onclick: () => { A.away = 0; render(); } }, 'Not now'))),
     ...clash.map(c => h('div', { class: 'p q clash' }, h('h3', null, 'Two agents changed the same file'), h('p', { class: 'words' }, c.files.slice(0, 3).map(f => f.split('/').pop()).join(', ') + (c.files.length > 3 ? ` and ${c.files.length - 3} more` : '')), who(c.one), who(c.two), h('div', { class: 'btns' }, h('button', { class: 'b', onclick: () => { A.remember('clash:' + c.machine + '/' + c.a + '/' + c.b, c.at); render(); } }, 'That is fine')))),
     ...turn.map(s => h('div', { class: 'p q' }, who(s), h('p', { class: 'words' }, s.say || 'It is your turn.'), h('div', { class: 'btns' }, h('button', { class: 'b', onclick: () => openSession(s) }, s.asks_you ? 'Reply' : 'Read it'), h('button', { class: 'b', onclick: () => { A.remember('seen:' + s.key, Math.ceil(s.last)); render(); } }, 'Not now')))),
     ...down.map(m => h('div', { class: 'p q' }, h('h3', null, `${m.name} is not connected`), h('p', { class: 'words' }, (m.error || 'No answer yet.') + ' Its sessions keep running. I keep trying.'))),
@@ -199,7 +203,7 @@ const desk = {
       changed.length ? h('div', { class: 'p' }, h('h2', null, 'Changed files'), changed.map(([f, [x, y]]) => h('div', { class: 'kv', title: f }, h('span', null, f.split('/').pop()), h('b', null, `+${x} −${y}`)))) : null,
       h('div', { class: 'p' }, h('h2', null, 'Runs on ' + m.name), facts.map(([k, v]) => h('div', { class: 'kv' }, h('span', null, k), h('b', null, String(v)))),
         s.attach && h('button', { class: 'copyline', title: `Opens the same session from any shell on ${m.name}. Click to copy.`, onclick: () => navigator.clipboard.writeText(s.attach).then(() => toast('Copied. Run it in any shell on ' + m.name + '.')) }, s.attach),
-        s.state !== 'closed' && h('div', { class: 'btns' }, s.write && h('button', { class: 'b', onclick: () => rename(s) }, 'Rename'), s.tool === 'claude' && others(s).length > 0 && h('button', { class: 'b', onclick: () => move(s) }, 'Use another account'), h('button', { class: 'b', onclick: () => stop(s) }, 'Close it'))),
+        s.state !== 'closed' && h('div', { class: 'btns' }, s.write && h('button', { class: 'b', onclick: () => rename(s) }, 'Rename'), A.talks && h('button', { class: 'b', onclick: () => passOn(s) }, 'Pass its answer on'), s.tool === 'claude' && others(s).length > 0 && h('button', { class: 'b', onclick: () => move(s) }, 'Use another account'), h('button', { class: 'b', onclick: () => stop(s) }, 'Close it'))),
     ]);
   },
 };
@@ -356,8 +360,17 @@ function pane(key) {
 
 // ---- keeping up ----
 
+// When somebody was last here, on any computer: after a longer time away the bridge offers to play back what happened.
+function present() {
+  if (document.hidden || !link.up) return;
+  const now = Math.floor(A.now()), last = A.memory.here || 0;
+  if (last && now - last > 1800) A.away = last;
+  if (now - last > 240) A.remember('here', now);
+}
+
 export function render() {
   if (!A.loaded) return;
+  present();
   drawList(); drawQueue(); drawTop();
   if (B.dataset.view === 'session') { if (desk.view) desk.update(); else desk.show(A.cur); }
   if (B.dataset.view === 'wall') wall.fill();
@@ -373,7 +386,7 @@ link.addEventListener('state', ({ detail: { state, now } }) => {
   const before = A.by;
   A.skew = now - Date.now() / 1000;
   const was = A.missions;
-  Object.assign(A, { missions: state.missions || null, team: state.team || null, officer: state.officer || null, clashes: state.clashes || [], machines: state.machines, links: state.links, projects: state.projects, accounts: state.accounts });
+  Object.assign(A, { missions: state.missions || null, team: state.team || null, talks: state.talks || null, officer: state.officer || null, clashes: state.clashes || [], machines: state.machines, links: state.links, projects: state.projects, accounts: state.accounts });
   A.sessions = state.sessions.map(s => ({ ...s, key: s.machine + '/' + s.id, quiet: s.state === 'turn' && now - s.last > 86400 }));
   A.by = new Map(A.sessions.map(s => [s.key, s]));
   A.members = members(A.missions || []);
@@ -407,6 +420,7 @@ function begin() {
 let gone = 0;
 link.addEventListener('up', ({ detail }) => {
   A.memory = detail.memory; A.user = detail.user; A.device = detail.device; A.app = detail.app; A.version = detail.version;
+  replay.idle();
   if (!A.memory.began) A.remember('began', Math.floor(Date.now() / 1000));
   calm(!!A.memory.calm);
   B.classList.remove('cut');
@@ -459,19 +473,22 @@ addEventListener('keydown', e => {
   const mod = e.metaKey || e.ctrlKey && !e.target.closest?.('.term'), name = mod && !e.altKey ? { KeyK: 'jump', KeyJ: 'flip' }[e.code] : e.altKey && !e.metaKey && !e.ctrlKey && !e.target.closest?.('.term') ? { KeyN: 'new', Digit1: 'bridge', Digit2: 'session', Digit3: 'wall', Digit4: 'missions' }[e.code] : null;
   if (name) { e.preventDefault(); COMMANDS[name](); }
 });
-document.addEventListener('visibilitychange', () => { if (!document.hidden) render(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) render(); else if (link.up && A.loaded) A.remember('here', Math.floor(A.now())); });
 setInterval(render, 20000);
 
 // ---- effects ----
 
 sky($('#sky'));
+const now = () => ({ machines: A.machines, sessions: A.sessions, links: [...A.links, ...missions.links(), ...(A.team || []).flatMap(t => t.agents.map(a => ({ machine: t.machine, from: t.session, there: a.machine, to: a.session, at: A.now(), text: '' }))), ...(A.talks || []).filter(t => t.state === 'talking').map(t => ({ machine: t.a.machine, from: t.a.session, there: t.b.machine, to: t.b.session, at: A.now(), text: '' }))], clashes: A.clashes, view: B.dataset.view === 'wait' ? 'login' : B.dataset.view, calm: B.classList.contains('calm'), still: still.matches, now: A.now() });
 const holo = new Holo($('#holo'), {
-  look: () => ({ machines: A.machines, sessions: A.sessions, links: [...A.links, ...missions.links(), ...(A.team || []).flatMap(t => t.agents.map(a => ({ machine: t.machine, from: t.session, there: a.machine, to: a.session, at: A.now(), text: '' })))], clashes: A.clashes, view: B.dataset.view === 'wait' ? 'login' : B.dataset.view, calm: B.classList.contains('calm'), still: still.matches, now: A.now() }),
-  space: () => { const r = $('#stage').getBoundingClientRect(); return r.width ? { x: r.left, y: r.top, w: r.width, h: r.height } : { x: 300, y: 60, w: innerWidth - 300, h: innerHeight - 60 }; },
-  pick: s => openSession(s), label: s => [s.title.length > 34 ? s.title.slice(0, 33) + '…' : s.title, `${s.project}, ${status(s)}`],
+  look: () => ({ ...now(), ...(replay.on ? replay.look() : {}) }),
+  space: () => { const r = $('#stage').getBoundingClientRect(); return r.width ? { x: r.left, y: r.top, w: r.width, h: r.height - (replay.on ? Math.min(r.height * .45, 210) : 0) } : { x: 300, y: 60, w: innerWidth - 300, h: innerHeight - 60 }; },
+  pick: s => openSession(A.session(s.key) || s), land: m => m.up ? (launch({ machine: m.id, text: $('#ask').value }), $('#ask').value = '') : toast(`${m.name} is not connected.`, true), free: () => !replay.on,
+  drop: (s, to, m) => { if (!A.memory.dragged) { A.remember('dragged', true); setTimeout(() => replay.tape || replay.idle(), 0); } to ? passOn(s, to) : m && carry(s, m.id); },
+  label: s => [s.title.length > 34 ? s.title.slice(0, 33) + '…' : s.title, `${s.project}, ${s.past ? { asks: 'needs you', failed: 'stopped with an error', turn: 'waits' }[s.state] || 'works' : status(s)}`],
 });
 let waved = 0;
-(function waves(ms) { requestAnimationFrame(waves); if (document.hidden || ms - waved < 40 || B.classList.contains('calm') || still.matches && waved) return; waved = ms; $$('.wave').forEach(c => c.offsetParent && wave(c, ms / 1000, c.dataset.tool)); })(0);
+(function waves(ms) { requestAnimationFrame(waves); replay.tick(ms); if (document.hidden || ms - waved < 40 || B.classList.contains('calm') || still.matches && waved) return; waved = ms; $$('.wave').forEach(c => c.offsetParent && wave(c, ms / 1000, c.dataset.tool)); })(0);
 export { holo };
 
 link.wanted = true;

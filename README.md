@@ -103,6 +103,15 @@ What holds, whatever the agents say to each other:
 - It can only start agents in folders where you have worked already, at most 4 at the same time and 12 an hour. Those cannot start agents of their own.
 - A message from an agent says so, and says that it does not speak for you.
 
+## Talking agents, and the map
+
+Drag one agent onto another on the map: pass its last answer on once, or let the two talk for up to 20 messages, with a goal if you like ("agree on the format
+of the answer"). They stop when nothing is left to say, and the last one sums it up. The button *Pass its answer on* next to a session does the same without the
+map. Drag an agent onto a machine to go on there with what it said last, or click a machine to start something there.
+
+*Replay*, at the bottom of the map, plays back what your agents did, with the quiet times shortened. When you have been away for more than half an hour, the
+bridge offers to play what you missed. Click an event to open the session, and use "Go back to here" beside one of your messages to try another way from there.
+
 ## First officer
 
 Settings, *First officer*: write down in plain words which questions of your agents may be answered without you, for example "Say yes to commands that only read,
