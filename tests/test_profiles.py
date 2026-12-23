@@ -127,10 +127,21 @@ def test_codex_threads_go_to_the_service_of_their_profile(tmp_path):
             await until(m, lambda: sid in m.sessions)
             assert m.sessions[sid]["profile"] == "work" and m.sessions[sid]["attach"].startswith("CODEX_HOME=")
             await m.send(sid, "more")
+            m.codexes["work"].threads[sid].order.clear()
+            with pytest.raises(Refused, match="first message"):
+                await m.terminal(sid)
+            m.codexes["work"].threads[sid].order.append("x")
+            m.codexes["work"].threads[sid].entries["x"] = {"id": "x", "kind": "say", "text": "", "at": 1}
+            m.sessions[sid]["cwd"] = shop
+            m.which = lambda name: "/bin/cat"
+            command = await m.terminal(sid)
+            assert command[-1] == "=codex-" + sid[-12:]
             assert [k for k, _ in service.heard if k.startswith("turn/")][:2] == ["turn/start", "turn/steer"]
             assert [a["name"] for a in m.state()["accounts"] if a["tool"] == "codex"] == ["demo@example.com"]
             with pytest.raises(Refused, match="not running"):
                 await m.start("codex", shop)
+            await m.stop(sid)
+            assert not [p for p in await m.mux.panes() if p["name"].startswith("codex-")]
             server.close()
             for j in m.jobs.values():
                 j.cancel()

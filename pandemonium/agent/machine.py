@@ -545,6 +545,9 @@ class Machine:
         self.first.pop(sid, None)
         if s["tool"] == "codex":
             await self.service(sid).close(sid)
+            for p in await self.mux.panes():
+                if p["own"] and p["name"] == "codex-" + sid[-12:]:
+                    await self.close_window(p)
         else:
             pane = self.pane(sid)
             if s["pid"]:
@@ -574,7 +577,12 @@ class Machine:
             raise Refused("This session is closed.")
         if s["tool"] == "codex":
             window = "codex-" + sid[-12:]
-            if not any(x["own"] and x["name"] == window for x in await self.mux.panes()):
+            old = next((x for x in await self.mux.panes() if x["own"] and x["name"] == window), None)
+            if old and old["dead"]:
+                await self.close_window(old)
+            if not old or old["dead"]:
+                if not self.service(sid).threads[sid].order:
+                    raise Refused("Codex can show a session in a terminal once it has a first message. Write one in the conversation.")
                 program = self.which("codex")
                 if not program:
                     raise Refused("Codex is not installed on this machine.")
