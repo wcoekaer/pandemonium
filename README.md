@@ -4,6 +4,8 @@ One console for every Claude Code and Codex session, on every machine. It runs o
 browser or in its Mac app, from whichever computer you have in front of you, close it, and open it somewhere else exactly
 where you were.
 
+![The bridge: three machines on a live map with their agents, the list of sessions by project, and two agents that wait for an answer](docs/pictures/bridge.webp)
+
 - **Bridge**: a live map of your machines, the agents on them, their helpers, and who talks to whom, next to a list of what needs you.
 - **Session**: the conversation with its whole history, steps, changes and questions. Write, answer and approve from there.
   Command-J flips to the real terminal of the same session.
@@ -18,6 +20,10 @@ where you were.
   side by side on one machine.
 
 Sessions never depend on the console. Close it, restart it or lose the network, and they go on.
+
+![A session: a review from another agent, the change that followed, and a command that waits for approval](docs/pictures/session.webp)
+
+The projects, machines and accounts in these pictures are made up.
 
 ## Install
 
