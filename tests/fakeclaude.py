@@ -24,6 +24,7 @@ registry = os.path.join(ROOT, "sessions", "%d.json" % os.getpid())
 os.makedirs(folder, exist_ok=True)
 os.makedirs(os.path.dirname(registry), exist_ok=True)
 name = args[args.index("--name") + 1] if "--name" in args else None
+TOP = RULE[:60] + " %s ─" % name if name else RULE     # the real one writes the name there
 
 
 def status(what, waiting=None):
@@ -70,7 +71,7 @@ if "trust" in open(os.path.join(HOME, "mode")).read() and "--resume" not in args
 status("idle")
 text = ""
 while True:
-    draw("⏺ Ready.", RULE, "❯ " + text.replace("\n", "\r\n  "), RULE, "  ? for shortcuts")
+    draw("⏺ Ready.", TOP, "❯ " + text.replace("\n", "\r\n  "), RULE, "  ? for shortcuts")
     data = os.read(0, 65536).decode()
     if "\x1b[200~" in data:
         text += data.split("\x1b[200~")[1].split("\x1b[201~")[0].replace("\r", "\n")

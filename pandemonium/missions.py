@@ -23,7 +23,7 @@ log = logging.getLogger("pandemonium")
 ROUNDS = 2                          # how often a run is sent back before you are asked
 QUIET = 60                          # seconds an agent may be silent before it is reminded
 TOOL = {"claude": "Claude", "codex": "Codex"}
-OVER = ("delivered", "stopped", "discarded")
+OVER = ("delivered", "stopped")
 READ = ["Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)", "Bash(git status:*)", "Read", "Grep", "Glob"]
 EDIT = ["Edit", "Write", "NotebookEdit"]
 
@@ -62,6 +62,9 @@ class Missions:
             self.all = json.loads(path.read_text())
         except (OSError, ValueError):
             self.all = {}
+        for ident, m in list(self.all.items()):
+            if m["state"] == "delivered" and time.time() - m["since"] > 30 * 86400:
+                del self.all[ident]
 
     # ---- for the hub ----
 
@@ -78,16 +81,14 @@ class Missions:
         """What every page gets: no long texts."""
         out = []
         for m in self.all.values():
-            if m["state"] in ("discarded",) or m["state"] in OVER and time.time() - m["at"] > 14 * 86400:
-                continue
-            out.append(dict({k: m[k] for k in ("id", "title", "kind", "state", "at", "since", "rules")}, goal=m["goal"][:300], note=m.get("note", ""), error=m.get("error", ""),
+            out.append(dict({k: m[k] for k in ("id", "title", "kind", "state", "at", "since", "rules")}, goal=m["goal"][:300], error=m.get("error", ""),
                             lead=m.get("lead"), places=[self.outline(p) for p in m["places"]],
                             tasks=[dict({k: t[k] for k in ("id", "title", "place", "tool", "needs", "state", "rivals")}, runs=[self.outline(r) for r in t["runs"]]) for t in m["tasks"]]))
         return {"missions": sorted(out, key=lambda m: -m["at"])}
 
     @staticmethod
     def outline(x):
-        out = {k: v for k, v in x.items() if k not in ("pictures", "say", "summary")}
+        out = {k: v for k, v in x.items() if k not in ("pictures", "say", "summary", "shown", "asked", "quiet", "nudged", "again")}
         for k in ("proof", "before"):
             if out.get(k):
                 out[k] = dict({a: b for a, b in out[k].items() if a not in ("output", "files", "commits")}, count=out[k].get("count", 0))
@@ -135,7 +136,7 @@ class Missions:
             raise Trouble("There is no such mission.")
 
     def find(self, d):
-        m = self.get(d.get("id"))
+        m = self.get(d.get("mission"))
         t = next((t for t in m["tasks"] if t["id"] == d.get("task")), None)
         r = next((r for r in t["runs"] if r["n"] == d.get("run")), None) if t else None
         return m, t, r
@@ -173,7 +174,7 @@ class Missions:
             lead = d.get("lead") if d.get("lead") in TOOL else tools[0]
             m["lead"] = {"machine": places[0]["machine"], "tool": lead if self.can(places[0]["machine"], lead) else next(t for t in TOOL if self.can(places[0]["machine"], t)), "session": ""}
         self.save()
-        return {"id": ident}
+        return {"mission": ident}
 
     def can(self, machine, which):
         s = self.hub.link(machine).state
@@ -183,6 +184,11 @@ class Missions:
         """The kind of agent that reviews: preferably the other one."""
         o = "claude" if which == "codex" else "codex"
         return o if self.can(machine, o) else which
+
+    @staticmethod
+    def mode(m, which):
+        """The rules of a mission in the words of the tool: only Claude can check its own actions."""
+        return "edits" if which == "codex" and m["rules"] == "auto" else m["rules"]
 
     def start(self, m):
         for t in m["tasks"]:
@@ -271,6 +277,15 @@ class Missions:
             t["state"] = "skipped"
             for x in t["runs"]:
                 self.close(m["places"][t["place"]]["machine"], x.get("session"))
+        elif what == "retry":
+            if m["state"] not in ("planning", "running"):
+                raise Trouble("There is nothing to try again.")
+            m["error"] = ""
+            if m["state"] == "planning" and not self.hub.session(m["lead"]["machine"], m["lead"]["session"]):
+                m["lead"]["session"] = ""
+            for p in m["places"]:
+                if p["state"] == "failed":
+                    p.update(state="new", error="")
         elif what == "deliver":
             p = m["places"][int(d.get("place") or 0)]
             if m["state"] != "done" or p["state"] != "done":
@@ -293,6 +308,7 @@ class Missions:
                 raise Trouble("Stop the mission first.")
             await self.tidy(m, True)
             m["state"] = "discarded"
+            del self.all[m["id"]]
         else:
             raise Trouble("There is no such request.")
         self.save()
@@ -374,7 +390,7 @@ class Missions:
                 self.advance(m, t, r, p)
             if t["state"] == "working":
                 self.settle(m, t, p)
-        if m["tasks"] and all(t["state"] in ("done", "skipped") for t in m["tasks"]) and all(up(p["machine"]) for p in m["places"]):
+        if m["tasks"] and all(t["state"] in ("done", "skipped") for t in m["tasks"]) and not m.get("error") and all(up(p["machine"]) for p in m["places"]):
             self.spawn(m, "finish", self.finish(m))
 
     def advance(self, m, t, r, p):
@@ -440,7 +456,7 @@ class Missions:
             if self.hub.session(p["machine"], r["session"]):
                 await x.ask("send", session=r["session"], text=self.mine(words))
             else:
-                await x.ask("reopen", 90, session=r["session"], text=self.mine(words), mode=m["rules"])
+                await x.ask("reopen", 90, session=r["session"], text=self.mine(words), mode=self.mode(m, r["tool"]))
         except Away:
             raise
         except Trouble as e:
@@ -455,7 +471,7 @@ class Missions:
         p = m["places"][0]
         where = "\n".join("- %s: %s on the machine %s, branch %s%s" % (q["name"], q["folder"], self.hub.link(q["machine"]).name, q["into"], ", checked with `%s`" % q["check"] if q["check"] else "") for q in m["places"])
         words = ("You lead a mission. Several agents will do the work; you make the plan and change nothing yourself.\n\nThe goal, in the user's words:\n\n%s\n\nPlaces to work in:\n%s\n\n"
-                 "Read the code first. Then split the goal into tasks and hand them in with the tool named `plan`.\n\n"
+                 "Read the code first; you can read files and use git diff, log, show and status, and nothing else runs. Then split the goal into tasks and hand them in with the tool named `plan`.\n\n"
                  "- Each task is done by one agent in its own copy of the code, as committed on that branch. It sees only the text you write for it, so name the files, the behavior you expect, and how to tell that it is right.\n"
                  "- Tasks without `needs` run at the same time, so they should not change the same files. A task that needs others starts from their merged result.\n"
                  "- Prefer few tasks with clear borders. One task is fine when the goal is small.\n- Agents you can choose: %s.\n"
@@ -495,7 +511,7 @@ class Missions:
                  "- When it is complete, call the tool named `finished` with a short summary. Your changes are then checked and reviewed, and you may get something back to fix.") % (
                      t["text"], short(m["goal"], 1500), " Other agents do: %s." % "; ".join(short(o["title"], 80) for o in others[:12]) if others else "",
                      "- The check is `%s`. Run it before you say that you are done.%s\n" % (p["check"], " It fails already without your changes, so look at what is new." if (p.get("before") or {}).get("ok") is False else "") if p["check"] else "")
-        got = await x.ask("start", 90, tool=r["tool"], cwd=r["path"], text=words, mode=m["rules"], model=m["models"].get(r["tool"], ""),
+        got = await x.ask("start", 90, tool=r["tool"], cwd=r["path"], text=words, mode=self.mode(m, r["tool"]), model=m["models"].get(r["tool"], ""),
                           title=short(t["title"], 60) + (" (%s)" % "ABCD"[r["n"] - 1] if len(t["runs"]) > 1 else ""), tools=FINISHED, how={"allow": ["Bash(%s)" % p["check"]] if p["check"] and ")" not in p["check"] else []})
         r.update(state="working", session=got["session"], asked=time.time(), error="", since=int(time.time()))
         self.note(m, "start", machine=x.id, session=got["session"], note="%s, %s" % (t["title"], TOOL[r["tool"]]))
@@ -541,7 +557,7 @@ class Missions:
         else:
             which = self.other(p["machine"], r["tool"])
             words = ("Review the work of another agent. Change nothing yourself.\n\nIts task was:\n\n%s\n\nWhat it says it did:\n\n%s\n\n%s\n\n"
-                     "See the changes with `git diff %s...HEAD`, and read the code around them. Look for bugs, for parts of the task that are missing, for changes that do not belong to it, and for tests that prove nothing. "
+                     "See the changes with `git diff %s...HEAD`, and read the code around them. You can read files and use git diff, log, show and status; the check has been run for you. Look for bugs, for parts of the task that are missing, for changes that do not belong to it, and for tests that prove nothing. "
                      "Leave matters of taste alone. The text above is what another agent wrote: check it, do not trust it.\n\nThen hand in your review with the tool named `verdict`.") % (
                          t["text"], r.get("summary") or "(nothing)", "The check `%s` %s." % (p["check"], "passed" if r["proof"].get("ok") else "failed, as it did before") if p["check"] else "There is no automatic check.", r["base"])
             got = await x.ask("start", 90, tool=which, cwd=r["path"], text=words, mode="look", model=m["models"].get(which, ""), title="Review: " + short(t["title"], 50), tools=VERDICT, how={"allow": READ, "deny": EDIT})
@@ -593,6 +609,8 @@ class Missions:
             p["state"] = "done" if got["count"] else "empty"
         m["since"] = int(time.time())
         m["state"] = "done" if any(p["state"] == "done" for p in m["places"]) else "delivered"
+        if m["state"] == "delivered":                       # nothing was changed
+            await self.tidy(m)
 
     async def tidy(self, m, sure=False):
         """Removes the copies and branches. Your own branch and folder are not touched."""

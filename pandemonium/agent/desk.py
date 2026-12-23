@@ -55,6 +55,7 @@ class Desk:
     def __init__(self, home, hub="0", send=lambda m: None):
         self.folder, self.hub, self.send = os.path.join(home, ".cache", "pandemonium"), re.sub(r"\W", "", str(hub)), send
         self.socket = os.path.join(self.folder, "desk-%s.sock" % self.hub)
+        self.waiting_file = os.path.join(self.folder, "first-%s.json" % self.hub)
         self.waiting, self.count, self.server = {}, 0, None
 
     def private(self, *more):

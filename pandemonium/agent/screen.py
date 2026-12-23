@@ -8,6 +8,7 @@ import hashlib
 import re
 
 RULE = re.compile(r"^\s*[─━]{20,}\s*$")
+NAMED = re.compile(r"^\s*[─━]{3,} \S.* [─━]+\s*$")       # above the composer, with the name of the session in it
 EDGE = re.compile(r"^[─━▔]{20,}$")           # the edge of a dialog starts in the first column; what an agent wants to run is indented
 DASHES = re.compile(r"^\s*[╌┄┈]{10,}\s*$")
 NUMBERED = re.compile(r"^(\s*)(❯\s*)?(\d{1,2})\.\s+(\S.*?)\s*$")
@@ -97,7 +98,7 @@ def menu(lines):
 
 def boxed(lines):
     """Is there a composer: a line with its sign between two edges?"""
-    edges = [i for i, x in enumerate(lines) if EDGE.match(x)]
+    edges = [i for i, x in enumerate(lines) if EDGE.match(x) or NAMED.match(x)]
     return any(b - a > 1 and re.match(r"^[❯>!#]", lines[a + 1]) for a, b in zip(edges, edges[1:]))
 
 
@@ -118,7 +119,7 @@ def parse(text):
     if boxed(lines[last + 1:]) and "to answer" not in "\n".join(lines[last + 1:]):
         return None                                 # the composer is open below it: a list in the conversation, not a question
     top = max([i for i in range(first) if EDGE.match(lines[i])] or [-1])
-    above = [x.strip() for x in lines[top + 1:first] if x.strip() and not DASHES.match(x)]
+    above = [re.sub(r"^│\s?", "", x.strip()) for x in lines[top + 1:first] if x.strip() and not DASHES.match(x)]     # Claude draws a line beside a command
     question = above[-1] if above else ""
     body = above[:-1]
     title = body.pop(0) if body and top >= 0 else ""
@@ -135,7 +136,7 @@ def composer(text):
     bare = [plain(x).rstrip() for x in lines]
     rules = [i for i, x in enumerate(bare) if RULE.match(x)]
     for low in reversed(rules):
-        high = max([i for i in rules if i < low] or [-1])
+        high = max([i for i, x in enumerate(bare[:low]) if RULE.match(x) or NAMED.match(x)] or [-1])
         if high < 0 or not bare[high + 1:low] or not re.match(r"^\s*[❯>!#]", bare[high + 1]):
             continue
         if low - high > 2 and any(x.strip() for x in bare[high + 2:low]):

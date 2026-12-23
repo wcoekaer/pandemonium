@@ -5,7 +5,8 @@ import { open, shut, close, sure } from './panels.js';
 
 const WHO = { you: '', key: 'key', agent: 'agent', officer: 'first officer', mission: 'mission', night: 'night shift' };
 const DID = { answer: 'answered', send: 'wrote to', key: 'pressed a key in', start: 'started', reopen: 'opened again', takeover: 'took over', stop: 'closed', rename: 'renamed', fork: 'went back in', sign_in_code: 'signed in to', sign_out: 'signed out of',
-  add_profile: 'added an account for', sign_off: 'signed a computer out', add_key: 'made a key', left: 'left to you', plan: 'planned', approve: 'approved', merge: 'merged', deliver: 'merged into your branch', review: 'reviewed', check: 'checked', drop: 'threw away', link: 'connected', pass: 'passed a message to' };
+  add_profile: 'added an account for', sign_off: 'signed a computer out', add_key: 'made a key', left: 'left to you', plan: 'planned', approve: 'approved', merge: 'merged', deliver: 'merged into your branch', review: 'reviewed', check: 'checked', drop: 'threw away', link: 'connected', pass: 'passed a message to',
+  mission_new: 'started the mission', mission_approve: 'approved the plan of', mission_change: 'changed the plan of', mission_pick: 'chose a solution in', mission_tell: 'sent work back in', mission_skip: 'left a task out of', mission_retry: 'tried again', mission_deliver: 'merged into your branch', mission_stop: 'stopped', mission_discard: 'threw away', step: 'had trouble in' };
 
 export function log() {
   const field = h('input', { type: 'search', placeholder: 'Filter', 'aria-label': 'Filter what happened', style: 'margin-top:14px' }), list = h('div', { class: 'notes' }, h('p', { class: 'none' }, 'Looking it up…'));

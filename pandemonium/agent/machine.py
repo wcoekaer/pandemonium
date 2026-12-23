@@ -34,6 +34,32 @@ def flag(args, name):
     return m.group(1) if m else ""
 
 
+class Waiting(dict):
+    """First messages that could not be sent yet: id -> text. Kept in a private file, so that a restart does not lose them."""
+
+    def __init__(self, desk):
+        super().__init__({k: v for k, v in T.load(desk.waiting_file).items() if isinstance(v, str)})
+        self.desk = desk
+
+    def keep(self):
+        try:
+            self.desk.private()
+            self.desk.write(self.desk.waiting_file, json.dumps(self))
+        except OSError:
+            pass                            # a full disk must not stop the message itself
+
+    def __setitem__(self, k, v):
+        super().__setitem__(k, v)
+        self.keep()
+
+    def pop(self, k, *other):
+        there = k in self
+        v = super().pop(k, *other)
+        if there:
+            self.keep()
+        return v
+
+
 class Machine:
     def __init__(self, mux=None, claude=None, codex=None, hub="0", send=lambda m: None):
         self.mux, self.claude = mux or Mux(), claude or Sessions()
@@ -47,7 +73,7 @@ class Machine:
         self.procs, self.panes, self.watched = {}, [], set()
         self.sessions = {}                  # id -> what the hub is told
         self.started = {}                   # id -> how it was started, until Claude lists it
-        self.first = {}                     # id -> the first message, sent as soon as there is a composer
+        self.first = Waiting(self.desk)     # id -> the first message, sent as soon as there is a composer
         self.unsent = {}                    # id -> why the first message is still in the composer
         self.sending = {}                   # id -> a lock: one thing at a time for each session
         self.opening = asyncio.Lock()       # sessions are opened again one at a time

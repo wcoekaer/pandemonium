@@ -120,13 +120,13 @@ def test_from_the_goal_to_your_branch(tmp_path):
             await link.tool(s, "finished", summary="Together")
 
     async def work(h, m, root, place):
-        ident = (await m.do("new", {"goal": "Raise everything", "places": [place]}))["id"]
+        ident = (await m.do("new", {"goal": "Raise everything", "places": [place]}))["mission"]
         x = m.all[ident]
         await until(lambda: x["state"] == "ready")
         assert (x["title"], x["note"], len(x["tasks"])) == ("Prices", "Careful", 3) and h.links["here"].count == 1 and not (root / ".claude").exists()
         assert h.links["here"].log[1][1]["how"]["deny"] == ["Edit", "Write", "NotebookEdit"] and h.links["here"].log[1][1]["mode"] == "look"
         assert "plan for Prices is ready" in h.brief()["text"]
-        await m.do("approve", {"id": ident})
+        await m.do("approve", {"mission": ident})
         await until(lambda: x["state"] == "done")
         prices, words, end = [t["runs"][0] for t in x["tasks"]]
         assert prices["rounds"] == 2 and prices["review"]["ok"] and words["rounds"] == 0 and end["state"] == "chosen"
@@ -135,8 +135,8 @@ def test_from_the_goal_to_your_branch(tmp_path):
         assert x["places"][0]["proof"]["ok"] and (root / "a.txt").read_text() == "one\n" and git(root, "log", "--oneline").count("\n") == 0       # nothing of yours has changed
         small = m.state()["missions"][0]
         assert "output" not in json.dumps(small) and "Do a" not in json.dumps(small) and small["tasks"][0]["runs"][0]["proof"]["count"] == 1
-        assert "+two, because" in (await m.do("patch", {"id": ident, "task": "prices", "run": 1}))["patch"] and (await m.do("patch", {"id": ident}))["count"] == 3
-        await m.do("deliver", {"id": ident, "place": 0})
+        assert "+two, because" in (await m.do("patch", {"mission": ident, "task": "prices", "run": 1}))["patch"] and (await m.do("patch", {"mission": ident}))["count"] == 3
+        await m.do("deliver", {"mission": ident, "place": 0})
         assert (root / "a.txt").read_text() == "two, because\n" and x["state"] == "delivered"
         await until(lambda: git(root, "branch", "--format=%(refname:short)") == "main")
         await until(lambda: not h.links["here"].state["sessions"])
@@ -155,22 +155,22 @@ def test_rivals_and_your_choice(tmp_path):
     async def work(h, m, root, place):
         with pytest.raises(hub.Trouble, match="at least two"):
             await m.do("new", {"goal": "Best", "kind": "rivals", "rivals": ["claude"], "places": [place]})
-        ident = (await m.do("new", {"goal": "Best", "kind": "rivals", "rivals": ["claude", "codex"], "places": [place]}))["id"]
+        ident = (await m.do("new", {"goal": "Best", "kind": "rivals", "rivals": ["claude", "codex"], "places": [place]}))["mission"]
         x = m.all[ident]
         t = await until(lambda: x["tasks"][0]["state"] == "choose" and x["tasks"][0])
         assert [r["state"] for r in t["runs"]] == ["ready", "ready"] and all(r["error"] and not r["review"]["ok"] and r["rounds"] == 2 for r in t["runs"]) and "you decide" in h.brief()["text"]
-        await m.do("pick", {"id": ident, "task": "task", "run": 2})
+        await m.do("pick", {"mission": ident, "task": "task", "run": 2})
         await until(lambda: x["state"] == "done")
         assert [r["state"] for r in t["runs"]] == ["dropped", "chosen"]
         (root / "a.txt").write_text("mine\n")
         with pytest.raises(hub.Trouble, match="not committed"):
-            await m.do("deliver", {"id": ident})
+            await m.do("deliver", {"mission": ident})
         git(root, "commit", "-qam", "mine")
         with pytest.raises(hub.Trouble, match="do not fit together anymore: a.txt"):
-            await m.do("deliver", {"id": ident})
+            await m.do("deliver", {"mission": ident})
         assert (root / "a.txt").read_text() == "mine\n" and git(root, "status", "--porcelain") == "" and x["state"] == "done"
-        await m.do("stop", {"id": ident})
-        await m.do("discard", {"id": ident})
+        await m.do("stop", {"mission": ident})
+        await m.do("discard", {"mission": ident})
         assert git(root, "branch", "--format=%(refname:short)") == "main" and m.state()["missions"] == []
     world(tmp_path, agent, work)
 
@@ -198,12 +198,12 @@ def test_two_tasks_that_touch_the_same_lines(tmp_path):
                 both.set()
 
     async def work(h, m, root, place):
-        ident = (await m.do("new", {"goal": "Both", "places": [place]}))["id"]
+        ident = (await m.do("new", {"goal": "Both", "places": [place]}))["mission"]
         x = m.all[ident]
         await until(lambda: x["state"] == "ready")
-        await m.do("approve", {"id": ident})
+        await m.do("approve", {"mission": ident})
         await until(lambda: x["state"] == "done" or any(t["state"] == "choose" for t in x["tasks"]) and pytest.fail(json.dumps(x["tasks"])[:3000]))
-        await m.do("deliver", {"id": ident})
+        await m.do("deliver", {"mission": ident})
         assert (root / "a.txt").read_text() == "x and y\n"
     world(tmp_path, agent, work)
 
@@ -220,13 +220,13 @@ def test_silence_a_lost_connection_and_a_restart(tmp_path, monkeypatch):
         link = h.links["here"]
         real = m.watch
         monkeypatch.setattr(m, "watch", lambda m_, r, *a: (r.update(asked=min(r.get("asked", 0), time.time() - 30)), real(m_, r, *a)))
-        ident = (await m.do("new", {"goal": "Quiet", "kind": "rivals", "rivals": ["claude", "claude"], "places": [place]}))["id"]
+        ident = (await m.do("new", {"goal": "Quiet", "kind": "rivals", "rivals": ["claude", "claude"], "places": [place]}))["mission"]
         x = m.all[ident]
         t = await until(lambda: x["tasks"][0]["state"] == "choose" and x["tasks"][0])
         assert [r["state"] for r in t["runs"]] == ["stuck", "stuck"] and "without saying" in t["runs"][0]["error"]
         assert len([w for w in heard if "tool named finished" in w and w.startswith('[Message from "Pandemonium"')]) == 4
         link.up = False
-        await m.do("tell", {"id": ident, "task": "task", "run": 1, "text": "Go on, please"})
+        await m.do("tell", {"mission": ident, "task": "task", "run": 1, "text": "Go on, please"})
         await asyncio.sleep(.3)
         assert t["runs"][0]["state"] == "fixing" and t["runs"][0]["say"] == ["Go on, please"]
         again = missions.Missions(h, m.path)                # a restart: everything is still known
@@ -235,7 +235,7 @@ def test_silence_a_lost_connection_and_a_restart(tmp_path, monkeypatch):
         await until(lambda: any("Go on, please" in w for w in heard))
         write({"cwd": t["runs"][0]["path"]}, "a.txt", "by hand\n")
         await until(lambda: t["runs"][0]["state"] == "stuck")
-        await m.do("pick", {"id": ident, "task": "task", "run": 1})
+        await m.do("pick", {"mission": ident, "task": "task", "run": 1})
         await until(lambda: x["state"] == "done")
         assert x["places"][0]["proof"]["count"] == 1 and x["tasks"][0]["runs"][0]["state"] == "chosen"
     world(tmp_path, agent, work)
@@ -252,21 +252,61 @@ def test_a_check_that_failed_before(tmp_path):
     async def work(h, m, root, place):
         (root / "a.txt").write_text("BROKEN\n")
         git(root, "commit", "-qam", "broken")
-        ident = (await m.do("new", {"goal": "On", "kind": "rivals", "rivals": ["claude", "codex"], "places": [place]}))["id"]
+        ident = (await m.do("new", {"goal": "On", "kind": "rivals", "rivals": ["claude", "codex"], "places": [place]}))["mission"]
         x = m.all[ident]
         t = await until(lambda: x["tasks"][0]["state"] == "choose" and x["tasks"][0])
         assert x["places"][0]["before"]["ok"] is False and [(r["state"], r["rounds"], r["proof"]["ok"]) for r in t["runs"]] == [("ready", 0, False)] * 2
         for what, more in (("approve", {}), ("change", {"tasks": []}), ("discard", {}), ("deliver", {}), ("pick", {"task": "task", "run": 9})):
             with pytest.raises(hub.Trouble):
-                await m.do(what, dict(more, id=ident))
+                await m.do(what, dict(more, mission=ident))
         with pytest.raises(hub.Trouble, match="no such mission"):
-            await m.do("get", {"id": "zzz"})
+            await m.do("get", {"mission": "zzz"})
     world(tmp_path, agent, work)
 
 
 def test_getting_ready_fails(tmp_path):
     async def work(h, m, root, place):
-        ident = (await m.do("new", {"goal": "On", "kind": "rivals", "rivals": ["claude", "codex"], "places": [place]}))["id"]
+        ident = (await m.do("new", {"goal": "On", "kind": "rivals", "rivals": ["claude", "codex"], "places": [place]}))["mission"]
         await until(lambda: m.all[ident]["places"][0]["state"] == "failed")
         assert "no such tool" in m.all[ident]["places"][0]["error"]
-    world(tmp_path, None, work, setup="echo no such tool; exit 1")
+        m.all[ident]["places"][0]["setup"] = "echo fine"
+        await m.do("retry", {"mission": ident})
+        await until(lambda: m.all[ident]["places"][0]["state"] == "ready")
+    async def agent(link, s, text):
+        pass
+
+    world(tmp_path, agent, work, setup="echo no such tool; exit 1")
+
+
+def test_leaving_a_task_out_and_changing_the_plan(tmp_path):
+    async def agent(link, s, text):
+        if s["title"].startswith("Plan"):
+            await link.tool(s, "plan", title="Three", tasks=TWO)
+        elif s["title"].startswith("Review"):
+            await link.tool(s, "verdict", ok=True, findings="fine")
+        elif s["title"] == "Together, renamed":
+            assert os.path.exists(os.path.join(s["cwd"], "Raise prices.txt")) and "Better words" not in os.listdir(s["cwd"])
+            write(s, "c.txt", "x\n")
+            await link.tool(s, "finished", summary="Done")
+        elif s["title"] == "Raise prices":
+            write(s, "Raise prices.txt", "x\n")
+            await link.tool(s, "finished", summary="Done")
+
+    async def work(h, m, root, place):
+        ident = (await m.do("new", {"goal": "Three", "places": [place], "rules": "auto"}))["mission"]
+        x = m.all[ident]
+        await until(lambda: x["state"] == "ready")
+        mine = [dict(t) for t in x["tasks"]]
+        mine[2]["title"] = "Together, renamed"
+        with pytest.raises(hub.Trouble, match="cannot be left out"):
+            await m.do("skip", {"mission": ident, "task": "words"})
+        with pytest.raises(hub.Trouble, match="needs a title"):
+            await m.do("approve", {"mission": ident, "tasks": [dict(mine[0], text=" ")]})
+        await m.do("approve", {"mission": ident, "tasks": mine})
+        await until(lambda: x["tasks"][1]["runs"][0]["state"] == "working")
+        assert next(d["mode"] for do, d in h.links["here"].log if do == "start" and d["title"] == "Better words") == "edits"      # Codex has no automatic mode
+        assert next(d["mode"] for do, d in h.links["here"].log if do == "start" and d["title"] == "Raise prices") == "auto"
+        await m.do("skip", {"mission": ident, "task": "words"})
+        await until(lambda: x["state"] == "done")
+        assert [t["state"] for t in x["tasks"]] == ["done", "skipped", "done"] and x["places"][0]["proof"]["count"] == 2
+    world(tmp_path, agent, work)

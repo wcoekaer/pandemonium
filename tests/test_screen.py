@@ -151,3 +151,24 @@ def test_a_plan():
     p = screen.parse(PLAN)
     assert not p["cut"] and p["title"] == "Ready to code?" and p["question"] == "Would you like to proceed?" and p["at"] == 0
     assert "Create planned.txt" in p["body"] and "preview" not in p["body"] and [o["label"] for o in p["options"]][2] == "Tell Claude what to change"
+
+
+def test_the_composer_of_a_session_with_a_name():
+    hint = '\x1b[39m❯\xa0\x1b[2mTry "write a test for <filepath>"\x1b[0m'
+    for name in ("Plan: Extend the cart: (1) a method discount(perc…", "x", "Two words ─ and a line"):
+        for lead in (100, 4):
+            top = "─" * lead + " " + name + " ─"
+            assert screen.composer("%s\n%s\n%s\n  auto mode on" % (top, hint, RULE)) == "empty"
+            assert screen.composer("%s\n❯ half a sentence\n%s\n  auto mode on" % (top, RULE)) == "text"
+            assert screen.composer("%s\n❯ one\n  two\n%s\n  auto mode on" % (top, RULE)) == "text"
+    assert screen.composer("⏺ Done.\n── a title ──\nno composer here\n%s" % RULE) is None
+
+
+def test_a_list_above_the_composer_of_a_session_with_a_name():
+    said = "❯ 1. fix the login\n  2. run the tests\n\n✻ Working…\n%s\n❯ \n%s\n  esc to interrupt" % ("─" * 60 + " Shop work ─", RULE)
+    assert screen.parse(said) is None
+
+
+def test_the_line_beside_a_command_is_not_part_of_it():
+    q = screen.parse(PERMISSION.replace(" touch hello.txt\n", " Make a file\n │ touch hello.txt &&\n │   ls\n"))
+    assert "│" not in q["body"] and "touch hello.txt &&\nls" in q["body"].replace("  ls", "ls")

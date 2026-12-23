@@ -8,6 +8,8 @@ where you were.
 - **Session**: the conversation with its whole history, steps, changes and questions. Write, answer and approve from there.
   Command-J flips to the real terminal of the same session.
 - **Side by side**: four sessions at once.
+- **Missions**: one goal, several agents. A lead makes a plan, you approve it, Claude and Codex work at the same time in copies of the
+  code, every result is checked and reviewed by the other one, and nothing reaches your branch without your click.
 - **Launch**: start Claude Code or Codex on any machine, or open a closed session again.
 - **Accounts**: who is signed in where, how much budget is left, switching through the tools' own sign-in, and several accounts
   side by side on one machine.
@@ -66,6 +68,29 @@ because that work stops.
 When an agent asks something, the console looks at the question again right before it answers, and presses nothing if it has
 changed. It also never sends a message while there is unsent text in the session's terminal.
 
+**Pictures**: paste one into the reply, or drop it there. **Go back to here**, next to each of your messages, opens a new session with
+the conversation up to that point; the old one stays as it is. **Search**: Command-K also finds what was said, on every machine.
+**What happened** in Settings lists everything that was done from the console, and by whom.
+
+## Missions
+
+1. Say what should be achieved, choose one or more folders (they must be git repositories), and give the command that checks the work,
+   such as `make test`. If a fresh copy of the code needs something first, such as `npm ci`, give that command too.
+2. A lead agent reads the code, without being able to change it, and hands in a plan. Change it as you like. Nothing starts before you
+   approve it.
+3. Each task gets its own copy of the code, a git worktree in `.claude/worktrees/`, on a branch named `pandemonium/…`. Only what is
+   committed is in it.
+4. When an agent says it is done, the console commits the work, runs the check itself and shows the changes. Then an agent of the other
+   kind reviews them. What it finds goes back to be fixed, at most twice; after that you decide.
+5. Finished tasks come together on the mission's branch, where the check runs once more. You read the result and merge it into your
+   branch with a click, or throw it away. Nothing is ever pushed.
+
+**Rival solutions**: let two or three agents solve the same task, compare changes, checks and reviews side by side, and pick one. For a
+whole mission, or for a single task of a plan.
+
+The check runs what the agents wrote, with your rights, like you would when you try out their work. Agents still ask you before they
+run other commands, unless you choose other rules for the mission.
+
 ## Two accounts on one machine
 
 Under Accounts, "Add a second account" makes a profile, such as `work`: another sign-in with its own budget, usable at the same time as
@@ -95,7 +120,7 @@ Then your history is safe for Claude, because the folder only links to it, but g
 | Command-K | Jump to any session, open or closed |
 | Command-J | Conversation or terminal |
 | Command-N in the app, Option-N in a browser | New session |
-| Option-1, Option-2, Option-3 | Bridge, session, side by side |
+| Option-1 to Option-4 | Bridge, session, side by side, missions |
 
 **Calm** turns the effects down. The system setting for reduced motion turns movement off.
 
@@ -104,14 +129,16 @@ Then your history is safe for Claude, because the folder only links to it, but g
 Every request the interface makes is also available over HTTPS:
 
 ```bash
-.venv/bin/python -m pandemonium key my-script      # shown only once
+.venv/bin/python -m pandemonium key my-script --may look      # shown only once
 curl --cacert pandemonium.crt -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
      -d '{"do": "state"}' https://studio.local:8796/api/do
 ```
 
-`state`, `read`, `closed`, `start`, `send`, `answer`, `key`, `reopen`, `takeover`, `stop` and `rename` are the useful ones.
-Entries of a conversation are described in [docs/entries.md](docs/entries.md). A key can do everything you can, so guard it
-like your password.
+`state`, `brief` (what needs you, in sentences), `read`, `search`, `closed`, `start`, `send`, `answer`, `key`, `reopen`, `takeover`,
+`stop`, `rename`, `history` and `log` are the useful ones. Entries of a conversation are described in [docs/entries.md](docs/entries.md).
+
+A key may `look`, `work` (also start sessions and write to them) or do `all` with sessions (also say yes to commands). You can make and
+delete keys in Settings too. No key can change accounts, make keys or sign computers out. Guard them like your password.
 
 ## How it is built
 

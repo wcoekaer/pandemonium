@@ -26,6 +26,26 @@ function diff(d) {
     h('div', { class: 'lines', tabindex: '0' }, d.lines.map(l => h('div', { class: l[0] === '+' ? 'add' : l[0] === '-' ? 'del' : l.startsWith('@@') ? 'at' : null }, l || ' '))));
 }
 
+// A patch as git writes it, one part for each file. Long ones start folded.
+export function patch(text) {
+  const files = [];
+  let d = null, head = true;
+  for (const l of text.replace(/\n$/, '').split('\n')) {
+    if (l.startsWith('diff --git ')) { head = true; files.push(d = { file: l.slice(l.lastIndexOf(' b/') + 3), lines: [] }); } else if (d) {
+      if (l.startsWith('@@')) head = false;
+      if (!head) d.lines.push(l); else if (/^(new file|deleted file|Binary)/.test(l)) d.lines.push(l);
+    }
+  }
+  const few = files.reduce((n, f) => n + f.lines.length, 0) < 500;
+  return files.map(f => {
+    const [add, del] = counts([f]), row = h('details', { class: 'step' }, h('summary', { class: 'tool' }, h('b', null, f.file), h('span', { class: 'n' }, `+${add} −${del}`)));
+    const fill = () => row.childElementCount < 2 && row.append(h('div', { class: 'inside' }, diff(f)));
+    row.addEventListener('toggle', () => row.open && fill());
+    if (few) { fill(); row.open = true; }
+    return row;
+  });
+}
+
 export class View {
   // opened: which steps are unfolded, kept here so that new entries do not fold them again
   constructor(talk, { compact = false, back = null } = {}) {
@@ -170,11 +190,11 @@ export function gate(s, { answer, terminal, title }) {
     trouble.textContent = '';
     try { await answer(q, i, words); } catch (e) { trouble.textContent = e.message; root.querySelectorAll('button,input').forEach(b => { b.disabled = false; }); }
   };
-  const detailed = q.options.some(o => o.detail || o.checked !== null && o.checked !== undefined);
+  const first = q.options.findIndex(o => !/^No\b/.test(o.label)), detailed = q.options.some(o => o.detail || o.checked !== null && o.checked !== undefined);
   const input = q.free && h('input', { class: 'free', 'aria-label': 'Your own answer', placeholder: 'Your own answer', onkeydown: e => { if (e.key === 'Enter' && input.value.trim()) pick(-1, input.value.trim()); } });
   const root = h('div', { class: 'p gate asks' }, h('div', { class: 'tape' }), title,
     q.title && h('p', { class: 'kind' }, q.title), q.cut && h('p', { class: 'hint' }, 'The beginning of this does not fit on its screen. Look in the terminal before you answer.'), q.body && whole(q.body), h('h3', null, q.question || 'It waits for you'),
-    q.options.length ? h('div', { class: 'btns' + (detailed ? ' tall' : '') }, q.options.map((o, i) => h('button', { class: 'b' + (i === 0 && !detailed || /^(Next|Submit|Done|Continue)$/.test(o.label) ? ' go' : ''), disabled: !q.ready, onclick: () => pick(i) },
+    q.options.length ? h('div', { class: 'btns' + (detailed ? ' tall' : '') }, q.options.map((o, i) => h('button', { class: 'b' + (i === first && !detailed || /^(Next|Submit|Done|Continue)$/.test(o.label) ? ' go' : ''), disabled: !q.ready, onclick: () => pick(i) },
       o.checked === true ? '☑ ' : o.checked === false ? '☐ ' : '', o.label, o.detail && h('small', null, o.detail)))) : null, input,
     q.hint && !q.ready ? h('p', { class: 'hint' }, q.hint) : null, trouble,
     terminal && (!q.options.length || !q.ready || q.cut) ? h('div', { class: 'btns' }, h('button', { class: 'b', onclick: terminal }, 'Open the terminal')) : null);

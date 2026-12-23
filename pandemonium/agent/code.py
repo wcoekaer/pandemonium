@@ -69,8 +69,9 @@ class Code:
         if code:
             raise Refused("%s has no commit yet. Make a first one, then agents can work in copies." % T.short(root))
         changed = [x for x in (await self.git(root, "status", "--porcelain")).splitlines() if x]
+        size, free = await self.size(root), shutil.disk_usage(root).free
         return {"root": T.short(root), "branch": (await self.git(root, "rev-parse", "--abbrev-ref", "HEAD")).strip(), "head": head.strip(),
-                "changed": len(changed), "size": await self.size(root), "free": shutil.disk_usage(root).free}
+                "changed": len(changed), "size": size, "free": free, "room": free >= SPARE + 3 * size}
 
     async def size(self, root, commit="HEAD"):
         """How much room a copy takes, in bytes."""

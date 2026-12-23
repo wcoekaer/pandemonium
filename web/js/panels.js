@@ -2,6 +2,7 @@
 import { $, h, svg, glyph, ago, clock, store } from './util.js';
 import { A, go, openSession, toast, trouble, left, calm, place, status } from './app.js';
 import { log, newKey } from './log.js';
+import { newMission } from './missions.js';
 
 const over = $('#over');
 let closing = null;
@@ -24,11 +25,11 @@ export const shut = () => h('button', { class: 'x', onclick: close }, 'Close');
 
 // ---- a short question; resolves to true, a text, or null ----
 
-export function sure({ title, text, input, options, yes = 'Yes' }) {
+export function sure({ title, text, input, options, long, yes = 'Yes' }) {
   return new Promise(done => {
-    const field = options ? h('select', { 'aria-label': title, style: 'margin-top:14px;width:100%;background:#000;border:1px solid var(--edge);padding:11px 14px' }, options.map(([v, n]) => h('option', { value: v }, n))) : input !== undefined && h('input', { type: 'text', value: input, 'aria-label': title, style: 'margin-top:14px' }), ok = h('button', { class: 'b holo' }, yes);
+    const field = options ? h('select', { 'aria-label': title, style: 'margin-top:14px;width:100%;background:#000;border:1px solid var(--edge);padding:11px 14px' }, options.map(([v, n]) => h('option', { value: v }, n))) : long ? h('textarea', { value: input || '', 'aria-label': title, style: 'margin-top:14px;height:150px', onkeydown: e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) form.requestSubmit(); } }) : input !== undefined && h('input', { type: 'text', value: input, 'aria-label': title, style: 'margin-top:14px' }), ok = h('button', { class: 'b holo' }, yes);
     let result = null;
-    const form = h('form', { class: 'p', style: 'width:min(520px,94vw)', onsubmit: e => { e.preventDefault(); result = field ? field.value.trim() : true; close(); } }, h('h1', { style: 'font-size:22px' }, title), text && h('p', { style: 'margin-top:10px;color:#c9dadb' }, text), field, h('div', { class: 'btns', style: 'margin-top:20px' }, ok, h('button', { class: 'b', type: 'button', onclick: close }, 'Cancel')));
+    const form = h('form', { class: 'p', style: `width:min(${long ? 680 : 520}px,94vw)`, onsubmit: e => { e.preventDefault(); result = field ? field.value.trim() : true; close(); } }, h('h1', { style: 'font-size:22px' }, title), text && h('p', { style: 'margin-top:10px;color:#c9dadb' }, text), field, h('div', { class: 'btns', style: 'margin-top:20px' }, ok, h('button', { class: 'b', type: 'button', onclick: close }, 'Cancel')));
     open(form, { closed: () => done(result), focus: field || ok });
     field && field.select?.();
   });
@@ -49,7 +50,7 @@ const split = t => t.toLowerCase().split(/\s+/).filter(Boolean);
 
 export function jump() {
   const field = h('input', { type: 'search', placeholder: 'Jump to a session, or find what was said', 'aria-label': 'Jump to a session, or find what was said' }), found = h('div', { class: 'found', role: 'listbox' });
-  const actions = [['New session', () => launch()], ['Bridge', () => go('bridge')], ['Side by side', () => go('wall')], ['Accounts and budget', () => accounts()], ['What happened', () => log()], ['Settings', () => settings()]];
+  const actions = [['New session', () => launch()], ['Bridge', () => go('bridge')], ['Side by side', () => go('wall')], ['Missions', () => go('missions')], ['New mission', () => newMission()], ['Accounts and budget', () => accounts()], ['What happened', () => log()], ['Settings', () => settings()]];
   let old = [], at = 0, rows = [], said = { text: '', found: [], back: new Map(), busy: 0 }, timer;
   const draw = () => {
     const words = split(field.value);
@@ -94,6 +95,14 @@ export function jump() {
 
 // ---- start a session ----
 
+// Places to work in on a machine, the ones used last first.
+export function foldersOf(machine, old = closed || []) {
+  const seen = new Map(), add = (cwd, project, at) => { if (cwd && !seen.has(cwd)) seen.set(cwd, [project, at]); };
+  for (const f of A.machine(machine).folders) add(f, f.split('/').pop(), Infinity);
+  for (const s of [...A.sessions, ...old].filter(s => s.machine === machine && !/^(\/(private\/)?(tmp|var)\/|~\/\.)|\/\.claude\/worktrees\//.test(s.folder)).sort((a, b) => b.last - a.last)) add(s.folder, s.project, s.last);
+  return [...seen].slice(0, 14);
+}
+
 const RULES = {
   claude: [['', 'As set up there', 'What Claude does by itself on that machine'], ['ask', 'Ask before commands', 'You approve each one'], ['edits', 'Accept edits', 'Asks for the rest'], ['plan', 'Plan first', 'Nothing changes yet'], ['auto', 'Auto', 'Claude checks its own actions'], ['all', 'Never ask', 'Everything is allowed']],
   codex: [['', 'As set up there', 'What Codex does by itself on that machine'], ['ask', 'Ask before commands', 'Reads only until you say yes'], ['edits', 'Work in the folder', 'Asks to go beyond it'], ['all', 'Never ask', 'Everything is allowed']],
@@ -110,20 +119,14 @@ export function launch({ text = '' } = {}) {
   const words = h('textarea', { 'aria-label': 'First message', placeholder: 'What should it do? You can also leave this empty and start talking later.', value: text });
   const folder = h('input', { type: 'text', 'aria-label': 'Another folder', placeholder: 'Another folder', list: 'folders', autocomplete: 'off', spellcheck: false }), known = h('datalist', { id: 'folders' });
   const root = h('div', { class: 'p live' }), body = h('div'), fire = h('button', { class: 'b holo' }, 'Launch'), wrong = h('p', { class: 'bad', role: 'alert' });
-  const tabs = h('div', { class: 'tabs' }, [['new', 'Something new'], ['closed', 'Open a closed one']].map(([id, name]) => h('button', { data: { id }, onclick: () => { tab = id; draw(); } }, name)));
+  const tabs = h('div', { class: 'tabs' }, [['new', 'One session'], A.missions && ['mission', 'A mission for several agents'], ['closed', 'Open a closed one']].filter(Boolean).map(([id, name]) => h('button', { data: { id }, onclick: () => { if (id === 'mission') return newMission({ text: words.value }); tab = id; draw(); } }, name)));
 
-  const folders = () => {
-    const seen = new Map(), add = (cwd, project, at) => { if (cwd && !seen.has(cwd)) seen.set(cwd, [project, at]); };
-    for (const f of A.machine(pick.machine).folders) add(f, f.split('/').pop(), Infinity);
-    for (const s of [...A.sessions, ...old].filter(s => s.machine === pick.machine && !/^(\/(private\/)?(tmp|var)\/|~\/\.)/.test(s.folder)).sort((a, b) => b.last - a.last)) add(s.folder, s.project, s.last);
-    return [...seen].slice(0, 14);
-  };
   const option = (on, label, small, onclick, more) => h('button', { 'aria-pressed': String(on), onclick, ...more }, label, small && h('small', null, small));
   const set = more => { Object.assign(pick, more); draw(); };
   const draw = () => {
     [...tabs.children].forEach(b => b.setAttribute('aria-pressed', b.dataset.id === tab));
     if (tab === 'closed') return drawClosed();
-    const m = A.machine(pick.machine), list = folders(), can = { claude: m.claude && m.tmux, codex: m.codex };
+    const m = A.machine(pick.machine), list = foldersOf(pick.machine, old), can = { claude: m.claude && m.tmux, codex: m.codex };
     if (!can[pick.tool] && (can.claude || can.codex)) { pick.tool = can.claude ? 'claude' : 'codex'; pick.model = ''; }
     if (!RULES[pick.tool].some(([id]) => id === pick.mode)) pick.mode = '';
     if (!folder.value && !pick.cwd) pick.cwd = here?.machine === pick.machine ? here.folder : list[0]?.[0] || '~';
@@ -266,7 +269,7 @@ export function settings() {
   const list = h('div', { class: 'hosts' }, h('p', { class: 'none' }, 'Looking up…')), root = h('div', { class: 'p' });
   const notify = !A.native && window.Notification && Notification.permission !== 'granted' && h('button', { class: 'b', onclick: () => Notification.requestPermission().then(p => { toast(p === 'granted' ? 'This computer now tells you when an agent needs you.' : 'The browser said no. You can allow it in its settings.'); settings(); }) }, 'Notify me on this computer');
   const quiet = h('button', { class: 'b', onclick: () => { const on = !document.body.classList.contains('calm'); calm(on); A.remember('calm', on || null); quiet.textContent = on ? 'Bring the effects back' : 'Calm the effects'; } }, document.body.classList.contains('calm') ? 'Bring the effects back' : 'Calm the effects');
-  const keys = [['⌘K', 'Jump to a session'], ['⌘J', 'Conversation or terminal'], [A.native ? '⌘N' : '⌥N', 'New session'], ['⌥1  ⌥2  ⌥3', 'Bridge, session, side by side'], ['⏎  ⇧⏎', 'Send, new line']];
+  const keys = [['⌘K', 'Jump to a session'], ['⌘J', 'Conversation or terminal'], [A.native ? '⌘N' : '⌥N', 'New session'], ['⌥1  ⌥2  ⌥3  ⌥4', 'Bridge, session, side by side, missions'], ['⏎  ⇧⏎', 'Send, new line']];
   root.append(shut(), h('h1', null, 'Settings'), h('div', { class: 'btns', style: 'margin:18px 0' }, quiet, notify, A.app && !A.native && h('a', { class: 'b', href: '/app.zip' }, 'Get the Mac app'), h('a', { class: 'b', href: '/pandemonium.crt' }, 'Get the certificate'), h('button', { class: 'b', onclick: () => log() }, 'What happened'), h('button', { class: 'b', onclick: () => newKey() }, 'New key for a script')),
     h('div', { class: 'pick', style: 'grid-template-columns:1fr 1.6fr' }, h('div', null, h('h2', null, 'Keys'), keys.map(([k, n]) => h('div', { class: 'kv' }, h('span', null, n), h('b', null, k)))), h('div', null, h('h2', null, 'Signed-in computers and keys'), list)),
     h('div', { class: 'fire' }, h('span', null, `Pandemonium ${A.version}, signed in as ${A.user}`), h('button', { class: 'b', style: 'font-size:15px', onclick: () => fetch('/api/logout', { method: 'POST' }).catch(trouble) }, 'Sign out here')));

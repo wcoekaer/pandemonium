@@ -35,7 +35,7 @@ WORK = LOOK | {"start", "send", "key", "reopen", "stop", "rename", "folders", "f
 YOURS = {"devices", "sign_off", "add_key", "sign_in", "sign_in_code", "sign_in_state", "sign_in_cancel", "sign_out", "add_profile", "remember"}
 # What is written down, because it changes something.
 NOTED = {"answer", "send", "key", "start", "reopen", "takeover", "stop", "rename", "fork", "sign_in_code", "sign_out", "add_profile", "sign_off", "add_key",
-         "mission_new", "mission_approve", "mission_pick", "mission_tell", "mission_skip", "mission_deliver", "mission_stop", "mission_discard"}
+         "mission_new", "mission_approve", "mission_pick", "mission_tell", "mission_skip", "mission_deliver", "mission_change", "mission_retry", "mission_stop", "mission_discard"}
 
 
 def allowed(device, d):
@@ -176,7 +176,7 @@ class Console:
             raise Trouble("This key may not do that.")
         if what not in NOTED:
             return await self.carry_out(d, device)
-        s = self.hub.session(d.get("machine"), d.get("session")) or (self.missions.all.get(d.get("id")) if self.missions and what.startswith("mission_") else None) or {}
+        s = self.hub.session(d.get("machine"), d.get("session")) or (self.missions.all.get(d.get("mission")) if self.missions and what.startswith("mission_") else None) or {}
         about = {"by": "key" if device["kind"] == "key" else "you", "who": device["name"], "do": what, "machine": d.get("machine"), "session": d.get("session"),
                  "title": s.get("title") or d.get("title") or d.get("name"), "note": self.detail(d, s)}
         try:

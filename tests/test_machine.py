@@ -64,6 +64,8 @@ def test_start_trust_first_message_question_and_stop(tmp_path):
         sid = await m.start("claude", shop, words="Hello\nthere", mode="plan", title="Shop work")
         s = await until(m, lambda: m.sessions.get(sid, {}).get("ask") and m.sessions[sid])
         assert s["title"] == "Shop work" and s["ask"]["question"].endswith("shop") and sid in m.first
+        again = Machine(m.mux, Sessions(m.home), Codex(str(tmp_path / "none")))        # a restart does not lose it
+        assert dict(again.first) == {sid: "Hello\nthere"} and os.stat(m.desk.waiting_file).st_mode & 0o077 == 0
         with pytest.raises(Refused, match="asking you"):
             await m.send(sid, "too early")
         await m.answer(sid, s["ask"]["id"], 1)
