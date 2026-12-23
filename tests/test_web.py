@@ -1,0 +1,165 @@
+import asyncio
+import json
+import ssl
+import sys
+import time
+
+import pytest
+from aiohttp import ClientSession, CookieJar, TCPConnector, WSServerHandshakeError, web
+
+from pandemonium import config, hub, tls
+from pandemonium.auth import Gate, Slow
+from pandemonium.web import Console, Memory
+from tests.test_hub import FAKE, until
+
+RIGHT = "the right one"
+
+
+class Site:
+    pass
+
+
+def site(tmp_path, work):
+    async def main():
+        s = Site()
+        c = config.complete({"machines": [{"id": "a"}], "data": str(tmp_path)})
+        s.hub = hub.Hub(c)
+        for x in s.hub.links.values():
+            x.command = lambda size: [sys.executable, "-c", FAKE % size]
+        s.gate = Gate(tmp_path / "devices.json", "demo", 30, lambda user, password: user == "demo" and password == RIGHT)
+        crt, key, authority = tls.ensure(tmp_path / "tls")
+        s.console = Console(s.hub, s.gate, Memory(tmp_path / "state.json"), {"localhost", "127.0.0.1"}, authority)
+        runner = web.AppRunner(s.console.app(), shutdown_timeout=.2)
+        await runner.setup()
+        t = web.TCPSite(runner, "127.0.0.1", 0, ssl_context=tls.context(crt, key))
+        await t.start()
+        port = t._server.sockets[0].getsockname()[1]
+        s.url = "https://localhost:%d" % port
+        s.origin = {"Origin": s.url}
+        s.hub.start()
+        trust = ssl.create_default_context(cafile=str(authority))          # the certificate is checked for real
+        try:
+            async with ClientSession(connector=TCPConnector(ssl=trust), cookie_jar=CookieJar()) as s.http:
+                await until(lambda: s.hub.links["a"].up)
+                await asyncio.wait_for(work(s), 20)
+        finally:
+            await s.hub.stop()
+            await runner.cleanup()
+    asyncio.run(main())
+
+
+async def enter(s, password=RIGHT, user="demo", **more):
+    async with s.http.post(s.url + "/api/login", json={"user": user, "password": password, "device": "Laptop"}, headers=dict(s.origin, **more)) as r:
+        return r.status, r.headers.get("Set-Cookie", ""), await r.text()
+
+
+def test_nothing_without_signing_in(tmp_path):
+    async def work(s):
+        for method, path in (("GET", "/api/me"), ("POST", "/api/do"), ("POST", "/api/logout"), ("GET", "/app.zip")):
+            async with s.http.request(method, s.url + path, headers=s.origin, json={"do": "state"}) as r:
+                assert r.status == 401, path
+        for path in ("/ws", "/ws/terminal?machine=a&session=s1"):
+            with pytest.raises(WSServerHandshakeError) as e:
+                await s.http.ws_connect(s.url + path, headers=s.origin)
+            assert e.value.status == 401
+        async with s.http.get(s.url + "/web/../config.example.yaml") as r:
+            assert r.status == 404
+    site(tmp_path, work)
+
+
+def test_sign_in_work_and_sign_out(tmp_path):
+    async def work(s):
+        assert (await enter(s, "wrong"))[0] == 401 and (await enter(s, user="root"))[0] == 401
+        status, cookie, _ = await enter(s)
+        assert status == 200 and all(x in cookie for x in ("HttpOnly", "Secure", "SameSite=Strict", "__Host-"))
+        assert RIGHT not in (tmp_path / "devices.json").read_text()
+        ws = await s.http.ws_connect(s.url + "/ws", headers=s.origin)
+        hello = await ws.receive_json()
+        state = await ws.receive_json()
+        assert hello["hello"]["user"] == "demo" and state["state"]["sessions"][0]["id"] == "s1"
+        await ws.send_json({"id": 1, "do": "watch", "machine": "a", "session": "s1"})
+        await ws.send_json({"id": 2, "do": "remember", "key": "draft:s1", "value": "half a thought"})
+        await ws.send_json({"id": 3, "do": "send", "machine": "nowhere", "session": "s1", "text": "x"})
+        await ws.send_json({"id": 4, "do": "die"})
+        got = {}
+        while len(got) < 4:
+            m = await ws.receive_json()
+            if "re" in m:
+                got[m["re"]] = m
+        assert got[1]["ok"]["entries"][0]["text"] == "watch" and "no such machine" in got[3]["error"] and "no such request" in got[4]["error"]
+        assert json.loads((tmp_path / "state.json").read_text()) == {"draft:s1": "half a thought"}
+        async with s.http.post(s.url + "/api/logout", headers=s.origin) as r:
+            assert r.status == 200
+        while not ws.closed:
+            await ws.receive()
+        assert ws.close_code == 4401
+    site(tmp_path, work)
+
+
+def test_other_sites_are_kept_out(tmp_path):
+    async def work(s):
+        await enter(s)
+        evil = {"Origin": "https://evil.example.com"}
+        async with s.http.post(s.url + "/api/do", headers=evil, json={"do": "state"}) as r:
+            assert r.status == 403
+        for headers in (evil, {}):
+            with pytest.raises(WSServerHandshakeError) as e:
+                await s.http.ws_connect(s.url + "/ws", headers=headers)
+            assert e.value.status == 403
+        async with s.http.get(s.url + "/", headers={"Host": "evil.example.com"}) as r:
+            assert r.status == 403
+        async with s.http.get(s.url + "/") as r:
+            assert "script-src" not in r.headers["Content-Security-Policy"] and r.headers["X-Frame-Options"] == "DENY"
+    site(tmp_path, work)
+
+
+def test_a_key_for_scripts(tmp_path):
+    async def work(s):
+        key = {"Authorization": "Bearer " + s.gate.add("backup", kind="key")}
+        async with s.http.post(s.url + "/api/do", headers=key, json={"do": "read", "machine": "a", "session": "s1"}) as r:
+            assert (await r.json())["ok"]["entries"]
+        async with s.http.post(s.url + "/api/do", headers=key, json={"do": "stop", "machine": "zzz"}) as r:
+            assert r.status == 409
+        token = await s.gate.enter("demo", RIGHT, "x", "192.0.2.1")
+        async with s.http.post(s.url + "/api/do", headers={"Authorization": "Bearer " + token}, json={"do": "state"}) as r:
+            assert r.status == 401, "a browser's token is good only as a cookie"
+    site(tmp_path, work)
+
+
+def test_wrong_passwords_slow_down(tmp_path):
+    now, asked = [1000.0], []
+
+    async def main():
+        g = Gate(tmp_path / "d.json", "demo", 30, lambda u, p: asked.append(p) or p == RIGHT, lambda: now[0])
+        for _ in range(4):
+            assert await g.enter("demo", "wrong", "", "192.0.2.1") is None
+        with pytest.raises(Slow):
+            await g.enter("demo", RIGHT, "", "192.0.2.1")
+        assert len(asked) == 4 and await g.enter("demo", RIGHT, "", "192.0.2.2"), "another computer is not held up"
+        now[0] += 3
+        token = await g.enter("demo", RIGHT, "", "192.0.2.1")
+        assert g.who(token) and not g.who(token + "x") and not g.who("")
+        now[0] += 31 * 86400
+        assert not g.who(token) and not g.list()
+        for i in range(21):
+            await g.enter("demo", "wrong", "", "198.51.100.%d" % i)
+        with pytest.raises(Slow):
+            await g.enter("demo", RIGHT, "", "192.0.2.77")
+    asyncio.run(main())
+
+
+def test_the_certificate_stays_and_grows(tmp_path):
+    crt, key, authority = tls.ensure(tmp_path, ["console.example.com"])
+    first, ca = crt.read_bytes(), authority.read_bytes()
+    tls.ensure(tmp_path, ["console.example.com"])
+    assert crt.read_bytes() == first and (key.stat().st_mode & 0o777) == 0o600
+    tls.ensure(tmp_path, ["console.example.com", "192.168." + "9.9"])
+    assert crt.read_bytes() != first and authority.read_bytes() == ca, "a new private address keeps the authority"
+    tls.ensure(tmp_path, ["other.example.net"])
+    assert authority.read_bytes() != ca
+
+
+def test_a_real_wrong_password():
+    from pandemonium.auth import check_password
+    started = time.time()
+    assert check_password("nobody-by-this-name", "wrong") is False and time.time() - started < 15

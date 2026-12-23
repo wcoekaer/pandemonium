@@ -1,0 +1,143 @@
+"""Sign-in with the password of this Mac, and the list of computers that are signed in."""
+
+import asyncio
+import ctypes
+import ctypes.util
+import hashlib
+import hmac
+import json
+import os
+import secrets
+import time
+
+SERVICE = b"checkpw" if os.path.exists("/etc/pam.d/checkpw") else b"login"
+
+
+class Message(ctypes.Structure):
+    _fields_ = [("style", ctypes.c_int), ("text", ctypes.c_char_p)]
+
+
+class Response(ctypes.Structure):
+    _fields_ = [("text", ctypes.c_void_p), ("code", ctypes.c_int)]
+
+
+CONVERSATION = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_int, ctypes.POINTER(ctypes.POINTER(Message)), ctypes.POINTER(ctypes.POINTER(Response)), ctypes.c_void_p)
+
+
+class Conversation(ctypes.Structure):
+    _fields_ = [("function", CONVERSATION), ("data", ctypes.c_void_p)]
+
+
+def check_password(user, password):
+    """Asks the system (PAM) whether the password is right. Nothing is stored or logged."""
+    if not password or "\0" in password or "\0" in user:
+        return False
+    pam, libc = ctypes.CDLL(ctypes.util.find_library("pam")), ctypes.CDLL(None)
+    libc.calloc.restype, libc.calloc.argtypes = ctypes.c_void_p, [ctypes.c_size_t, ctypes.c_size_t]
+    libc.strdup.restype, libc.strdup.argtypes = ctypes.c_void_p, [ctypes.c_char_p]
+    secret = password.encode()
+
+    @CONVERSATION
+    def talk(count, messages, responses, _):
+        block = libc.calloc(count, ctypes.sizeof(Response))
+        answers = ctypes.cast(block, ctypes.POINTER(Response))
+        for i in range(count):
+            if messages[i].contents.style == 1:             # asks for something without showing it: the password
+                answers[i].text = libc.strdup(secret)
+        responses[0] = answers                              # PAM frees both
+        return 0
+    handle, conversation = ctypes.c_void_p(), Conversation(talk, None)
+    pam.pam_start.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.POINTER(Conversation), ctypes.POINTER(ctypes.c_void_p)]
+    for f in (pam.pam_authenticate, pam.pam_acct_mgmt, pam.pam_end):
+        f.argtypes = [ctypes.c_void_p, ctypes.c_int]
+    if pam.pam_start(SERVICE, user.encode(), ctypes.byref(conversation), ctypes.byref(handle)) != 0:
+        return False
+    result = pam.pam_authenticate(handle, 0) or pam.pam_acct_mgmt(handle, 0)
+    pam.pam_end(handle, result)
+    return result == 0
+
+
+class Slow(Exception):
+    """Too many wrong passwords; `seconds` says how long to wait."""
+
+    def __init__(self, seconds):
+        super().__init__("Too many tries. Wait %s." % ("a moment" if seconds < 5 else "%d seconds" % seconds if seconds < 90 else "%d minutes" % round(seconds / 60)))
+        self.seconds = seconds
+
+
+class Gate:
+    def __init__(self, path, user, days=30, check=check_password, clock=time.time):
+        self.path, self.user, self.life, self.check, self.clock = path, user, days * 86400, check, clock
+        self.wrong = {}                     # address -> [count, when the next try is allowed]
+        self.lock = asyncio.Lock()
+        try:
+            self.devices = json.loads(path.read_text())
+        except (OSError, ValueError):
+            self.devices = {}
+        self.saved = 0
+
+    def save(self):
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        new = self.path.with_suffix(".new")
+        with open(os.open(new, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+            json.dump(self.devices, f, indent=1)
+        os.replace(new, self.path)
+        self.saved = self.clock()
+
+    @staticmethod
+    def digest(token):
+        return hashlib.sha256(token.encode()).hexdigest()
+
+    async def enter(self, user, password, device, address):
+        """Returns a new token, or None when the name or password is wrong. Raises Slow after too many tries."""
+        async with self.lock:                                       # one at a time, so that many at once do not help
+            now = self.clock()
+            for who in (address, "*"):
+                until = self.wrong.get(who, [0, 0])[1]
+                if until > now:
+                    raise Slow(until - now)
+            right = hmac.compare_digest(user.encode(), self.user.encode())
+            # A wrong name takes the same path and time, but never with a name that somebody else chose.
+            good = await asyncio.get_running_loop().run_in_executor(None, self.check, self.user if right else "nobody-by-this-name", password)
+            if not (good and right):
+                for who, free, most in ((address, 3, 900), ("*", 20, 60)):
+                    n = self.wrong.get(who, [0, 0])[0] + 1
+                    self.wrong[who] = [n, now + min(2 ** (n - free), most) if n > free else 0]
+                if len(self.wrong) > 1000:
+                    self.wrong = {"*": self.wrong["*"]}
+                return None
+            self.wrong.pop(address, None)
+            self.wrong.pop("*", None)
+            return self.add(device, address)
+
+    def add(self, device, address="", kind="computer"):
+        token, now = secrets.token_urlsafe(32), int(self.clock())
+        self.devices[self.digest(token)] = {"id": secrets.token_hex(6), "name": device[:80] or "A computer", "kind": kind, "since": now, "seen": now, "address": address}
+        self.save()
+        return token
+
+    def who(self, token, address=""):
+        """The device a token belongs to, or None."""
+        d = self.devices.get(self.digest(token)) if token else None
+        now = self.clock()
+        if not d or d["kind"] == "computer" and now - d["since"] > self.life:
+            return None
+        d["seen"] = int(now)
+        if address:
+            d["address"] = address
+        if now - self.saved > 600:
+            self.save()
+        return d
+
+    def list(self):
+        now = self.clock()
+        return sorted((d for d in self.devices.values() if d["kind"] != "computer" or now - d["since"] <= self.life), key=lambda d: -d["seen"])
+
+    def remove(self, ident):
+        """Signs a device out. Returns whether it was there."""
+        keep = {k: d for k, d in self.devices.items() if d["id"] != ident}
+        gone = len(keep) < len(self.devices)
+        self.devices = keep
+        if gone:
+            self.save()
+        return gone

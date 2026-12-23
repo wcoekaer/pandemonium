@@ -213,24 +213,32 @@ class Codex:
             await self.account()
         self.changed()
 
-    async def fill(self, t, limit=12):
-        """The last turns of a thread, or the ones before what we have."""
-        got = await self.ask("thread/turns/list", dict({"threadId": t.info["id"], "limit": limit, "sortDirection": "desc", "itemsView": "full"},
-                                                       **({"cursor": t.cursor} if t.cursor else {})), 60)
-        t.cursor = got.get("nextCursor")
-        out = []
-        for turn in got.get("data") or []:                          # the newest first
-            for item in reversed(turn.get("items") or []):
-                e = entry(item, turn.get("startedAt") or 0)
-                if e and e["id"] not in t.entries:
-                    t.put(e, True)
-                    out.insert(0, e)
+    async def fill(self, t, want=60):
+        """The last entries of a thread, or the ones before what we have. A turn can have thousands of items, so they come in pages."""
+        if not t.filled:
+            turn = ((await self.ask("thread/turns/list", {"threadId": t.info["id"], "limit": 1, "sortDirection": "desc", "itemsView": "notLoaded"})).get("data") or [{}])[0]
             if turn.get("status") == "inProgress":
                 t.turn = turn["id"]
-            if (turn.get("error") or {}).get("message") and not t.filled and turn is got["data"][0]:
-                t.error = turn["error"]["message"]
+            t.error = (turn.get("error") or {}).get("message") or ""
+        found, t.cursor = await self.page(t.info["id"], t.cursor, want, t.entries)
+        for e in reversed(found):
+            t.put(e, True)
         t.filled = True
-        return out
+        return found
+
+    async def page(self, tid, cursor=None, want=60, have=()):
+        """Returns (at least `want` entries before the cursor, oldest first; the next cursor)."""
+        found = []
+        while len(found) < want:
+            got = await self.ask("thread/items/list", dict({"threadId": tid, "limit": 100, "sortDirection": "desc"}, **({"cursor": cursor} if cursor else {})), 60)
+            for x in got.get("data") or []:                         # the newest first
+                e = entry(x["item"], T.ms(x.get("startedAtMs") or x.get("completedAtMs")))
+                if e and e["id"] not in have:
+                    found.insert(0, e)
+            cursor = got.get("nextCursor")
+            if not cursor:
+                break
+        return found, cursor
 
     def take(self, method, p, rid):
         if method == "account/rateLimits/updated":

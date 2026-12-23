@@ -1,0 +1,292 @@
+"""The web server: sign-in, pages, one WebSocket for everything, and one for each terminal."""
+
+import asyncio
+import json
+import os
+import time
+import weakref
+from pathlib import Path
+
+from aiohttp import WSMsgType, web
+
+from . import __version__, terminal
+from .auth import Slow
+from .hub import Trouble
+
+WEB = Path(__file__).resolve().parent.parent / "web"
+COOKIE = "__Host-pandemonium"
+HEADERS = {
+    "Content-Security-Policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer", "Cross-Origin-Opener-Policy": "same-origin",
+    "Cross-Origin-Resource-Policy": "same-origin", "Strict-Transport-Security": "max-age=31536000", "Cache-Control": "no-cache",
+}
+# What a browser may ask of a machine, and how long that may take.
+MACHINE = {"older": 45, "send": 45, "answer": 30, "key": 20, "start": 90, "reopen": 90, "takeover": 90, "stop": 45, "rename": 30, "folders": 20,
+           "sign_in": 45, "sign_in_code": 60, "sign_in_state": 20, "sign_in_cancel": 20, "sign_out": 60}
+
+
+class Memory:
+    """What the console itself remembers: where you were, unsent text, what you have seen."""
+
+    def __init__(self, path):
+        self.path = path
+        try:
+            self.data = json.loads(path.read_text())
+        except (OSError, ValueError):
+            self.data = {}
+
+    def put(self, key, value, most=300):
+        if value in (None, ""):
+            self.data.pop(key, None)
+        else:
+            self.data[key] = value
+        about = [k for k in self.data if ":" in k]          # about one session, such as draft:… and seen:…
+        for k in about[:max(0, len(about) - most)]:
+            del self.data[k]
+        new = self.path.with_suffix(".new")
+        with open(os.open(new, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+            json.dump(self.data, f)
+        os.replace(new, self.path)
+
+
+class Console:
+    def __init__(self, hub, gate, memory, names, authority=None, app=None):
+        self.hub, self.gate, self.memory, self.names, self.authority, self.app_zip = hub, gate, memory, {n.lower() for n in names}, authority, app
+        self.open = {}                          # device id -> its open sockets
+        self.byes = weakref.WeakKeyDictionary() # sockets that are being closed from here
+
+    # ---- who is there ----
+
+    def guard(self, request):
+        """Only for the names we go by, and only from our own page: another site must not reach us through your browser."""
+        host = request.host.rsplit(":", 1)[0].strip("[]").lower() if request.host.count(":") == 1 else request.host.strip("[]").lower()
+        if host not in self.names:
+            raise web.HTTPForbidden(text="This console does not answer to the name %s. Add it under names: in config.yaml." % host[:100])
+        origin = request.headers.get("Origin")
+        if origin is not None and origin != "https://" + request.host:
+            raise web.HTTPForbidden(text="Not from this page.")
+        if origin is None and request.method == "GET" and request.headers.get("Upgrade") and not request.headers.get("Authorization"):
+            raise web.HTTPForbidden(text="Not from this page.")
+
+    def device(self, request):
+        given = request.headers.get("Authorization", "")
+        token = given[7:] if given.startswith("Bearer ") else request.cookies.get(COOKIE, "")
+        d = self.gate.who(token, request.remote or "")
+        if not d or given and d["kind"] != "key":
+            raise web.HTTPUnauthorized(text="Sign in first.")
+        return d
+
+    @web.middleware
+    async def middle(self, request, handler):
+        self.guard(request)
+        try:
+            response = await handler(request)
+        except web.HTTPException as e:
+            e.headers.update(HEADERS)
+            raise
+        if not response.prepared:
+            response.headers.update(HEADERS)
+        return response
+
+    async def login(self, request):
+        try:
+            d = await request.json()
+            user, password, device = str(d["user"]), str(d["password"]), str(d.get("device") or "")
+        except (ValueError, KeyError, TypeError):
+            raise web.HTTPBadRequest(text="Name and password are needed.")
+        if request.headers.get("Origin") is None:
+            raise web.HTTPForbidden(text="Not from this page.")
+        try:
+            token = await self.gate.enter(user.strip(), password, device, request.remote or "")
+        except Slow as e:
+            return web.json_response({"error": str(e), "wait": round(e.seconds)}, status=429)
+        if not token:
+            return web.json_response({"error": "That name and password do not match."}, status=401)
+        r = web.json_response({"ok": True})
+        r.set_cookie(COOKIE, token, max_age=self.gate.life, path="/", secure=True, httponly=True, samesite="Strict")
+        return r
+
+    async def me(self, request):
+        d = self.device(request)
+        return web.json_response({"user": self.gate.user, "device": d["id"], "version": __version__})
+
+    async def logout(self, request):
+        await self.sign_off(self.device(request)["id"])
+        r = web.json_response({"ok": True})
+        r.del_cookie(COOKIE, path="/", secure=True, httponly=True, samesite="Strict")
+        return r
+
+    async def sign_off(self, ident):
+        gone = self.gate.remove(ident)
+        for ws in list(self.open.get(ident, ())):
+            self.byes[ws] = asyncio.ensure_future(ws.close(code=4401, message=b"signed out"))
+        return gone
+
+    async def farewell(self, ws):
+        """Waits until the reason for closing is on its way; the connection ends when the handler returns."""
+        if ws in self.byes:
+            await asyncio.wait([self.byes[ws]], timeout=2)
+
+    # ---- requests ----
+
+    async def do(self, d, device):
+        """One request, from the WebSocket or from a script. Returns the answer or raises Trouble."""
+        what = d.get("do")
+        if what in MACHINE:
+            more = {k: v for k, v in d.items() if k not in ("id", "do", "machine", "seconds")}
+            return await self.hub.link(d.get("machine")).ask(what, MACHINE[what], **more)
+        if what == "ping":
+            return {}
+        if what == "state":
+            return self.hub.state()
+        if what == "closed":
+            return {"sessions": await self.hub.closed()}
+        if what == "devices":
+            return {"devices": self.gate.list(), "this": device["id"]}
+        if what == "sign_off":
+            return {"gone": await self.sign_off(str(d.get("device")))}
+        if what == "remember":
+            key, value = str(d.get("key"))[:200], d.get("value")
+            if len(json.dumps(value)) > 200000:
+                raise Trouble("That is too much to remember.")
+            self.memory.put(key, value)
+            return {}
+        raise Trouble("There is no such request.")
+
+    async def script(self, request):
+        device = self.device(request)
+        try:
+            d = await request.json()
+            if d.get("do") == "read":           # a conversation, once, without following it
+                x = self.hub.link(d.get("machine"))
+
+                def nobody(*_, **__):
+                    pass
+                try:
+                    return web.json_response({"ok": await x.watch(str(d.get("session")), nobody)})
+                finally:
+                    await x.leave(str(d.get("session")), nobody)
+            return web.json_response({"ok": await self.do(d, device)})
+        except Trouble as e:
+            return web.json_response({"error": str(e)}, status=409)
+        except (ValueError, AttributeError):
+            raise web.HTTPBadRequest(text="Send a JSON object with a do.")
+
+    async def socket(self, request):
+        device = self.device(request)
+        ws = web.WebSocketResponse(heartbeat=20, max_msg_size=4 << 20, compress=True)
+        await ws.prepare(request)
+        self.open.setdefault(device["id"], set()).add(ws)
+        queue, watching, latest = asyncio.Queue(), {}, {}
+
+        def state(s):
+            if "state" not in latest:
+                queue.put_nowait("state")
+            latest["state"] = s                 # a slow connection gets the newest state, not all of them
+
+        def news(machine, sid, entries, again=None):
+            if queue.qsize() > 2000:            # it does not keep up; it will connect again and start fresh
+                asyncio.ensure_future(ws.close(code=1013))
+                return
+            queue.put_nowait({"news": sid, "machine": machine, "entries": entries, **({"again": True, "more": again.get("more")} if again else {})})
+
+        async def out():
+            while True:
+                m = await queue.get()
+                if m == "state":
+                    m = {"state": latest.pop("state"), "now": time.time()}
+                await ws.send_str(json.dumps(m, ensure_ascii=False, separators=(",", ":")))
+
+        async def handle(d):
+            try:
+                what, key = d.get("do"), (str(d.get("machine")), str(d.get("session")))
+                if what == "watch":
+                    watching[key] = self.hub.link(key[0])
+                    try:
+                        answer = await watching[key].watch(key[1], news)
+                    except Trouble:
+                        if watching[key].up:
+                            watching.pop(key, None)
+                        raise
+                elif what == "leave":
+                    x = watching.pop(key, None)
+                    answer = x and await x.leave(key[1], news)
+                else:
+                    answer = await self.do(d, device)
+                queue.put_nowait({"re": d.get("id"), "ok": answer or {}})
+            except Trouble as e:
+                queue.put_nowait({"re": d.get("id"), "error": str(e)})
+            except (KeyError, TypeError, ValueError):
+                queue.put_nowait({"re": d.get("id"), "error": "The request was not complete."})
+        self.hub.listeners.add(state)
+        jobs = {asyncio.ensure_future(out())}
+        queue.put_nowait({"hello": {"user": self.gate.user, "device": device["id"], "version": __version__, "memory": self.memory.data, "app": bool(self.app_zip and self.app_zip.exists())}})
+        state(self.hub.state())
+        try:
+            async for m in ws:
+                if m.type != WSMsgType.TEXT:
+                    continue
+                try:
+                    d = json.loads(m.data)
+                except ValueError:
+                    continue
+                if isinstance(d, dict):
+                    job = asyncio.ensure_future(handle(d))
+                    jobs.add(job)
+                    job.add_done_callback(jobs.discard)
+        finally:
+            self.hub.listeners.discard(state)
+            self.open.get(device["id"], set()).discard(ws)
+            for j in list(jobs):
+                j.cancel()
+            await self.farewell(ws)
+            for (_, sid), x in list(watching.items()):
+                await x.leave(sid, news)
+        return ws
+
+    async def terminal(self, request):
+        device, q = self.device(request), request.query
+        ws = web.WebSocketResponse(heartbeat=20, max_msg_size=4 << 20)
+        await ws.prepare(request)
+        self.open.setdefault(device["id"], set()).add(ws)
+        try:
+            got = await self.hub.link(q.get("machine")).ask("terminal", 30, session=q.get("session", ""))
+            await terminal.serve(ws, self.hub.terminal(q.get("machine"), got["command"]), int(q.get("cols") or 120), int(q.get("rows") or 40))
+            await ws.close(code=4000, message=b"ended")
+        except Trouble as e:
+            await ws.close(code=4001, message=str(e).encode()[:120])
+        except ValueError:
+            await ws.close(code=4002, message=b"bad request")
+        finally:
+            await self.farewell(ws)
+            self.open.get(device["id"], set()).discard(ws)
+        return ws
+
+    # ---- files ----
+
+    async def page(self, request):
+        return web.FileResponse(WEB / "index.html")
+
+    async def certificate(self, request):
+        return web.Response(body=self.authority.read_bytes(), content_type="application/x-x509-ca-cert", headers={"Content-Disposition": 'attachment; filename="pandemonium.crt"'})
+
+    async def download(self, request):
+        self.device(request)
+        if not self.app_zip or not self.app_zip.exists():
+            raise web.HTTPNotFound(text="The Mac app has not been built. Run mac/build.sh.")
+        return web.FileResponse(self.app_zip, headers={"Content-Disposition": 'attachment; filename="Pandemonium.zip"'})
+
+    def app(self):
+        a = web.Application(middlewares=[self.middle], client_max_size=4 << 20)
+        a.router.add_get("/", self.page)
+        a.router.add_post("/api/login", self.login)
+        a.router.add_post("/api/logout", self.logout)
+        a.router.add_get("/api/me", self.me)
+        a.router.add_post("/api/do", self.script)
+        a.router.add_get("/ws", self.socket)
+        a.router.add_get("/ws/terminal", self.terminal)
+        a.router.add_get("/app.zip", self.download)
+        if self.authority:
+            a.router.add_get("/pandemonium.crt", self.certificate)
+        a.router.add_static("/web/", WEB)
+        return a

@@ -2,6 +2,7 @@ import asyncio
 import json
 import subprocess
 import sys
+import tempfile
 
 import pytest
 
@@ -23,7 +24,7 @@ for line in sys.stdin:
 
 def run(work, **more):
     async def main():
-        h = hub.Hub(config.complete(dict({"machines": [{"id": "a"}, {"id": "b"}], "projects": [{"name": "Phones", "match": ["*-ios"]}]}, **more)))
+        h = hub.Hub(config.complete(dict({"data": tempfile.mkdtemp(), "machines": [{"id": "a"}, {"id": "b"}], "projects": [{"name": "Phones", "match": ["*-ios"]}]}, **more)))
         for x in h.links.values():
             x.command = lambda size: [sys.executable, "-c", FAKE % size]
         h.start()
@@ -92,3 +93,12 @@ def test_the_example_configuration_loads():
     c = config.load(Path(__file__).resolve().parent.parent / "config.example.yaml")
     assert config.project(c["projects"], "app-ios", "~/git/app-ios") == "Phone apps"
     assert config.project(c["projects"], "api", "~/work/shop/api") == "Shop" and config.project(c["projects"], "other", "~/other") == "other"
+
+
+def test_accounts_are_remembered(tmp_path):
+    c = config.complete({"machines": [{"id": "a"}], "data": str(tmp_path)})
+    h, old, new = hub.Hub(c), {"tool": "claude", "id": "1", "name": "one", "windows": [{"used": 40}], "at": 10}, {"tool": "claude", "id": "2", "name": "two", "windows": [], "at": 0}
+    for a in (old, dict(old, windows=[], at=0), new):
+        h.links["a"].state = {"accounts": [a]}
+        h.state()
+    assert [(a["name"], a["windows"]) for a in hub.Hub(c).state()["accounts"]] == [("one", [{"used": 40}]), ("two", [])]

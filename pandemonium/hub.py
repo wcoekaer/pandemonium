@@ -190,6 +190,11 @@ class Hub:
         self.links = {m["id"]: Link(self, m) for m in config["machines"]}
         self.listeners, self.jobs = set(), []
         self.dirty = asyncio.Event()
+        self.book = config["data"] / "accounts.json"        # every account seen, with its last figures
+        try:
+            self.accounts = json.loads(self.book.read_text())
+        except (OSError, ValueError):
+            self.accounts = {}
 
     def changed(self):
         self.dirty.set()
@@ -227,10 +232,22 @@ class Hub:
             machines.append({"id": x.id, "name": x.name, "up": x.up, "since": x.since, "error": "" if x.up and not x.error else x.error, "load": x.load, "local": not x.spec.get("ssh"),
                              "accounts": s.get("accounts") or [], "tmux": s.get("tmux", False), "codex": s.get("codex", False), "claude": s.get("claude", False),
                              "models": s.get("models") or [], "folders": (self.config["folders"] or {}).get(x.id) or [], "known": bool(s)})
+            for a in s.get("accounts") or []:
+                if a.get("id"):
+                    self.seen(a)
             for one in s.get("sessions") or []:
                 sessions.append(dict(one, machine=x.id, project=project(self.config["projects"], one["repo"], one["folder"])))
             links += [dict(one, machine=x.id) for one in s.get("links") or []]
-        return {"machines": machines, "sessions": sessions, "links": links, "projects": [p["name"] for p in self.config["projects"]]}
+        return {"machines": machines, "sessions": sessions, "links": links, "projects": [p["name"] for p in self.config["projects"]], "accounts": list(self.accounts.values())}
+
+    def seen(self, a):
+        """Remembers an account, so that its budget is still shown after you switch to another one."""
+        key, old = a["tool"] + ":" + a["id"], self.accounts.get(a["tool"] + ":" + a["id"]) or {}
+        if a.get("windows") and (a.get("at") or 0) > (old.get("at") or 0) or not old:
+            self.accounts[key] = {k: a.get(k) for k in ("tool", "id", "name", "plan", "windows", "at")}
+            self.book.parent.mkdir(parents=True, exist_ok=True)
+            with open(os.open(self.book, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+                json.dump(self.accounts, f)
 
     async def closed(self):
         """Closed sessions of all machines, the newest first."""

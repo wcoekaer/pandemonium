@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Pandemonium</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#04060b">
+<link rel="icon" href="/web/icon.svg" type="image/svg+xml">
+<link rel="manifest" href="/web/manifest.json">
+<link rel="stylesheet" href="/web/vendor/xterm.css">
+<link rel="stylesheet" href="/web/style.css">
+<script type="module" src="/web/js/app.js"></script>
+</head>
+<body data-view="wait" data-mode="conversation">
+<canvas id="sky" width="480" height="300" aria-hidden="true"></canvas>
+<canvas id="holo" aria-hidden="true"></canvas>
+
+<div id="app">
+  <header>
+    <div class="mark">Pandemonium</div>
+    <nav aria-label="Views">
+      <button data-go="list" class="narrow">Sessions</button><button data-go="bridge">Bridge</button><button data-go="session">Session</button><button data-go="wall">Side by side</button>
+    </nav>
+    <div class="right">
+      <button id="budget" title="Accounts and budget"></button>
+      <span class="link" id="link"><svg viewBox="0 0 54 18" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.6" d="M0 9h12l4-7 6 14 5-10 3 3h24"/></svg><span>Linking</span></span>
+      <button id="calm" class="tag" aria-pressed="false" title="Fewer effects">Calm</button>
+      <button id="more" class="tag" title="Settings and signed-in computers">Settings</button>
+    </div>
+  </header>
+
+  <aside class="p"><button class="new" id="new"><span>New session</span><span class="key" id="newkey"></span></button><div class="list" id="list"></div></aside>
+
+  <section id="bridge" aria-label="Bridge">
+    <div id="stage"></div>
+    <div id="queue" aria-label="What needs you" aria-live="polite"></div>
+    <form id="deck" class="p live"><input id="ask" autocomplete="off" aria-label="Start something new" placeholder="Tell an agent what to do, or press ⌘K to jump anywhere"><button class="b holo">Launch</button></form>
+  </section>
+
+  <section id="session" aria-label="Session">
+    <div class="p talk" id="talk"></div>
+    <div class="side" id="side"></div>
+  </section>
+
+  <section id="wall" aria-label="Side by side"></section>
+</div>
+
+<div class="over" id="over"></div>
+
+<form class="p live" id="login">
+  <h1>Pandemonium</h1><p>Sign in with your account on this Mac.</p>
+  <label for="user">Mac user name</label><input id="user" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+  <label for="pass">Password</label><input id="pass" name="password" type="password" autocomplete="current-password" required>
+  <p class="keep">This computer stays signed in for 30 days.</p>
+  <p class="bad" id="wrong" role="alert"></p>
+  <button class="b holo">Sign in</button>
+</form>
+
+<div id="lost" role="status"><h1>Link lost</h1><p>Every session keeps running. Finding the way back…</p></div>
+<div id="toast" class="p live" role="status"></div>
+<noscript>Pandemonium needs JavaScript.</noscript>
+</body>
+</html>

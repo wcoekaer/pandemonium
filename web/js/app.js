@@ -1,0 +1,422 @@
+// The console: keeps the picture of all sessions and shows it in three views.
+import { $, $$, h, glyph, ago, clock, model, store } from './util.js';
+import { Link } from './link.js';
+import { Talks } from './talks.js';
+import { View, gate, counts } from './view.js';
+import { sky } from './sky.js';
+import { Holo, wave } from './holo.js';
+import { launch, accounts, settings, jump, sure } from './panels.js';
+
+const B = document.body, link = new Link(), talks = new Talks(link), native = window.webkit?.messageHandlers?.pandemonium;
+export const A = {
+  link, native, machines: [], sessions: [], links: [], accounts: [], projects: [], memory: {}, skew: 0, by: new Map(), past: new Map(), cur: null, loaded: false,
+  now: () => Date.now() / 1000 + A.skew,
+  machine: id => A.machines.find(m => m.id === id) || { id, name: id, up: false, accounts: [], models: [], folders: [] },
+  session: key => A.by.get(key) || A.past.get(key),
+  call: (what, s, more) => link.ask(what, { machine: s.machine, session: s.id, ...more }),
+  remember(key, value) { if (value === null) delete A.memory[key]; else A.memory[key] = value; link.ask('remember', { key, value }).catch(() => {}); },
+};
+const still = matchMedia('(prefers-reduced-motion: reduce)');
+
+export const place = s => `${s.project}, on ${A.machine(s.machine).name}`;
+export const status = s => ({ asks: 'needs you', failed: 'stopped with an error', closed: 'closed', command: 'runs a command' })[s.state] || (s.state === 'working' ? 'working, ' + ago(A.now() - s.since) : 'your turn');
+const brief = s => s.state === 'asks' ? 'asks' : s.state === 'failed' ? 'failed' : s.state === 'turn' ? 'idle ' + ago(A.now() - s.last).replace('now', '') : ago(A.now() - s.since).replace('now', 'just now');
+const unseen = s => s.state === 'turn' && s.last > Math.max(A.memory['seen:' + s.key] || 0, A.memory.began || 0) + 1 && A.now() - s.last < 2 * 86400;
+
+let toastTimer;
+export function toast(text, wrong) {
+  const t = $('#toast');
+  t.textContent = text; t.className = 'p on ' + (wrong ? 'wrong' : 'live');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.className = 'p live'; }, 5000);
+}
+export const trouble = e => toast(e.message || String(e), true);
+
+// Rebuilds a part of the page only when what it shows has changed, and leaves the focus where it was.
+const marks = new WeakMap();
+function put(root, mark, build) {
+  if (marks.get(root) === mark) return;
+  const f = root.contains(document.activeElement) && document.activeElement.dataset.s, top = root.scrollTop;
+  marks.set(root, mark);
+  root.replaceChildren(...[build()].flat().filter(Boolean));
+  root.scrollTop = top;
+  if (f) $(`[data-s="${CSS.escape(f)}"]`, root)?.focus();
+}
+
+// ---- views ----
+
+export function go(view, key, { mode, focus } = {}) {
+  if (key) A.cur = key;
+  if (view === 'session' && !A.cur) A.cur = (A.sessions.find(s => s.state === 'asks') || A.sessions[0])?.key || null;
+  if (view === 'session' && !A.by.has(A.cur) && !A.past.has(A.cur)) A.cur = A.sessions[0]?.key || null;
+  B.classList.toggle('moved', B.dataset.view !== view);
+  B.dataset.view = view;
+  if (mode) B.dataset.mode = mode;
+  $$('[data-go]').forEach(b => b.setAttribute('aria-current', b.dataset.go === view));
+  if (view === 'session') desk.show(A.cur); else desk.hide();
+  if (view === 'wall') wall.show(); else wall.hide();
+  store.set('place', JSON.stringify({ view, cur: A.cur, mode: B.dataset.mode }));
+  if (link.up && view !== 'list') A.remember('place', { view, cur: A.cur, mode: B.dataset.mode });
+  render();
+  if (focus) $('#reply')?.focus();
+}
+export const openSession = (s, more) => { if (!A.by.has(s.key)) A.past.set(s.key, s); go('session', s.key, { mode: 'conversation', focus: true, ...more }); };
+
+function seen(s) {
+  if (!s || document.hidden || !A.by.has(s.key) || (A.memory['seen:' + s.key] || 0) >= s.last) return;
+  A.remember('seen:' + s.key, Math.ceil(s.last));
+}
+
+// ---- the list and the bridge ----
+
+function drawList() {
+  const groups = new Map(A.projects.map(p => [p, []]));
+  for (const s of [...A.sessions].sort((a, b) => a.project.localeCompare(b.project))) { if (!groups.has(s.project)) groups.set(s.project, []); groups.get(s.project).push(s); }
+  const cur = B.dataset.view === 'session' ? A.cur : null;
+  const rows = [...groups].filter(([, x]) => x.length).map(([p, x]) => [p, x.map(s => [s, brief(s), unseen(s), A.machine(s.machine)])]);
+  put($('#list'), JSON.stringify(rows.map(([p, x]) => [p, x.map(([s, t, u, m]) => [s.key, s.title, t, u, m.name, m.up, s.state === 'asks', s.where === 'terminal'])])) + cur, () => rows.length ? rows.map(([p, x]) => [
+    h('h3', null, p, h('span', null, x.length)),
+    ...x.map(([s, t, u, m]) => h('button', { class: `row ${s.state === 'asks' ? 'ask' : ''} ${u ? 'unseen' : ''} ${m.up ? '' : 'off'}`, 'aria-current': String(s.key === cur), data: { s: s.key }, onclick: () => openSession(s, { mode: B.dataset.mode }) },
+      glyph(s.tool), h('span', null, h('b', null, s.title), h('small', null, m.name + (m.up ? s.where === 'terminal' ? ', plain terminal' : '' : ', not connected'))), h('em', null, t)))]).flat()
+    : h('p', null, A.loaded ? 'No sessions are open. Start one, or open a closed one again.' : 'Looking around…'));
+}
+
+const who = s => h('div', { class: 'who' }, glyph(s.tool), h('button', { data: { s: s.key }, onclick: () => openSession(s) }, h('b', null, s.title), place(s)));
+export const answer = s => (q, i, words) => A.call('answer', s, { ask: q.id, option: i, text: words || '' }).then(() => { if (/^type something/i.test(q.options[i]?.label || '')) openSession(s, { mode: 'terminal' }); });
+export const gateOf = (s, title) => gate(s, { answer: answer(s), title, terminal: s.write ? () => openSession(s, { mode: 'terminal' }) : null });
+
+function drawQueue() {
+  const live = A.sessions.filter(s => A.machine(s.machine).up);
+  const asks = live.filter(s => s.state === 'asks').sort((a, b) => a.since - b.since), wrong = live.filter(s => s.state === 'failed'),
+    turn = live.filter(s => unseen(s)).sort((a, b) => b.asks_you - a.asks_you || b.last - a.last).slice(0, 10), down = A.machines.filter(m => !m.up && A.loaded);
+  const n = asks.length;
+  document.title = n ? `(${n}) Pandemonium` : 'Pandemonium';
+  if (A.native && A.badge !== n) { A.badge = n; A.native.postMessage({ type: 'badge', count: n }); }
+  put($('#queue'), JSON.stringify([asks.map(s => [s.key, s.title, s.ask]), wrong.map(s => [s.key, s.say]), turn.map(s => [s.key, s.title, s.say, s.asks_you]), down.map(m => [m.id, m.error])]), () => [
+    h('h2', null, n ? `${n} ${n === 1 ? 'agent needs' : 'agents need'} you` : 'Nobody waits for you'),
+    ...asks.map(s => s.ask ? gateOf(s, who(s)) : h('div', { class: 'p q asks' }, who(s), h('p', null, 'It waits for an answer.'))),
+    ...wrong.map(s => h('div', { class: 'p q' }, who(s), h('p', { class: 'words bad' }, s.say || 'It stopped with an error.'), h('div', { class: 'btns' }, h('button', { class: 'b', onclick: () => openSession(s) }, 'Open'), h('button', { class: 'b', onclick: () => A.call('stop', s).catch(trouble) }, 'Close it')))),
+    ...turn.map(s => h('div', { class: 'p q' }, who(s), h('p', { class: 'words' }, s.say || 'It is your turn.'), h('div', { class: 'btns' }, h('button', { class: 'b', onclick: () => openSession(s) }, s.asks_you ? 'Reply' : 'Read it'), h('button', { class: 'b', onclick: () => { A.remember('seen:' + s.key, Math.ceil(s.last)); render(); } }, 'Not now')))),
+    ...down.map(m => h('div', { class: 'p q' }, h('h3', null, `${m.name} is not connected`), h('p', { class: 'words' }, (m.error || 'No answer yet.') + ' Its sessions keep running. I keep trying.'))),
+    !n && !turn.length && !wrong.length && !down.length && A.loaded && h('p', null, A.sessions.length ? 'You have seen everything. New answers show up here.' : 'Start a session, and what it needs from you shows up here.'),
+  ]);
+}
+
+function drawTop() {
+  const seenAccounts = new Map();
+  for (const m of A.machines) for (const a of m.accounts) if (a.id && a.windows.length) { const k = a.tool + a.id, old = seenAccounts.get(k); if (!old || old.at < a.at) seenAccounts.set(k, { ...a, where: [...(old?.where || []), m.name] }); else old.where.push(m.name); }
+  const list = [...seenAccounts.values()].sort((a, b) => a.tool.localeCompare(b.tool)).slice(0, 4);
+  put($('#budget'), JSON.stringify(list.map(a => [a.id, left(a), a.where])), () => list.length ? list.map(a => h('span', { class: 'cell', title: `${a.name}: ${left(a)}% left, on ${a.where.join(', ')}` }, glyph(a.tool), list.filter(x => x.tool === a.tool).length > 1 ? h('span', null, a.where[0]) : null,
+    h('span', { class: 'bars', style: `--k:var(--${a.tool === 'claude' ? 'ember' : 'volt'})`, role: 'img', 'aria-label': left(a) + '% left' }, Array.from({ length: 10 }, (_, i) => h('i', { class: i < Math.round(left(a) / 10) ? 'on' : '' }))))) : h('span', { class: 'cell' }, 'Accounts'));
+}
+export const left = a => Math.max(0, Math.round(100 - Math.max(0, ...a.windows.filter(w => !w.resets || w.resets > A.now()).map(w => w.used))));
+
+// ---- one session ----
+
+const desk = {
+  key: null, view: null, shell: null,
+  show(key) {
+    if (this.key !== key) { this.hide(); this.key = key; }
+    const s = A.session(key), root = $('#talk');
+    if (!s) { root.replaceChildren(h('div', { class: 'empty' }, h('h1', null, 'No session is open'), h('p', null, 'Start one, or pick one from the list.'))); $('#side').replaceChildren(); marks.delete(root); return; }
+    if (!this.view) {
+      this.head = h('div', { class: 'top' }); this.talk = talks.open(s.machine, s.id); this.view = new View(this.talk); this.box = composer(key, this.view);
+      this.talk.addEventListener('change', this.change = () => this.side());
+      root.replaceChildren(this.head, this.view.box, this.box.root);
+      this.view.bottom();
+    }
+    this.flip(B.dataset.mode);
+    this.update();
+  },
+  hide() {
+    if (this.shell) { this.shell.close(); this.shell = null; }
+    if (this.view) { this.talk.removeEventListener('change', this.change); this.view.close(); this.box.close(); talks.close(this.talk); this.view = null; }
+    this.key = null;
+    for (const r of [this.head, $('#side')]) if (r) marks.delete(r);
+  },
+  async flip(mode) {
+    const s = A.session(this.key), can = s && s.write && s.state !== 'closed';
+    if (mode === 'terminal' && !can) mode = 'conversation';
+    B.dataset.mode = mode;
+    const on = mode === 'terminal';
+    this.view.box.hidden = this.box.root.hidden = on;
+    this.view.box.style.display = this.box.root.style.display = on ? 'none' : '';
+    if (on && !this.shell) {
+      const { Shell } = await import('./term.js');
+      if (B.dataset.mode !== 'terminal' || this.shell || !this.view) return;
+      this.shell = new Shell(s.machine, s.id, { flip });
+      $('#talk').append(this.shell.root);
+      this.shell.start();
+    } else if (!on && this.shell) { this.shell.close(); this.shell = null; this.view.bottom(); }
+    this.update();
+  },
+  update() {
+    if (!this.view) return;
+    const s = A.session(this.key), m = A.machine(s.machine), mode = B.dataset.mode;
+    const line = [place(s), s.branch && s.branch !== 'HEAD' ? 'branch ' + s.branch : '', status(s)].filter(Boolean).join(', ');
+    put(this.head, JSON.stringify([s.title, line, mode, s.write, s.state === 'closed']), () => [glyph(s.tool), h('div', null, h('h1', null, s.title), h('p', null, line)),
+      s.state !== 'closed' && s.write && h('div', { class: 'flip', role: 'group', 'aria-label': 'How to show the session' }, ['conversation', 'terminal'].map(x => h('button', { 'aria-pressed': String(mode === x), onclick: () => flip(x) }, x === 'terminal' ? 'Terminal ⌘J' : 'Conversation')))]);
+    if (mode === 'conversation') {
+      const busy = s.state === 'working' || s.state === 'command', ask = s.state === 'asks' && s.ask;
+      const mark = JSON.stringify([ask, busy && (s.live || s.doing || s.state), m.up, this.box.sending]);
+      if (mark !== this.mark) {
+        this.mark = mark;
+        this.view.foot(...this.box.sending.map(x => h('div', { class: 'you sending', title: 'On its way' }, x.text)), ask && m.up ? gateOf(s) : null,
+          busy && m.up ? h('div', { class: 'doing' }, h('span', null, s.state === 'command' ? 'A command is running' : s.live || s.doing || 'Thinking'), h('canvas', { class: 'wave', width: 700, height: 52, 'aria-hidden': 'true', data: { tool: s.tool } })) : null,
+          m.up ? null : h('div', { class: 'note' }, `${m.name} is not connected. This is what was last known.`));
+      }
+    }
+    this.box.update(s, m);
+    this.side();
+    seen(A.by.get(this.key));
+  },
+  side() {
+    const s = A.session(this.key);
+    if (!s || !this.view) return;
+    const files = new Map();
+    for (const e of this.talk.list) for (const d of e.diff || []) { const [a, b] = counts([d]), o = files.get(d.file) || [0, 0]; files.set(d.file, [o[0] + a, o[1] + b]); }
+    const chats = new Map();
+    for (const l of A.links) if (l.machine === s.machine && (l.from === s.id || l.to === s.id)) { const o = l.from === s.id ? l.to : l.from, was = chats.get(o); if (!was || was.at < l.at) chats.set(o, l); }
+    const a = A.machine(s.machine).accounts.find(x => x.tool === s.tool), m = A.machine(s.machine), full = s.window_size || (s.context > 200000 || /fable|opus-5|sonnet-5/.test(s.model) ? 1000000 : 200000);
+    const facts = [['Model', model(s.model) + (s.effort ? ', ' + s.effort : '')], ['Context used', s.context ? Math.min(100, Math.round(100 * s.context / full)) + '%' : ''], ['Account', a?.name], ['Folder', s.folder], ['Helpers', s.helpers?.length || ''], ['Last activity', s.last ? clock(s.last) : '']].filter(x => x[1]);
+    const changed = [...files].reverse().slice(0, 12);
+    put($('#side'), JSON.stringify([s.key, s.state === 'closed', s.write, facts, s.helpers, [...chats], changed, s.attach]), () => [
+      s.helpers?.length ? h('div', { class: 'p' }, h('h2', null, 'Helpers'), s.helpers.slice(0, 10).map(x => h('div', { class: 'net' }, h('b', null, x.name), h('small', null, x.doing)))) : null,
+      chats.size ? h('div', { class: 'p' }, h('h2', null, 'Talking to'), [...chats].map(([id, l]) => { const o = A.by.get(s.machine + '/' + id); return h('button', { class: 'net', onclick: () => o && openSession(o) }, h('b', null, o?.title || 'Another session'), h('small', null, (l.from === s.id ? 'Told it: ' : 'It said: ') + l.text)); })) : null,
+      changed.length ? h('div', { class: 'p' }, h('h2', null, 'Changed files'), changed.map(([f, [x, y]]) => h('div', { class: 'kv', title: f }, h('span', null, f.split('/').pop()), h('b', null, `+${x} −${y}`)))) : null,
+      h('div', { class: 'p' }, h('h2', null, 'Runs on ' + m.name), facts.map(([k, v]) => h('div', { class: 'kv' }, h('span', null, k), h('b', null, String(v)))),
+        s.attach && h('button', { class: 'copyline', title: `Opens the same session from any shell on ${m.name}. Click to copy.`, onclick: () => navigator.clipboard.writeText(s.attach).then(() => toast('Copied. Run it in any shell on ' + m.name + '.')) }, s.attach),
+        s.state !== 'closed' && h('div', { class: 'btns' }, s.write && h('button', { class: 'b', onclick: () => rename(s) }, 'Rename'), h('button', { class: 'b', onclick: () => stop(s) }, 'Close it'))),
+    ]);
+  },
+};
+
+const flip = to => { if (B.dataset.view !== 'session' || !desk.view) return; desk.flip(typeof to === 'string' ? to : B.dataset.mode === 'terminal' ? 'conversation' : 'terminal'); store.set('place', JSON.stringify({ view: 'session', cur: A.cur, mode: B.dataset.mode })); if (link.up) A.remember('place', { view: 'session', cur: A.cur, mode: B.dataset.mode }); };
+
+async function rename(s) {
+  const title = await sure({ title: 'Rename this session', input: s.title, yes: 'Rename' });
+  if (title && title !== s.title) A.call('rename', s, { title }).catch(trouble);
+}
+async function stop(s) {
+  const busy = s.state === 'working' || s.state === 'command';
+  if (!await sure({ title: `Close ${s.title}?`, text: (busy ? 'It is working, and that stops now. ' : '') + (s.where === 'terminal' ? 'It also ends in the terminal where it runs. ' : '') + 'The conversation is kept, and you can open it again.', yes: 'Close it' })) return;
+  A.past.set(s.key, { ...s, state: 'closed', helpers: [], ask: null });
+  A.call('stop', s).then(() => toast('Closed. You can open it again from New session.')).catch(trouble);
+}
+async function takeover(s) {
+  const busy = s.state === 'working' || s.state === 'command';
+  if (!await sure({ title: 'Take this session over?', text: `${busy ? 'It is working, and that stops now. ' : ''}Claude ends in the terminal where it runs, and the same conversation goes on here. From then on it survives any disconnect, and you can write to it from every computer.`, yes: 'Take it over' })) return;
+  toast('Moving it over…');
+  A.call('takeover', s, { sure: true }).then(() => toast('It is yours now. Write to it below.')).catch(trouble);
+}
+
+// ---- writing ----
+
+function composer(key, view) {
+  const text = h('textarea', { id: 'reply', rows: 1, 'aria-label': 'Reply', value: A.memory['draft:' + key] || '' }), wrong = h('p', { class: 'trouble', role: 'alert' });
+  const halt = h('button', { class: 'b', type: 'button', onclick: () => A.call('key', A.session(key), { key: 'escape' }).catch(trouble) }, 'Stop'), go_ = h('button', { class: 'b holo', type: 'button', onclick: () => send() }, 'Send');
+  const root = h('div', { class: 'box' }), me = { root, sending: [], close };
+  let saved = text.value, timer, kind;
+  const save = () => { clearTimeout(timer); if (text.value !== saved) { saved = text.value; A.remember('draft:' + key, saved || null); } };
+  text.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(save, 700); });
+  text.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });
+  async function send() {
+    const words = text.value.trim(), s = A.session(key);
+    if (!words) return;
+    wrong.textContent = ''; text.value = '';
+    const x = { text: words, at: Date.now() };
+    me.sending.push(x); view.stick = true; desk.update();
+    try {
+      if (s.state === 'closed') { await A.call('reopen', s, { text: words }); A.past.set(key, { ...s, state: 'working', doing: 'Opening it again', since: A.now() }); }
+      else await A.call('send', s, { text: words });
+      save();
+    } catch (e) {
+      wrong.textContent = e.message; drop(x);
+      text.value = text.value ? words + '\n' + text.value : words;
+      save();
+    }
+  }
+  const drop = x => { me.sending = me.sending.filter(o => o !== x); desk.update(); };
+  const same = t => t.replace(/\s+/g, ' ').trim();
+  const arrived = () => { for (const x of me.sending) if (view.talk.list.slice(-30).some(e => e.kind === 'you' && same(e.text) === same(x.text) && (!e.at || e.at > x.at / 1000 - 60))) drop(x); };
+  view.talk.addEventListener('change', arrived);
+  const sweep = setInterval(() => { const s = A.session(key); for (const x of me.sending) if (Date.now() - x.at > (x.text[0] === '/' ? 5000 : 20000) && s?.state !== 'working') drop(x); }, 2000);
+  function close() { save(); clearInterval(sweep); view.talk.removeEventListener('change', arrived); }
+  me.update = (s, m) => {
+    const now = !m.up ? 'away' : s.state === 'closed' ? 'closed' : s.write ? 'write' : 'plain';
+    if (now !== kind) {
+      kind = now;
+      root.replaceChildren(...(now === 'plain' ? [h('p', null, 'This session runs in a plain terminal, so it can only be read here.'), h('button', { class: 'b holo', onclick: () => takeover(A.session(key)) }, 'Take it over')] : [text, h('div', { class: 'btns', style: 'margin:0' }, halt, go_), wrong]));
+      if (now === 'write') requestAnimationFrame(() => document.activeElement === B && text.focus());
+    }
+    halt.hidden = !(s.state === 'working' || s.state === 'command') || now !== 'write';
+    go_.disabled = now === 'away';
+    go_.textContent = now === 'closed' ? 'Open again' : 'Send';
+    text.placeholder = now === 'away' ? `${m.name} is not connected. Your text is kept.` : now === 'closed' ? 'This session is closed. Write something to open it again.' : s.state === 'asks' && s.tool === 'claude' ? 'Answer the question above first' : 'Reply, or type / for commands';
+  };
+  return me;
+}
+
+// ---- side by side ----
+
+const wall = {
+  panes: [],
+  keys() {
+    const want = (A.memory.wall || []).filter(k => A.by.has(k)), rank = { asks: 0, working: 1, command: 1, turn: 2, failed: 3 };
+    for (const s of [...A.sessions].sort((a, b) => rank[a.state] - rank[b.state] || b.last - a.last)) if (want.length < 4 && !want.includes(s.key)) want.push(s.key);
+    return want.slice(0, 4);
+  },
+  show() { this.on = true; this.fill(); },
+  hide() { this.on = false; this.panes.forEach(p => p.close()); this.panes = []; $('#wall').replaceChildren(); },
+  fill() {
+    const keys = this.keys(), root = $('#wall');
+    if (keys.join() !== this.panes.map(p => p.key).join()) {
+      const old = new Map(this.panes.map(p => [p.key, p]));
+      const next = keys.map(k => { const p = old.get(k); old.delete(k); return p || pane(k); });
+      old.forEach(p => p.close());
+      this.panes = next;
+      root.dataset.n = keys.length;
+      root.replaceChildren(...(next.length ? next.map(p => p.root) : [h('div', { class: 'p' }, h('div', { class: 'empty' }, h('h1', null, 'No sessions are open')))]));
+      next.forEach(p => p.view.bottom());
+    }
+    this.panes.forEach(p => p.update());
+  },
+};
+
+function pane(key) {
+  const first = A.session(key), talk = talks.open(first.machine, first.id), view = new View(talk, { compact: true });
+  const pick = h('select', { 'aria-label': 'Session in this place', onchange: () => { const keys = wall.keys(); keys[keys.indexOf(key)] = pick.value; A.remember('wall', [...new Set(keys)]); wall.fill(); } });
+  const line = h('p'), icon = h('span', null, glyph(first.tool)), reply = h('input', { placeholder: 'Reply…', 'aria-label': 'Reply', onkeydown: async e => {
+    if (e.key !== 'Enter' || e.isComposing || !reply.value.trim()) return;
+    const words = reply.value; reply.value = '';
+    try { await A.call('send', A.session(key), { text: words }); view.stick = true; } catch (x) { reply.value = words; trouble(x); }
+  } });
+  const root = h('div', { class: 'p pane' }, h('div', { class: 'top' }, icon, h('div', null, pick, line)), view.box, h('div', { class: 'foot' }, reply, h('button', { class: 'b', onclick: () => openSession(A.session(key)) }, 'Open')));
+  let mark;
+  return { key, root, view, close() { view.close(); talks.close(talk); root.remove(); }, update() {
+    const s = A.session(key), up = A.machine(s.machine).up, busy = up && (s.state === 'working' || s.state === 'command');
+    root.className = 'p pane ' + (s.state === 'asks' ? 'asks' : busy ? 'live' : '');
+    line.textContent = `${place(s)}, ${status(s)}`;
+    put(pick, JSON.stringify(A.sessions.map(x => [x.key, x.title])), () => A.sessions.map(x => h('option', { value: x.key, selected: x.key === key }, x.title)));
+    reply.disabled = !up || !s.write; reply.placeholder = !up ? 'Not connected' : s.write ? 'Reply…' : 'Runs in a plain terminal';
+    const m = JSON.stringify([s.state === 'asks' && s.ask, busy && (s.live || s.doing)]);
+    if (m !== mark) { mark = m; view.foot(s.state === 'asks' && s.ask && up ? gateOf(s) : null, busy ? h('div', { class: 'doing' }, h('span', null, s.live || s.doing || 'Thinking'), h('canvas', { class: 'wave', width: 700, height: 52, 'aria-hidden': 'true', data: { tool: s.tool } })) : null); }
+  } };
+}
+
+// ---- keeping up ----
+
+export function render() {
+  if (!A.loaded) return;
+  drawList(); drawQueue(); drawTop();
+  if (B.dataset.view === 'session') { if (desk.view) desk.update(); else desk.show(A.cur); }
+  if (B.dataset.view === 'wall') wall.fill();
+}
+
+function alert_(s, title, body) {
+  if (A.native) A.native.postMessage({ type: 'notify', title, body: body || '', key: s.key });
+  else if (document.hidden && window.Notification?.permission === 'granted') { const n = new Notification(title, { body, tag: s.key }); n.onclick = () => { focus(); openSession(s); n.close(); }; }
+}
+
+link.addEventListener('state', ({ detail: { state, now } }) => {
+  const before = A.by;
+  A.skew = now - Date.now() / 1000;
+  Object.assign(A, { machines: state.machines, links: state.links, projects: state.projects, accounts: state.accounts });
+  A.sessions = state.sessions.map(s => ({ ...s, key: s.machine + '/' + s.id, quiet: s.state === 'turn' && now - s.last > 86400 }));
+  A.by = new Map(A.sessions.map(s => [s.key, s]));
+  for (const [k, s] of before) if (!A.by.has(k)) {
+    // After /clear the same Claude goes on under a new id: follow it.
+    const next = s.pid && A.sessions.find(x => x.machine === s.machine && x.pid === s.pid);
+    A.past.set(k, { ...s, state: 'closed', helpers: [], ask: null });
+    if (next && A.cur === k && B.dataset.view === 'session') setTimeout(() => go('session', next.key));
+  }
+  if (A.loaded) for (const s of A.sessions) {
+    const old = before.get(s.key), watching = !document.hidden && document.hasFocus() && B.dataset.view === 'session' && A.cur === s.key;
+    if (!old || old.state === s.state || watching) continue;
+    if (s.state === 'asks') alert_(s, s.title + ' needs you', [s.ask?.question, s.ask?.body].filter(Boolean).join('\n').slice(0, 240));
+    else if (s.state === 'turn' && old.state === 'working' && now - old.since > 45) alert_(s, s.title + (s.asks_you ? ' has a question' : ' is done'), s.say);
+  }
+  const first = !A.loaded;
+  A.loaded = A.loaded || state.machines.some(m => m.known || m.error);
+  if (first && A.loaded && B.dataset.view === 'wait') begin();
+  else render();
+});
+
+function begin() {
+  let at = A.memory.place;
+  try { at = at || JSON.parse(store.get('place')); } catch { /* none */ }
+  if (location.hash.length > 1) at = { view: location.hash.slice(1) };
+  go(at?.view && at.view !== 'list' ? at.view : 'bridge', at?.cur, { mode: at?.mode || 'conversation' });
+}
+
+let gone = 0;
+link.addEventListener('up', ({ detail }) => {
+  A.memory = detail.memory; A.user = detail.user; A.device = detail.device; A.app = detail.app; A.version = detail.version;
+  if (!A.memory.began) A.remember('began', Math.floor(Date.now() / 1000));
+  calm(!!A.memory.calm);
+  B.classList.remove('cut');
+  if (gone) {
+    const since = gone - 1; gone = 0;
+    setTimeout(() => { const n = A.sessions.filter(s => s.last > since && s.key !== A.cur).length; toast(n ? `Back where you were. ${n === 1 ? 'One session' : n + ' sessions'} moved on while you were away.` : 'Back where you were.'); }, 700);
+  }
+});
+link.addEventListener('down', () => { gone = A.now(); setTimeout(() => { if (!link.up && link.wanted) B.classList.add('cut'); }, 900); $('#link').classList.add('off'); $('#link span').textContent = 'No link'; });
+link.addEventListener('rtt', ({ detail }) => { $('#link').classList.remove('off'); $('#link span').textContent = `Linked, ${Math.max(1, Math.round(detail))} ms`; });
+link.addEventListener('out', signIn);
+
+function signIn() {
+  link.close(); desk.hide(); wall.hide(); A.loaded = false; gone = 0;
+  B.classList.remove('cut'); $('#over').className = 'over'; $('#over').replaceChildren();
+  B.dataset.view = 'login';
+  $('#user').value = store.get('user') || '';
+  ($('#user').value ? $('#pass') : $('#user')).focus();
+}
+
+$('#login').addEventListener('submit', async e => {
+  e.preventDefault();
+  const b = $('#login button'), user = $('#user').value.trim(), pass = $('#pass').value;
+  b.disabled = true; b.textContent = 'Checking…'; $('#wrong').textContent = '';
+  try {
+    const os = navigator.userAgentData?.platform || (/Mac/.test(navigator.userAgent) ? 'Mac' : /iPhone|iPad/.test(navigator.userAgent) ? 'iPhone or iPad' : 'Computer');
+    const r = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ user, password: pass, device: `${A.native ? 'Mac app' : os + ' browser'}` }) });
+    if (!r.ok) throw new Error((await r.json().catch(() => null))?.error || 'Signing in did not work.');
+    $('#pass').value = ''; store.set('user', user);
+    B.dataset.view = 'wait'; link.open();
+  } catch (x) { $('#wrong').textContent = x.message === 'Failed to fetch' || x.name === 'TypeError' ? 'The console does not answer.' : x.message; $('#pass').select(); } finally { b.disabled = false; b.textContent = 'Sign in'; }
+});
+
+export function calm(on) { B.classList.toggle('calm', on); $('#calm').setAttribute('aria-pressed', on); }
+
+// ---- keys and buttons ----
+
+const start = text => launch({ text });
+$$('[data-go]').forEach(b => b.addEventListener('click', () => go(b.dataset.go)));
+$('#new').addEventListener('click', () => start());
+$('#newkey').textContent = native ? '⌘N' : '⌥N';
+$('#deck').addEventListener('submit', e => { e.preventDefault(); start($('#ask').value); $('#ask').value = ''; });
+$('#budget').addEventListener('click', () => accounts());
+$('#more').addEventListener('click', () => settings());
+$('#calm').addEventListener('click', () => { const on = !B.classList.contains('calm'); calm(on); A.remember('calm', on || null); });
+const COMMANDS = { new: () => start(), jump: () => jump(), flip: () => flip(), bridge: () => go('bridge'), session: () => go('session'), wall: () => go('wall'), accounts: () => accounts(), settings: () => settings(), open: key => { const s = A.session(key); if (s) openSession(s); } };
+window.pandemonium = (what, arg) => { if (A.loaded && B.dataset.view !== 'login') COMMANDS[what]?.(arg); };       // the menu of the Mac app
+addEventListener('keydown', e => {
+  if (/login|wait/.test(B.dataset.view)) return;
+  const mod = e.metaKey || e.ctrlKey && !e.target.closest?.('.term'), name = mod && !e.altKey ? { KeyK: 'jump', KeyJ: 'flip' }[e.code] : e.altKey && !e.metaKey && !e.ctrlKey && !e.target.closest?.('.term') ? { KeyN: 'new', Digit1: 'bridge', Digit2: 'session', Digit3: 'wall' }[e.code] : null;
+  if (name) { e.preventDefault(); COMMANDS[name](); }
+});
+document.addEventListener('visibilitychange', () => { if (!document.hidden) render(); });
+setInterval(render, 20000);
+
+// ---- effects ----
+
+sky($('#sky'));
+const holo = new Holo($('#holo'), {
+  look: () => ({ machines: A.machines, sessions: A.sessions, links: A.links, view: B.dataset.view === 'wait' ? 'login' : B.dataset.view, calm: B.classList.contains('calm'), still: still.matches, now: A.now() }),
+  space: () => { const r = $('#stage').getBoundingClientRect(); return r.width ? { x: r.left, y: r.top, w: r.width, h: r.height } : { x: 300, y: 60, w: innerWidth - 300, h: innerHeight - 60 }; },
+  pick: s => openSession(s), label: s => [s.title.length > 34 ? s.title.slice(0, 33) + '…' : s.title, `${s.project}, ${status(s)}`],
+});
+let waved = 0;
+(function waves(ms) { requestAnimationFrame(waves); if (document.hidden || ms - waved < 40 || B.classList.contains('calm') || still.matches && waved) return; waved = ms; $$('.wave').forEach(c => c.offsetParent && wave(c, ms / 1000, c.dataset.tool)); })(0);
+export { holo };
+
+link.wanted = true;
+fetch('/api/me', { cache: 'no-store' }).then(r => r.ok ? link.open() : signIn(), () => { B.classList.add('cut'); link.open(); });

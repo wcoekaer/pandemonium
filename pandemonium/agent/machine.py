@@ -222,10 +222,8 @@ class Machine:
             if not t:
                 if not self.codex.on:
                     raise Refused("Codex is not running on this machine.")
-                got = await self.codex.ask("thread/turns/list", {"threadId": sid, "limit": 12, "sortDirection": "desc", "itemsView": "full"}, 60)
-                from .codex import entry
-                found = [entry(i, turn.get("startedAt") or 0) for turn in reversed(got.get("data") or []) for i in turn.get("items") or []]
-                return {"entries": [e for e in found if e][-200:], "more": False, "closed": True}
+                found, cursor = await self.codex.page(sid)
+                return {"entries": found, "more": bool(cursor), "closed": True}
             t.dirty = set()
             return {"entries": [t.entries[i] for i in t.order[-200:]], "more": len(t.order) > 200 or bool(t.cursor)}
         t = self.claude.transcript(sid)

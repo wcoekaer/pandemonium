@@ -21,6 +21,7 @@ PATTERNS = {
 }
 ADDRESS = re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])")
 FINE = [ipaddress.ip_network(n) for n in ("127.0.0.0/8", "0.0.0.0/32", "192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24")]
+RANGES = {"10.0.0.0", "172.16.0.0", "192.168.0.0", "100.64.0.0", "169.254.0.0"}        # whole ranges say nothing about a network
 SKIP = {"web/vendor", "web/fonts"}
 
 
@@ -40,7 +41,7 @@ def check(name, text, private):
                 found.append("%s:%d: %s" % (name, n, what))
         for a in ADDRESS.findall(line):
             try:
-                if not any(ipaddress.ip_address(a) in net for net in FINE):
+                if a not in RANGES and not any(ipaddress.ip_address(a) in net for net in FINE):
                     found.append("%s:%d: a network address" % (name, n))
             except ValueError:
                 pass
