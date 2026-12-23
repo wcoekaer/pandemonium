@@ -11,7 +11,7 @@
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%;background:#04060b}
 body{margin:0;background:var(--void);color:var(--ink);font:500 15px/1.5 var(--ui);overflow:hidden}
-button,input,textarea{font:inherit;color:inherit}
+button,input,textarea,select{font:inherit;color:inherit}
 button{background:none;border:0;padding:0;text-align:inherit;cursor:pointer}
 :focus-visible{outline:2px solid var(--holo);outline-offset:2px}
 h1,h2,h3,p{margin:0}
@@ -103,7 +103,7 @@ body:not(.moved) section,body:not(.moved) .over>.p{animation:none!important}
 
 .over{position:fixed;inset:0;display:none;place-items:center;background:#020408b8;z-index:5}
 .over>.p{--c:22px;width:min(980px,94vw);padding:26px 32px 30px;animation:unfold .5s cubic-bezier(.2,.9,.2,1)}
-.over h1{font:600 28px/1.1 var(--ui)}.over .x{position:absolute;right:24px;top:22px;padding:6px 12px;color:var(--dim)}
+.over h1{font:600 28px/1.1 var(--ui)}.over .x{position:sticky;float:right;z-index:3;top:0;margin:-8px -12px 0 12px;padding:10px 14px;color:var(--dim);background:var(--glass2)}.over .x:hover{color:var(--ink)}
 .pick h2{font:600 15px var(--ui);color:var(--holo);margin-bottom:8px}
 .pick button{display:block;width:100%;padding:8px 13px;margin-bottom:5px;background:#ffffff0c;clip-path:polygon(7px 0,100% 0,100% 100%,0 100%,0 7px)}
 .pick button small{display:block;color:var(--dim);font-size:13px;line-height:1.3}
