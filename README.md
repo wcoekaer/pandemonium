@@ -129,5 +129,5 @@ recognized; the console then says so and offers the terminal, instead of guessin
 
 ## Licenses
 
-The project has no license yet. The fonts in `web/fonts` (Saira, Martian Mono, Michroma) are under the SIL Open Font License, and
+Pandemonium is under the [MIT License](LICENSE). The fonts in `web/fonts` (Saira, Martian Mono, Michroma) are under the SIL Open Font License, and
 [xterm.js](https://xtermjs.org) in `web/vendor` is under the MIT License.
