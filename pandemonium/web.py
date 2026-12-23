@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import logging
 import os
 import time
 import weakref
@@ -12,6 +13,8 @@ from aiohttp import WSMsgType, web
 from . import __version__, terminal
 from .auth import Slow
 from .hub import Trouble
+
+log = logging.getLogger("pandemonium")
 
 WEB = Path(__file__).resolve().parent.parent / "web"
 COOKIE = "__Host-pandemonium"
@@ -99,9 +102,12 @@ class Console:
         try:
             token = await self.gate.enter(user.strip(), password, device, request.remote or "")
         except Slow as e:
+            log.warning("Sign-in from %s has to wait after too many wrong tries", request.remote)
             return web.json_response({"error": str(e), "wait": round(e.seconds)}, status=429)
         if not token:
+            log.warning("Sign-in from %s refused: wrong name or password", request.remote)
             return web.json_response({"error": "That name and password do not match."}, status=401)
+        log.info("Signed in from %s", request.remote)
         r = web.json_response({"ok": True})
         r.set_cookie(COOKIE, token, max_age=self.gate.life, path="/", secure=True, httponly=True, samesite="Strict")
         return r

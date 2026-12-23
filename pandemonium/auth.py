@@ -11,6 +11,7 @@ import secrets
 import time
 
 SERVICE = b"checkpw" if os.path.exists("/etc/pam.d/checkpw") else b"login"
+AUTHTOK = 6                                 # PAM_AUTHTOK in macOS's security/pam_constants.h
 
 
 class Message(ctypes.Structure):
@@ -28,11 +29,15 @@ class Conversation(ctypes.Structure):
     _fields_ = [("function", CONVERSATION), ("data", ctypes.c_void_p)]
 
 
+def library():
+    return ctypes.CDLL(ctypes.util.find_library("pam"))
+
+
 def check_password(user, password):
     """Asks the system (PAM) whether the password is right. Nothing is stored or logged."""
     if not password or "\0" in password or "\0" in user:
         return False
-    pam, libc = ctypes.CDLL(ctypes.util.find_library("pam")), ctypes.CDLL(None)
+    pam, libc = library(), ctypes.CDLL(None)
     libc.calloc.restype, libc.calloc.argtypes = ctypes.c_void_p, [ctypes.c_size_t, ctypes.c_size_t]
     libc.strdup.restype, libc.strdup.argtypes = ctypes.c_void_p, [ctypes.c_char_p]
     secret = password.encode()
@@ -52,7 +57,9 @@ def check_password(user, password):
         f.argtypes = [ctypes.c_void_p, ctypes.c_int]
     if pam.pam_start(SERVICE, user.encode(), ctypes.byref(conversation), ctypes.byref(handle)) != 0:
         return False
-    result = pam.pam_authenticate(handle, 0) or pam.pam_acct_mgmt(handle, 0)
+    # The checkpw service never asks: it only takes a password that is there beforehand. Others ask, through talk().
+    pam.pam_set_item.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_char_p]
+    result = pam.pam_set_item(handle, AUTHTOK, secret) or pam.pam_authenticate(handle, 0) or pam.pam_acct_mgmt(handle, 0)
     pam.pam_end(handle, result)
     return result == 0
 
@@ -96,7 +103,7 @@ class Gate:
                 until = self.wrong.get(who, [0, 0])[1]
                 if until > now:
                     raise Slow(until - now)
-            right = hmac.compare_digest(user.encode(), self.user.encode())
+            right = hmac.compare_digest(user.casefold().encode(), self.user.casefold().encode())     # macOS does not mind capitals here either
             # A wrong name takes the same path and time, but never with a name that somebody else chose.
             good = await asyncio.get_running_loop().run_in_executor(None, self.check, self.user if right else "nobody-by-this-name", password)
             if not (good and right):

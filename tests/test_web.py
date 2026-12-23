@@ -163,3 +163,23 @@ def test_a_real_wrong_password():
     from pandemonium.auth import check_password
     started = time.time()
     assert check_password("nobody-by-this-name", "wrong") is False and time.time() - started < 15
+
+
+def test_the_password_is_handed_over_before_the_check(monkeypatch):
+    """The checkpw service never asks for it, so a console that waits to be asked refuses everybody."""
+    from pandemonium import auth
+
+    class Pam:
+        def __init__(self):
+            self.item = None
+            for name in ("pam_start", "pam_acct_mgmt", "pam_end"):
+                setattr(self, name, self.fine())
+            self.pam_set_item, self.pam_authenticate = self.fine(), self.fine()
+            self.pam_set_item = type("F", (), {"__call__": lambda _, h, kind, value: setattr(self, "item", (kind, value)) or 0})()
+            self.pam_authenticate = type("F", (), {"__call__": lambda _, h, flags: 0 if self.item == (6, b"right") else 9})()
+
+        @staticmethod
+        def fine():
+            return type("F", (), {"__call__": lambda _, *a: 0})()
+    monkeypatch.setattr(auth, "library", Pam)
+    assert auth.check_password("demo", "right") is True and auth.check_password("demo", "wrong") is False
