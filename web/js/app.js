@@ -10,7 +10,7 @@ import { missions, newMission, members, says, needs, cards } from './missions.js
 
 const B = document.body, link = new Link(), talks = new Talks(link), native = window.webkit?.messageHandlers?.pandemonium;
 export const A = {
-  link, native, machines: [], sessions: [], links: [], clashes: [], missions: null, members: new Map(), accounts: [], projects: [], memory: {}, skew: 0, by: new Map(), past: new Map(), cur: null, loaded: false,
+  link, native, machines: [], sessions: [], links: [], clashes: [], missions: null, team: null, officer: null, members: new Map(), accounts: [], projects: [], memory: {}, skew: 0, by: new Map(), past: new Map(), cur: null, loaded: false,
   now: () => Date.now() / 1000 + A.skew,
   machine: id => A.machines.find(m => m.id === id) || { id, name: id, up: false, accounts: [], models: [], folders: [] },
   session: key => A.by.get(key) || A.past.get(key),
@@ -87,8 +87,10 @@ function drawList() {
 }
 
 const who = s => h('div', { class: 'who' }, glyph(s.tool), h('button', { data: { s: s.key }, onclick: () => openSession(s) }, h('b', null, s.title), place(s)));
+// What the first officer thinks of the question a session waits with.
+const noteOn = s => { const n = A.officer?.on && A.officer.notes[s.key]; return n && s.ask && n.ask === s.ask.id ? n : null; };
 export const answer = s => (q, i, words) => A.call('answer', s, { ask: q.id, option: i, text: words || '' }).then(() => { if (/^type something/i.test(q.options[i]?.label || '')) openSession(s, { mode: 'terminal' }); });
-export const gateOf = (s, title) => gate(s, { answer: answer(s), title, terminal: s.write ? () => openSession(s, { mode: 'terminal' }) : null });
+export const gateOf = (s, title) => gate(s, { answer: answer(s), title, officer: noteOn(s), terminal: s.write ? () => openSession(s, { mode: 'terminal' }) : null });
 
 function drawQueue() {
   const live = A.sessions.filter(s => A.machine(s.machine).up);
@@ -97,7 +99,7 @@ function drawQueue() {
   const n = asks.length + mine.mark.length, clash = A.clashes.filter(c => !(A.memory['clash:' + c.machine + '/' + c.a + '/' + c.b] >= c.at)).map(c => ({ ...c, one: A.by.get(c.machine + '/' + c.a), two: A.by.get(c.machine + '/' + c.b) })).filter(c => c.one && c.two);
   document.title = n ? `(${n}) Pandemonium` : 'Pandemonium';
   if (A.native && A.badge !== n) { A.badge = n; A.native.postMessage({ type: 'badge', count: n }); }
-  put($('#queue'), JSON.stringify([asks.map(s => [s.key, s.title, s.ask]), wrong.map(s => [s.key, s.say]), turn.map(s => [s.key, s.title, s.say, s.asks_you]), down.map(m => [m.id, m.error]), clash, mine.mark]), () => [
+  put($('#queue'), JSON.stringify([asks.map(s => [s.key, s.title, s.ask, noteOn(s)]), wrong.map(s => [s.key, s.say]), turn.map(s => [s.key, s.title, s.say, s.asks_you]), down.map(m => [m.id, m.error]), clash, mine.mark]), () => [
     h('h2', null, n ? mine.mark.length ? `${n} ${n === 1 ? 'thing waits' : 'things wait'} for you` : `${n} ${n === 1 ? 'agent needs' : 'agents need'} you` : 'Nobody waits for you'),
     ...mine.build(),
     ...asks.map(s => s.ask ? gateOf(s, who(s)) : h('div', { class: 'p q asks' }, who(s), h('p', null, 'It waits for an answer.'))),
@@ -165,7 +167,7 @@ const desk = {
       s.state !== 'closed' && s.write && h('div', { class: 'flip', role: 'group', 'aria-label': 'How to show the session' }, ['conversation', 'terminal'].map(x => h('button', { 'aria-pressed': String(mode === x), onclick: () => flip(x) }, x === 'terminal' ? 'Terminal ⌘J' : 'Conversation')))]);
     if (mode === 'conversation') {
       const busy = s.state === 'working' || s.state === 'command', ask = s.state === 'asks' && s.ask;
-      const mark = JSON.stringify([ask, busy && (s.live || s.doing || s.state), m.up, this.box.sending]);
+      const mark = JSON.stringify([ask, ask && noteOn(s), busy && (s.live || s.doing || s.state), m.up, this.box.sending]);
       if (mark !== this.mark) {
         this.mark = mark;
         this.view.foot(...this.box.sending.map(x => h('div', { class: 'you sending', title: 'On its way' }, x.text)), ask && m.up ? gateOf(s) : null,
@@ -186,8 +188,11 @@ const desk = {
     for (const l of A.links) if (l.machine === s.machine && (l.from === s.id || l.to === s.id)) { const o = l.from === s.id ? l.to : l.from, was = chats.get(o); if (!was || was.at < l.at) chats.set(o, l); }
     const a = A.machine(s.machine).accounts.find(x => x.tool === s.tool && (x.profile || '') === (s.profile || '')), m = A.machine(s.machine), full = s.window_size || (s.context > 200000 || /fable|opus-5|sonnet-5/.test(s.model) ? 1000000 : 200000);
     const facts = [['Model', model(s.model) + (s.effort ? ', ' + s.effort : '')], ['Context used', s.context ? Math.min(100, Math.round(100 * s.context / full)) + '%' : ''], ['Account', a?.name], ['Profile', s.profile], ['Folder', s.folder], ['Helpers', s.helpers?.length || ''], ['Last activity', s.last ? clock(s.last) : '']].filter(x => x[1]);
-    const changed = [...files].reverse().slice(0, 12), job = (A.missions || []).find(x => x.id === A.members.get(s.key));
-    put($('#side'), JSON.stringify([s.key, s.state === 'closed', s.write, facts, s.helpers, [...chats], changed, s.attach, job?.title]), () => [
+    const changed = [...files].reverse().slice(0, 12), job = (A.missions || []).find(x => x.id === A.members.get(s.key)),
+      mine = (A.team || []).find(t => t.machine + '/' + t.session === s.key), boss = (A.team || []).find(t => t.agents.some(a => a.machine + '/' + a.session === s.key)), above = boss && A.by.get(boss.machine + '/' + boss.session), crew = (mine?.agents || []).map(a => [a, A.by.get(a.machine + '/' + a.session)]).filter(([, o]) => o);
+    put($('#side'), JSON.stringify([s.key, s.state === 'closed', s.write, facts, s.helpers, [...chats], changed, s.attach, job?.title, !!mine, above?.title, crew.map(([a, o]) => [a.id, o.title, status(o)])]), () => [
+      mine && h('div', { class: 'p' }, h('h2', null, 'Directs other agents'), crew.length ? crew.map(([, o]) => h('button', { class: 'net', onclick: () => openSession(o) }, h('b', null, o.title), h('small', null, `${A.machine(o.machine).name}, ${status(o)}`))) : h('p', { class: 'none' }, `It may start agents ${mine.reach === 'all' ? 'on every machine' : 'on ' + m.name}. None is open now.`)),
+      above && h('div', { class: 'p' }, h('h2', null, 'Started by an agent'), h('button', { class: 'net', onclick: () => openSession(above) }, h('b', null, above.title), h('small', null, status(above)))),
       job && h('div', { class: 'p' }, h('h2', null, 'Part of a mission'), h('button', { class: 'net', onclick: () => missions.open(job.id) }, h('b', null, job.title), h('small', null, says(job)))),
       s.helpers?.length ? h('div', { class: 'p' }, h('h2', null, 'Helpers'), s.helpers.slice(0, 10).map(x => h('div', { class: 'net' }, h('b', null, x.name), h('small', null, x.doing)))) : null,
       chats.size ? h('div', { class: 'p' }, h('h2', null, 'Talking to'), [...chats].map(([id, l]) => { const o = A.by.get(s.machine + '/' + id); return h('button', { class: 'net', onclick: () => o && openSession(o) }, h('b', null, o?.title || 'Another session'), h('small', null, (l.from === s.id ? 'Told it: ' : 'It said: ') + l.text)); })) : null,
@@ -368,7 +373,7 @@ link.addEventListener('state', ({ detail: { state, now } }) => {
   const before = A.by;
   A.skew = now - Date.now() / 1000;
   const was = A.missions;
-  Object.assign(A, { missions: state.missions || null, clashes: state.clashes || [], machines: state.machines, links: state.links, projects: state.projects, accounts: state.accounts });
+  Object.assign(A, { missions: state.missions || null, team: state.team || null, officer: state.officer || null, clashes: state.clashes || [], machines: state.machines, links: state.links, projects: state.projects, accounts: state.accounts });
   A.sessions = state.sessions.map(s => ({ ...s, key: s.machine + '/' + s.id, quiet: s.state === 'turn' && now - s.last > 86400 }));
   A.by = new Map(A.sessions.map(s => [s.key, s]));
   A.members = members(A.missions || []);
@@ -461,7 +466,7 @@ setInterval(render, 20000);
 
 sky($('#sky'));
 const holo = new Holo($('#holo'), {
-  look: () => ({ machines: A.machines, sessions: A.sessions, links: [...A.links, ...missions.links()], clashes: A.clashes, view: B.dataset.view === 'wait' ? 'login' : B.dataset.view, calm: B.classList.contains('calm'), still: still.matches, now: A.now() }),
+  look: () => ({ machines: A.machines, sessions: A.sessions, links: [...A.links, ...missions.links(), ...(A.team || []).flatMap(t => t.agents.map(a => ({ machine: t.machine, from: t.session, there: a.machine, to: a.session, at: A.now(), text: '' })))], clashes: A.clashes, view: B.dataset.view === 'wait' ? 'login' : B.dataset.view, calm: B.classList.contains('calm'), still: still.matches, now: A.now() }),
   space: () => { const r = $('#stage').getBoundingClientRect(); return r.width ? { x: r.left, y: r.top, w: r.width, h: r.height } : { x: 300, y: 60, w: innerWidth - 300, h: innerHeight - 60 }; },
   pick: s => openSession(s), label: s => [s.title.length > 34 ? s.title.slice(0, 33) + '…' : s.title, `${s.project}, ${status(s)}`],
 });

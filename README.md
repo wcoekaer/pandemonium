@@ -91,6 +91,30 @@ whole mission, or for a single task of a plan.
 The check runs what the agents wrote, with your rights, like you would when you try out their work. Agents still ask you before they
 run other commands, unless you choose other rules for the mission.
 
+## Agents that direct agents
+
+A session can start other agents, write to them, read them and wait for them, on the same machine or on all of them. It gets this only when you choose
+"May start agents on …" in the launch dialog. The map and the side panel show who directs whom, and every step is in "What happened".
+
+What holds, whatever the agents say to each other:
+
+- Their questions come to you. No agent can answer the question of another.
+- An agent gets no more rights than the one that started it, and never "Never ask".
+- It can only start agents in folders where you have worked already, at most 4 at the same time and 12 an hour. Those cannot start agents of their own.
+- A message from an agent says so, and says that it does not speak for you.
+
+## First officer
+
+Settings, *First officer*: write down in plain words which questions of your agents may be answered without you, for example "Say yes to commands that only read,
+build or test", and put it on duty. It is off until you do. You have five seconds to answer first; then a small model (Claude Haiku, on this Mac, with your own
+sign-in) reads your rules and the question, and answers "Yes" or "No", or leaves it to you and says why.
+
+Your rules can only narrow what it may do. It never sees a command unless every word of it is on a list of commands that read, build or test, and these are always
+yours: edits, trust, sign-ins, network access, anything about merging, pushing, deploying, deleting, money, accounts or secrets, and answers that count for longer
+than this once. For Claude this works in sessions that Pandemonium has started, because only those report the exact command.
+
+Building and testing runs the code of the project. If an agent could have put something harmful in a project's tests, keep that project out of its rules.
+
 ## Two accounts on one machine
 
 Under Accounts, "Add a second account" makes a profile, such as `work`: another sign-in with its own budget, usable at the same time as

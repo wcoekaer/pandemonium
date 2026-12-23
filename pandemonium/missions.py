@@ -633,6 +633,8 @@ class Missions:
 
     async def called(self, link, d):
         """plan, finished and verdict. Returns the answer, or None when the session belongs to no mission."""
+        if d["tool"] not in ("plan", "finished", "verdict"):
+            return None
         sid, given = d["session"], d["given"]
         for _ in range(50):
             for m in list(self.all.values()):

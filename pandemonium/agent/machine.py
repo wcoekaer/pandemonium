@@ -34,6 +34,23 @@ def flag(args, name):
     return m.group(1) if m else ""
 
 
+def exact(ask, asked):
+    """What an agent really wants, as its program told our hook: the screen wraps a command and may cut it.
+    Only when the whole question on the screen is that command and its description, and nothing else fits."""
+    tight = lambda t: re.sub(r"\s+", "", str(t or ""))
+    shown, found = tight(ask["body"]), []
+    for name, given in asked:
+        if name == "Bash" and ask["question"].startswith("Do you want to") and not set(given) - {"command", "description", "timeout"} and tight(given.get("command")):
+            c, d = tight(given["command"]), tight(given.get("description"))
+            if shown in (d + c, c + d):
+                found.append({"what": "command", "command": str(given["command"])})
+        if name == "AskUserQuestion":
+            for q in given.get("questions") or []:
+                if isinstance(q, dict) and tight(q.get("question")) and tight(q["question"]) in (tight(ask["question"]), shown, shown + tight(ask["question"])):
+                    found.append({"what": "question"})
+    return found[-1] if found and all(f == found[0] for f in found) else {}
+
+
 class Waiting(dict):
     """First messages that could not be sent yet: id -> text. Kept in a private file, so that a restart does not lose them."""
 
@@ -245,6 +262,7 @@ class Machine:
                 s["live"] = next((m.group(1) for m in (SPINNER.match(x) for x in reversed(text.splitlines()[-25:])) if m), "")
             if s["ask"]:
                 s["state"] = "asks"
+                s["ask"].update(exact(s["ask"], self.desk.asked(pane["name"]) if pane["own"] else []))
         if status == "waiting" and not s["ask"]:
             what = str(d.get("waitingFor") or "")
             s["ask"] = {"id": "", "title": "", "body": "", "options": [], "at": None, "ready": False,
@@ -542,6 +560,29 @@ class Machine:
                 except Refused:
                     self.first[sid] = words
 
+    async def judge(self, system, words, schema, model="haiku"):
+        """Asks a small model that has no tools, for the first officer. Nothing of it is saved."""
+        program = self.which("claude")
+        if not program:
+            raise Refused("Claude Code is not installed on this machine.")
+        p = await asyncio.create_subprocess_exec(program, "-p", "--model", model, "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--disable-slash-commands", "--no-session-persistence",
+                                                 "--system-prompt", system, "--json-schema", json.dumps(schema), "--output-format", "json", cwd=self.desk.private("judge"), env=self.mux.env,
+                                                 stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+        try:
+            out, _ = await asyncio.wait_for(p.communicate(words.encode()), 60)
+            d = json.loads(out)
+            got = d.get("structured_output") or json.loads(d["result"])
+            if d.get("is_error") or not isinstance(got, dict):
+                raise ValueError
+            return got
+        except asyncio.TimeoutError:
+            raise Refused("The small model did not answer in time.")
+        except (ValueError, KeyError, TypeError):
+            raise Refused("The small model gave no usable answer.")
+        finally:
+            if p.returncode is None:
+                p.kill()
+
     async def answer(self, sid, ident, index, words=""):
         async with self.lock(sid):
             if self.kind(sid) == "codex":
@@ -601,6 +642,7 @@ class Machine:
         if (how or {}).get("deny"):
             command += ["--disallowedTools"] + list(how["deny"])
         window = "claude-" + sid[:8]
+        command += self.desk.listen(window)
         for p in await self.mux.panes():
             if p["own"] and p["name"] == window:        # left over from a start that failed
                 await self.close_window(p)

@@ -332,6 +332,8 @@ class Codex:
                 body = "\n".join(x for x in (bare(str(p.get("command") or "")), q["body"]) if x)
                 network = p.get("networkApprovalContext") or {}
                 q.update(title="Network access" if network else "Command", body=body, question="Allow the connection to %s?" % network["host"] if network.get("host") else "Run this command?")
+                if not network and p.get("command") and str(p.get("cwd") or t.info.get("cwd")) == str(t.info.get("cwd")):
+                    q.update(what="command", command=bare(str(p["command"])))
                 q["choices"] = [(CHOICES[d], {"decision": d}) for d in p.get("availableDecisions") or ("accept", "acceptForSession", "decline") if isinstance(d, str) and d in CHOICES]
             elif method == "item/fileChange/requestApproval":
                 e = t.entries.get(p.get("itemId")) or {}
@@ -345,7 +347,7 @@ class Codex:
                 if not open_:
                     continue
                 x = open_[0]
-                q.update(id="x%s:%s" % (rid, x["id"]), title=x.get("header") or "", question=x.get("question") or "", free=bool(x.get("isOther") or not x.get("options")))
+                q.update(id="x%s:%s" % (rid, x["id"]), what="question", title=x.get("header") or "", question=x.get("question") or "", free=bool(x.get("isOther") or not x.get("options")))
                 q["options"] = [{"label": o.get("label"), "detail": o.get("description") or "", "checked": None} for o in x.get("options") or []]
                 return q, rid, x["id"]
             elif method == "mcpServer/elicitation/request":

@@ -183,7 +183,7 @@ function whole(text) {
 }
 
 // The question an agent waits with. `answer(index)` returns a promise.
-export function gate(s, { answer, terminal, title }) {
+export function gate(s, { answer, terminal, title, officer }) {
   const q = s.ask, trouble = h('p', { class: 'bad', role: 'alert' });
   const pick = async (i, words) => {
     root.querySelectorAll('button,input').forEach(b => { b.disabled = true; });
@@ -196,7 +196,7 @@ export function gate(s, { answer, terminal, title }) {
     q.title && h('p', { class: 'kind' }, q.title), q.cut && h('p', { class: 'hint' }, 'The beginning of this does not fit on its screen. Look in the terminal before you answer.'), q.body && whole(q.body), h('h3', null, q.question || 'It waits for you'),
     q.options.length ? h('div', { class: 'btns' + (detailed ? ' tall' : '') }, q.options.map((o, i) => h('button', { class: 'b' + (i === first && !detailed || /^(Next|Submit|Done|Continue)$/.test(o.label) ? ' go' : ''), disabled: !q.ready, onclick: () => pick(i) },
       o.checked === true ? '☑ ' : o.checked === false ? '☐ ' : '', o.label, o.detail && h('small', null, o.detail)))) : null, input,
-    q.hint && !q.ready ? h('p', { class: 'hint' }, q.hint) : null, trouble,
+    q.hint && !q.ready ? h('p', { class: 'hint' }, q.hint) : null, officer && h('p', { class: 'hint officer' }, { looking: 'The first officer reads your rules…', left: 'The first officer left it to you. ' + officer.why, answered: 'The first officer answered: ' + officer.why }[officer.state]), trouble,
     terminal && (!q.options.length || !q.ready || q.cut) ? h('div', { class: 'btns' }, h('button', { class: 'b', onclick: terminal }, 'Open the terminal')) : null);
   root.dataset.ask = q.id + q.ready + q.options.map(o => o.checked).join();
   return root;

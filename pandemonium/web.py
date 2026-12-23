@@ -30,11 +30,11 @@ MACHINE = {"older": 45, "fork": 120, "send": 45, "answer": 30, "key": 20, "start
 
 
 # What a key may do. Not even one for everything can change who has access, or an account.
-LOOK = {"ping", "state", "closed", "older", "search", "brief", "history", "log", "read", "watch", "leave", "mission_get", "mission_patch", "place"}
+LOOK = {"ping", "state", "closed", "older", "search", "brief", "history", "log", "read", "watch", "leave", "mission_get", "mission_patch", "place", "officer"}
 WORK = LOOK | {"start", "send", "key", "reopen", "stop", "rename", "folders", "fork"}
-YOURS = {"devices", "sign_off", "add_key", "sign_in", "sign_in_code", "sign_in_state", "sign_in_cancel", "sign_out", "add_profile", "remember"}
+YOURS = {"devices", "sign_off", "add_key", "sign_in", "sign_in_code", "sign_in_state", "sign_in_cancel", "sign_out", "add_profile", "remember", "officer_set"}
 # What is written down, because it changes something.
-NOTED = {"answer", "send", "key", "start", "reopen", "takeover", "stop", "rename", "fork", "sign_in_code", "sign_out", "add_profile", "sign_off", "add_key",
+NOTED = {"answer", "send", "key", "start", "reopen", "takeover", "stop", "rename", "fork", "sign_in_code", "sign_out", "add_profile", "sign_off", "add_key", "officer_set",
          "mission_new", "mission_approve", "mission_pick", "mission_tell", "mission_skip", "mission_deliver", "mission_change", "mission_retry", "mission_stop", "mission_discard"}
 
 
@@ -44,7 +44,7 @@ def allowed(device, d):
     if device["kind"] != "key":
         return True
     may = device.get("may", "look")
-    return what not in YOURS and (may == "all" or what in (WORK if may == "work" else LOOK) and d.get("mode") != "all")
+    return what not in YOURS and (may == "all" or what in (WORK if may == "work" else LOOK) and d.get("mode") != "all" and not d.get("direct"))
 
 
 class Memory:
@@ -75,7 +75,7 @@ class Console:
     def __init__(self, hub, gate, memory, names, authority=None, app=None):
         self.hub, self.gate, self.memory, self.names, self.authority, self.app_zip = hub, gate, memory, {n.lower() for n in names}, authority, app
         self.open = {}                          # device id -> its open sockets
-        self.missions = None
+        self.missions = self.officer = self.team = None
         self.byes = weakref.WeakKeyDictionary() # sockets that are being closed from here
 
     # ---- who is there ----
@@ -197,13 +197,17 @@ class Console:
             said = q["options"][i]["label"] if isinstance(i, int) and 0 <= i < len(q["options"]) else "your own words"
             return "%s: %s" % (" ".join(x for x in (q["question"], q["body"][:200]) if x), said)
         if d["do"] in ("start", "reopen", "fork"):
-            return ", ".join(str(d[k]) for k in ("tool", "cwd", "mode", "profile") if d.get(k))
+            return ", ".join([str(d[k]) for k in ("tool", "cwd", "mode", "profile") if d.get(k)] + (["may direct agents"] if d.get("direct") else []))
+        if d["do"] == "officer_set":
+            return "on" if d.get("on") else "off"
         return str(d.get("tool") or "") + (" " + str(d["profile"]) if d.get("profile") else "") if d["do"].startswith(("sign", "add")) else ""
 
     async def carry_out(self, d, device):
         what = str(d.get("do"))
         if what in MACHINE:
-            more = {k: v for k, v in d.items() if k not in ("id", "do", "machine", "seconds")}
+            more = {k: v for k, v in d.items() if k not in ("id", "do", "machine", "seconds", "tools", "how", "with")}      # tools and limits are given out here, not asked for
+            if what == "start" and d.get("direct"):
+                return await self.team.start(dict(more, machine=d.get("machine")))
             return await self.hub.link(d.get("machine")).ask(what, MACHINE[what], **more)
         if what == "ping":
             return {}
@@ -225,6 +229,10 @@ class Console:
             return {"key": self.gate.add(name, kind="key", may=d["may"])}
         if what.startswith("mission_"):
             return await self.missions.do(what[8:], d)
+        if what == "officer":
+            return self.officer.set
+        if what == "officer_set":
+            return self.officer.change(d)
         if what == "place":
             return await self.hub.link(d.get("machine")).ask("code_look", 30, **{"with": [d.get("folder")]})
         if what == "devices":

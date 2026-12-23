@@ -132,6 +132,19 @@ Answers questions by rules you write in plain words. A model reads the rules and
 code, not in the prompt: it only sees questions where every command is on a list of harmless ones (reading, building, testing), it never picks an answer
 that lasts longer than this once, and it never touches trust questions, sign-ins, secrets, pushes, deployments, deletions or other machines.
 
+- `harmless.py` is a list of what is allowed, word by word, not of what is forbidden. What it does not understand completely is not harmless.
+- The exact command comes from the program, not from the screen, which wraps and cuts it. Codex sends it. Claude writes it into its transcript only after the
+  answer, so sessions started here get a hook (`--settings`, next to your own hooks) that writes each request into a private file and answers nothing. The
+  question on the screen must be exactly that command and its description; if two requests would look the same, it is yours.
+- The question is checked again right before the answer. If it changed while the model was reading, nothing is sent.
+- What remains: a build or a test runs the code of the project, and that code can do anything. The README says so.
+
+### Agents that direct agents
+
+The tools of a session that may direct others: `agents`, `start_agent`, `tell_agent`, `read_agent`, `wait_for_agents`, `stop_agent`. The hub carries them out, and
+only for agents this session has started. When one finishes while its director does nothing, the director is told once. One level only: agents started by an agent
+get no tools, so a mistake cannot multiply. A script key needs the level `all` to start a session that may direct others.
+
 ### Time travel
 
 - *Replay*: the hub writes down every change of state; the map plays them back.

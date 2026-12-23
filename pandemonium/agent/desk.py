@@ -8,6 +8,7 @@ import asyncio
 import json
 import os
 import re
+import shlex
 import secrets
 import sys
 import time
@@ -116,7 +117,43 @@ class Desk:
         """The setting that gives a Codex thread the tools."""
         return {"mcp_servers": {"pandemonium": dict(self.program(name), default_tools_approval_mode="approve", tool_timeout_sec=900)}}
 
+    def listen(self, window):
+        """What to add to the command that starts Claude, so that it writes down exactly what it asks permission for. It answers nothing."""
+        path = os.path.join(self.private("asks"), window + ".jsonl")
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+        hook = {"type": "command", "timeout": 5, "command": "umask 077; { cat; echo; } >> %s; exit 0" % shlex.quote(path)}
+        return ["--settings", json.dumps({"hooks": {"PermissionRequest": [{"matcher": "Bash", "hooks": [hook]}], "PreToolUse": [{"matcher": "AskUserQuestion", "hooks": [hook]}]}})]
+
+    def asked(self, window, most=20):
+        """The last things a session asked permission for: (tool, what it was given), the newest last."""
+        try:
+            with open(os.path.join(self.folder, "asks", os.path.basename(window) + ".jsonl"), "rb") as f:
+                f.seek(max(0, f.seek(0, 2) - 262144))
+                lines = [x for x in f.read().split(b"\n") if x.strip()][-most:]
+        except OSError:
+            return []
+        out = []
+        for x in lines:
+            try:
+                d = json.loads(x)
+                if isinstance(d.get("tool_input"), dict):
+                    out.append((d.get("tool_name"), d["tool_input"]))
+            except (ValueError, AttributeError):        # half a line, or the first one of a long file
+                pass
+        return out
+
     def tidy(self, days=30):
+        folder = os.path.join(self.folder, "asks")
+        for n in os.listdir(folder) if os.path.isdir(folder) else ():
+            path = os.path.join(folder, n)
+            try:
+                if time.time() - os.path.getmtime(path) > 2 * 86400:
+                    os.unlink(path)
+            except OSError:
+                pass
         for n, d in list(self.tickets()):
             if time.time() - d.get("at", 0) > days * 86400:
                 for end in (".json", ".mcp.json"):

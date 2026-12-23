@@ -44,6 +44,8 @@ class Agent:
             return await m.answer(sid, str(d["ask"]), int(d.get("option", -1)), str(d.get("text") or ""))
         if what == "key":
             return await m.key(sid, str(d["key"]))
+        if what == "judge":
+            return await m.judge(str(d["system"]), str(d["words"]), d["schema"])
         if what == "start":
             return {"session": await m.start(d.get("tool"), str(d.get("cwd") or ""), str(d.get("text") or ""), str(d.get("model") or ""), str(d.get("mode") or ""), str(d.get("title") or ""), profile=str(d.get("profile") or ""),
                                              tools=d.get("tools"), how=d.get("how"))}

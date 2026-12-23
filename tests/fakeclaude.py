@@ -3,6 +3,7 @@
 import json
 import os
 import signal
+import subprocess
 import sys
 import termios
 import time
@@ -78,6 +79,9 @@ while True:
     elif "\r" in data and text:
         write("user", {"role": "user", "content": text})
         if "permission" in text:
+            if "--settings" in args:                   # the real one tells its hooks before it asks
+                for h in json.loads(args[args.index("--settings") + 1])["hooks"]["PermissionRequest"]:
+                    subprocess.run(h["hooks"][0]["command"], shell=True, input=json.dumps({"tool_name": h["matcher"], "tool_input": {"command": "touch it"}}).encode(), check=True)
             status("waiting", "permission prompt")
             at = choose([" Bash command", " touch it", " Do you want to proceed?"], ["1. Yes", "2. No"], " tab to amend · esc to cancel")
             write("assistant", {"model": "claude-test", "content": [{"type": "text", "text": "You chose %d." % at}]})

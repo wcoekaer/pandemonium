@@ -3,6 +3,7 @@ import { $, h, svg, glyph, ago, clock, store } from './util.js';
 import { A, go, openSession, toast, trouble, left, calm, place, status } from './app.js';
 import { log, newKey } from './log.js';
 import { newMission } from './missions.js';
+import { officer } from './officer.js';
 
 const over = $('#over');
 let closing = null;
@@ -50,7 +51,7 @@ const split = t => t.toLowerCase().split(/\s+/).filter(Boolean);
 
 export function jump() {
   const field = h('input', { type: 'search', placeholder: 'Jump to a session, or find what was said', 'aria-label': 'Jump to a session, or find what was said' }), found = h('div', { class: 'found', role: 'listbox' });
-  const actions = [['New session', () => launch()], ['Bridge', () => go('bridge')], ['Side by side', () => go('wall')], ['Missions', () => go('missions')], ['New mission', () => newMission()], ['Accounts and budget', () => accounts()], ['What happened', () => log()], ['Settings', () => settings()]];
+  const actions = [['New session', () => launch()], ['Bridge', () => go('bridge')], ['Side by side', () => go('wall')], ['Missions', () => go('missions')], ['New mission', () => newMission()], ['Accounts and budget', () => accounts()], ['What happened', () => log()], ['First officer', () => officer()], ['Settings', () => settings()]];
   let old = [], at = 0, rows = [], said = { text: '', found: [], back: new Map(), busy: 0 }, timer;
   const draw = () => {
     const words = split(field.value);
@@ -138,6 +139,7 @@ export function launch({ text = '' } = {}) {
       h('div', null, h('h2', null, 'Folder'), h('div', { class: 'many' }, list.map(([cwd, [project]]) => option(!folder.value && cwd === pick.cwd, project, cwd, () => { folder.value = ''; set({ cwd }); }))), folder, known),
       h('div', null, h('h2', null, 'Agent'), [['claude', 'Claude', can.claude ? 'Claude Code, in tmux' : m.claude ? 'tmux is not installed there' : 'not installed there'], ['codex', 'Codex', can.codex ? 'in its own service' : 'its service does not run there']].map(([id, n, d]) => option(pick.tool === id, n, d, () => set({ tool: id, model: '' }), { disabled: !can[id] })),
         h('select', { 'aria-label': 'Model', onchange: e => { pick.model = e.target.value; } }, models.map(([id, n]) => h('option', { value: id, selected: id === pick.model }, n))),
+        A.team && h('select', { 'aria-label': 'May it direct other agents?', style: 'margin-top:8px', onchange: e => { pick.direct = e.target.value; } }, [['', 'Works alone'], ['here', `May start agents on ${m.name}`], ['all', 'May start agents on every machine']].map(([v, n]) => h('option', { value: v, selected: v === (pick.direct || '') }, n))),
         whose.length > 1 && h('select', { 'aria-label': 'Account', style: 'margin-top:8px', onchange: e => { pick.profile = e.target.value; } }, whose.map(a => h('option', { value: a.profile || '', selected: (a.profile || '') === pick.profile, disabled: !a.id }, whoIs(a))))),
       h('div', null, h('h2', null, 'Rules'), RULES[pick.tool].map(([id, n, d]) => option(pick.mode === id, n, d, () => set({ mode: id }))))),
     words, h('div', { class: 'fire' }, h('span', null, 'It keeps running when you close the laptop.', wrong), fire));
@@ -158,8 +160,8 @@ export function launch({ text = '' } = {}) {
     const cwd = folder.value.trim() || pick.cwd, first = words.value.trim();
     fire.disabled = true; fire.textContent = 'Launching…'; wrong.textContent = '';
     try {
-      const got = await A.link.ask('start', { machine: pick.machine, tool: pick.tool, cwd, model: pick.model, mode: pick.mode, profile: pick.profile, text: first });
-      store.set('launch', JSON.stringify({ ...pick, cwd, model: '' }));
+      const got = await A.link.ask('start', { machine: pick.machine, tool: pick.tool, cwd, model: pick.model, mode: pick.mode, profile: pick.profile, text: first, direct: pick.direct || undefined });
+      store.set('launch', JSON.stringify({ ...pick, cwd, model: '', direct: '' }));
       const key = pick.machine + '/' + got.session, repo = cwd.split('/').filter(Boolean).pop() || cwd;
       close();
       openSession(A.by.get(key) || { key, id: got.session, machine: pick.machine, tool: pick.tool, title: first.slice(0, 60) || 'New session', project: repo, folder: cwd, state: 'working', doing: 'Starting', since: A.now(), last: A.now(), write: true, helpers: [], ask: null, model: pick.model, context: 0, branch: '' });
@@ -270,7 +272,7 @@ export function settings() {
   const notify = !A.native && window.Notification && Notification.permission !== 'granted' && h('button', { class: 'b', onclick: () => Notification.requestPermission().then(p => { toast(p === 'granted' ? 'This computer now tells you when an agent needs you.' : 'The browser said no. You can allow it in its settings.'); settings(); }) }, 'Notify me on this computer');
   const quiet = h('button', { class: 'b', onclick: () => { const on = !document.body.classList.contains('calm'); calm(on); A.remember('calm', on || null); quiet.textContent = on ? 'Bring the effects back' : 'Calm the effects'; } }, document.body.classList.contains('calm') ? 'Bring the effects back' : 'Calm the effects');
   const keys = [['⌘K', 'Jump to a session'], ['⌘J', 'Conversation or terminal'], [A.native ? '⌘N' : '⌥N', 'New session'], ['⌥1  ⌥2  ⌥3  ⌥4', 'Bridge, session, side by side, missions'], ['⏎  ⇧⏎', 'Send, new line']];
-  root.append(shut(), h('h1', null, 'Settings'), h('div', { class: 'btns', style: 'margin:18px 0' }, quiet, notify, A.app && !A.native && h('a', { class: 'b', href: '/app.zip' }, 'Get the Mac app'), h('a', { class: 'b', href: '/pandemonium.crt' }, 'Get the certificate'), h('button', { class: 'b', onclick: () => log() }, 'What happened'), h('button', { class: 'b', onclick: () => newKey() }, 'New key for a script')),
+  root.append(shut(), h('h1', null, 'Settings'), h('div', { class: 'btns', style: 'margin:18px 0' }, quiet, notify, A.app && !A.native && h('a', { class: 'b', href: '/app.zip' }, 'Get the Mac app'), h('a', { class: 'b', href: '/pandemonium.crt' }, 'Get the certificate'), A.officer && h('button', { class: 'b', onclick: () => officer() }, 'First officer'), h('button', { class: 'b', onclick: () => log() }, 'What happened'), h('button', { class: 'b', onclick: () => newKey() }, 'New key for a script')),
     h('div', { class: 'pick', style: 'grid-template-columns:1fr 1.6fr' }, h('div', null, h('h2', null, 'Keys'), keys.map(([k, n]) => h('div', { class: 'kv' }, h('span', null, n), h('b', null, k)))), h('div', null, h('h2', null, 'Signed-in computers and keys'), list)),
     h('div', { class: 'fire' }, h('span', null, `Pandemonium ${A.version}, signed in as ${A.user}`), h('button', { class: 'b', style: 'font-size:15px', onclick: () => fetch('/api/logout', { method: 'POST' }).catch(trouble) }, 'Sign out here')));
   const draw = () => A.link.ask('devices').then(r => list.replaceChildren(...r.devices.map(d => h('div', { class: 'host', style: 'grid-template-columns:minmax(0,1fr) auto' }, h('span', null, h('b', null, d.name), h('small', { style: 'display:block;color:var(--dim)' }, `${d.id === r.this ? 'This one' : d.kind === 'key' ? { look: 'Key, only looks', work: 'Key, works with sessions', all: 'Key for everything with sessions' }[d.may || 'look'] + ', last used ' + clock(d.seen) : 'Last seen ' + clock(d.seen)}${d.address ? ', ' + d.address : ''}`)),
