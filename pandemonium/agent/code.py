@@ -119,9 +119,20 @@ class Code:
         """Commits whatever an agent left behind. The repository's own hooks run as always."""
         path = await self.ours(path)
         if (await self.git(path, "status", "--porcelain")).strip():
+            left = [f for f in (await self.git(path, "diff", "--name-only", "--diff-filter=U")).split("\n") if f and await self.marked(os.path.join(path, f))]
+            if left:
+                raise Refused("There are still conflict markers in %s." % ", ".join(left[:8]))
             await self.git(path, "add", "-A")
             await self.git(path, "commit", "-q", "-m", message)
         return {"head": (await self.git(path, "rev-parse", "HEAD")).strip()}
+
+    @staticmethod
+    async def marked(path):
+        try:
+            with open(path, "rb") as f:
+                return bool(re.search(rb"^(<{7}|>{7}) ", f.read(), re.M))
+        except OSError:
+            return False
 
     async def changes(self, path, base):
         """What a copy changed since `base`."""
@@ -180,6 +191,15 @@ class Code:
                     raise Refused(T.line(said, 400) or "The merge failed.")
                 return {"conflict": files}
             return {"head": (await self.git(path, "rev-parse", "HEAD")).strip()}
+
+    async def update(self, path, branch):
+        """Brings a copy up to date with the mission's branch. Conflicts stay in the files, for the agent to resolve."""
+        path = await self.ours(path)
+        if not OURS.match(branch):
+            raise Refused("That is not a branch made by Pandemonium.")
+        async with self.lock(await self.root(path)):
+            code, said = await self.git(path, "merge", "--no-ff", "--no-edit", branch, ok=(0, 1))
+            return {"conflict": [f for f in (await self.git(path, "diff", "--name-only", "--diff-filter=U")).split("\n") if f]} if code else {}
 
     async def deliver(self, cwd, branch, into, message):
         """The last step: into your own branch, in your own folder. Only when nothing of yours can get in the way."""

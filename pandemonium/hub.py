@@ -24,6 +24,10 @@ class Trouble(Exception):
     """A request that could not be carried out, with the reason in words."""
 
 
+class Away(Trouble):
+    """The machine cannot be reached now. The same request may work later."""
+
+
 def bundle(hub="0"):
     """The agent as one program: each module's source, made importable before main runs."""
     sources = {m: (HERE / "agent" / (m + ".py")).read_text() for m in MODULES}
@@ -111,7 +115,7 @@ class Link:
             self.up, self.since = False, time.time()
         for f in self.waiting.values():
             if not f.done():
-                f.set_exception(Trouble("The connection to %s was lost." % self.name))
+                f.set_exception(Away("The connection to %s was lost." % self.name))
         self.waiting = {}
         self.hub.changed()
 
@@ -144,7 +148,7 @@ class Link:
 
     async def ask(self, do, seconds=45, **more):
         if not self.up or not self.process:
-            raise Trouble("%s is not connected right now." % self.name)
+            raise Away("%s is not connected right now." % self.name)
         self.count += 1
         ident = self.count
         f = self.waiting[ident] = asyncio.get_running_loop().create_future()
@@ -155,7 +159,7 @@ class Link:
         except asyncio.TimeoutError:
             raise Trouble("%s did not answer in time." % self.name)
         except OSError:
-            raise Trouble("The connection to %s was lost." % self.name)
+            raise Away("The connection to %s was lost." % self.name)
         finally:
             self.waiting.pop(ident, None)
 
@@ -210,7 +214,6 @@ class Hub:
         self.log, self.history = Diary(config["data"] / "log", 90), Diary(config["data"] / "history", 14)
         self.known, self.told = {}, {}                      # what the history has written down last
         self.parts = []                                     # what builds on the hub: each may add to the state and hear about changes
-        self.calls = lambda link, d: None                   # a session used one of its tools
         self.dirty = asyncio.Event()
         self.book = config["data"] / "accounts.json"        # every account seen, with its last figures
         try:
@@ -228,7 +231,15 @@ class Hub:
             raise Trouble("There is no such machine.")
 
     def start(self):
-        self.jobs = [asyncio.ensure_future(x.run()) for x in self.links.values()] + [asyncio.ensure_future(self.spread())]
+        self.jobs = [asyncio.ensure_future(x.run()) for x in self.links.values()] + [asyncio.ensure_future(self.spread())] + [asyncio.ensure_future(p.run()) for p in self.parts]
+
+    async def calls(self, link, d):
+        """A session used one of its tools: whoever knows the session answers."""
+        for part in self.parts:
+            answer = await part.called(link, d)
+            if answer is not None:
+                return answer
+        raise Trouble("Nobody waits for this anymore.")
 
     async def stop(self):
         for j in self.jobs:
@@ -243,11 +254,10 @@ class Hub:
             await self.dirty.wait()
             self.dirty.clear()
             state = self.state()
-            for look in [self.note] + [p.look for p in self.parts]:
-                try:
-                    look(state)
-                except Exception:                           # the console must go on showing what happens
-                    log.exception("Something went wrong while looking at the sessions")
+            try:
+                self.note(state)
+            except Exception:                               # the console must go on showing what happens
+                log.exception("Something went wrong while looking at the sessions")
             for listener in list(self.listeners):
                 listener(state)
             await asyncio.sleep(.2)

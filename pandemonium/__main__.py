@@ -12,6 +12,7 @@ from aiohttp import web
 from . import config, tls
 from .auth import LEVELS, Gate
 from .hub import Hub
+from .missions import Missions
 from .web import Console, Memory
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -22,7 +23,10 @@ async def serve(c):
     hub = Hub(c)
 
     gate = Gate(c["data"] / "devices.json", c["user"], c["days"])
+    missions = Missions(hub, c["data"] / "missions.json")
+    hub.parts.append(missions)
     console = Console(hub, gate, Memory(c["data"] / "state.json"), tls.own_names(c["names"]), authority, ROOT / "build" / "Pandemonium.zip")
+    console.missions = missions
     runner = web.AppRunner(console.app(), access_log=None, shutdown_timeout=2)
     await runner.setup()
     await web.TCPSite(runner, c["listen"], c["port"], ssl_context=tls.context(crt, key)).start()

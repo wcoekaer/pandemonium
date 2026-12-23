@@ -30,11 +30,12 @@ MACHINE = {"older": 45, "fork": 120, "send": 45, "answer": 30, "key": 20, "start
 
 
 # What a key may do. Not even one for everything can change who has access, or an account.
-LOOK = {"ping", "state", "closed", "older", "search", "brief", "history", "log", "read", "watch", "leave"}
+LOOK = {"ping", "state", "closed", "older", "search", "brief", "history", "log", "read", "watch", "leave", "mission_get", "mission_patch", "place"}
 WORK = LOOK | {"start", "send", "key", "reopen", "stop", "rename", "folders", "fork"}
 YOURS = {"devices", "sign_off", "add_key", "sign_in", "sign_in_code", "sign_in_state", "sign_in_cancel", "sign_out", "add_profile", "remember"}
 # What is written down, because it changes something.
-NOTED = {"answer", "send", "key", "start", "reopen", "takeover", "stop", "rename", "fork", "sign_in_code", "sign_out", "add_profile", "sign_off", "add_key"}
+NOTED = {"answer", "send", "key", "start", "reopen", "takeover", "stop", "rename", "fork", "sign_in_code", "sign_out", "add_profile", "sign_off", "add_key",
+         "mission_new", "mission_approve", "mission_pick", "mission_tell", "mission_skip", "mission_deliver", "mission_stop", "mission_discard"}
 
 
 def allowed(device, d):
@@ -74,6 +75,7 @@ class Console:
     def __init__(self, hub, gate, memory, names, authority=None, app=None):
         self.hub, self.gate, self.memory, self.names, self.authority, self.app_zip = hub, gate, memory, {n.lower() for n in names}, authority, app
         self.open = {}                          # device id -> its open sockets
+        self.missions = None
         self.byes = weakref.WeakKeyDictionary() # sockets that are being closed from here
 
     # ---- who is there ----
@@ -169,12 +171,12 @@ class Console:
 
     async def do(self, d, device):
         """One request, from the WebSocket or from a script. Returns the answer or raises Trouble."""
-        what = d.get("do")
+        what = str(d.get("do"))
         if not allowed(device, d):
             raise Trouble("This key may not do that.")
-        if what not in self.noted:
+        if what not in NOTED:
             return await self.carry_out(d, device)
-        s = self.hub.session(d.get("machine"), d.get("session")) or {}
+        s = self.hub.session(d.get("machine"), d.get("session")) or (self.missions.all.get(d.get("id")) if self.missions and what.startswith("mission_") else None) or {}
         about = {"by": "key" if device["kind"] == "key" else "you", "who": device["name"], "do": what, "machine": d.get("machine"), "session": d.get("session"),
                  "title": s.get("title") or d.get("title") or d.get("name"), "note": self.detail(d, s)}
         try:
@@ -185,11 +187,11 @@ class Console:
         self.hub.log.put(**dict(about, session=about["session"] or (got or {}).get("session")))
         return got
 
-    noted = NOTED
-
     @staticmethod
     def detail(d, s):
         """What the log says about a request. Never what you wrote: that is in the conversation."""
+        if d["do"].startswith("mission_"):
+            return " ".join(str(x) for x in (d.get("goal", "")[:200], d.get("task"), d.get("run")) if x)
         if d["do"] == "answer" and s.get("ask"):
             q, i = s["ask"], d.get("option", -1)
             said = q["options"][i]["label"] if isinstance(i, int) and 0 <= i < len(q["options"]) else "your own words"
@@ -199,7 +201,7 @@ class Console:
         return str(d.get("tool") or "") + (" " + str(d["profile"]) if d.get("profile") else "") if d["do"].startswith(("sign", "add")) else ""
 
     async def carry_out(self, d, device):
-        what = d.get("do")
+        what = str(d.get("do"))
         if what in MACHINE:
             more = {k: v for k, v in d.items() if k not in ("id", "do", "machine", "seconds")}
             return await self.hub.link(d.get("machine")).ask(what, MACHINE[what], **more)
@@ -221,6 +223,10 @@ class Console:
             if not name or d.get("may") not in LEVELS:
                 raise Trouble("Say what the key is for, and what it may do.")
             return {"key": self.gate.add(name, kind="key", may=d["may"])}
+        if what.startswith("mission_"):
+            return await self.missions.do(what[8:], d)
+        if what == "place":
+            return await self.hub.link(d.get("machine")).ask("code_look", 30, **{"with": [d.get("folder")]})
         if what == "devices":
             return {"devices": self.gate.list(), "this": device["id"]}
         if what == "sign_off":
