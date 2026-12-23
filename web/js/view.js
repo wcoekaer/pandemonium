@@ -135,6 +135,13 @@ function clip(text) {
   return [text.slice(0, 1500) + '… ', more];
 }
 
+// What it wants to run. When not all of it fits, that must be plain to see.
+function whole(text) {
+  const p = h('p', { class: 'cmd', tabindex: -1 }, text), more = h('button', { class: 'more', hidden: true, onclick: () => { p.style.maxHeight = 'none'; more.hidden = true; } }, 'There is more. Show all of it');
+  requestAnimationFrame(() => { more.hidden = p.scrollHeight <= p.clientHeight + 2; });
+  return [p, more];
+}
+
 // The question an agent waits with. `answer(index)` returns a promise.
 export function gate(s, { answer, terminal, title }) {
   const q = s.ask, trouble = h('p', { class: 'bad', role: 'alert' });
@@ -146,11 +153,11 @@ export function gate(s, { answer, terminal, title }) {
   const detailed = q.options.some(o => o.detail || o.checked !== null && o.checked !== undefined);
   const input = q.free && h('input', { class: 'free', 'aria-label': 'Your own answer', placeholder: 'Your own answer', onkeydown: e => { if (e.key === 'Enter' && input.value.trim()) pick(-1, input.value.trim()); } });
   const root = h('div', { class: 'p gate asks' }, h('div', { class: 'tape' }), title,
-    q.title && h('p', { class: 'kind' }, q.title), q.body && h('p', { class: 'cmd' }, q.body), h('h3', null, q.question || 'It waits for you'),
+    q.title && h('p', { class: 'kind' }, q.title), q.cut && h('p', { class: 'hint' }, 'The beginning of this does not fit on its screen. Look in the terminal before you answer.'), q.body && whole(q.body), h('h3', null, q.question || 'It waits for you'),
     q.options.length ? h('div', { class: 'btns' + (detailed ? ' tall' : '') }, q.options.map((o, i) => h('button', { class: 'b' + (i === 0 && !detailed ? ' go' : ''), disabled: !q.ready, onclick: () => pick(i) },
       o.checked === true ? '☑ ' : o.checked === false ? '☐ ' : '', o.label, o.detail && h('small', null, o.detail)))) : null, input,
     q.hint && !q.ready ? h('p', { class: 'hint' }, q.hint) : null, trouble,
-    terminal && (!q.options.length || !q.ready) ? h('div', { class: 'btns' }, h('button', { class: 'b', onclick: terminal }, 'Open the terminal')) : null);
+    terminal && (!q.options.length || !q.ready || q.cut) ? h('div', { class: 'btns' }, h('button', { class: 'b', onclick: terminal }, 'Open the terminal')) : null);
   root.dataset.ask = q.id + q.ready + q.options.map(o => o.checked).join();
   return root;
 }

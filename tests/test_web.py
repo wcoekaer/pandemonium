@@ -1,11 +1,12 @@
 import asyncio
 import json
+import os
 import ssl
 import sys
 import time
 
 import pytest
-from aiohttp import ClientSession, CookieJar, TCPConnector, WSServerHandshakeError, web
+from aiohttp import ClientSession, CookieJar, TCPConnector, WSMsgType, WSServerHandshakeError, web
 
 from pandemonium import config, hub, tls
 from pandemonium.auth import Gate, Slow
@@ -144,8 +145,35 @@ def test_wrong_passwords_slow_down(tmp_path):
         for i in range(21):
             await g.enter("demo", "wrong", "", "198.51.100.%d" % i)
         with pytest.raises(Slow):
-            await g.enter("demo", RIGHT, "", "192.0.2.77")
+            await g.enter("demo", RIGHT, "", "198.51.100.3")
+        assert await g.enter("demo", RIGHT, "", "192.0.2.77"), "nobody can lock you out from another computer"
     asyncio.run(main())
+
+
+def test_a_key_made_while_the_console_runs(tmp_path):
+    running, now = Gate(tmp_path / "d.json", "demo"), []
+    laptop = running.add("laptop")
+    key = Gate(tmp_path / "d.json", "demo").add("backup", kind="key")
+    assert running.who(key)["name"] == "backup"
+    other = Gate(tmp_path / "d.json", "demo").add("another", kind="key")
+    os.utime(tmp_path / "d.json", ns=(1, 1))
+    running.save()
+    assert Gate(tmp_path / "d.json", "demo").who(other), "saving must not erase it"
+    assert running.remove(running.who(laptop)["id"]) and not running.who(laptop) and not Gate(tmp_path / "d.json", "demo").who(laptop)
+
+
+def test_an_open_connection_ends_with_the_sign_in(tmp_path):
+    async def work(s):
+        token = s.gate.add("laptop")
+        device = s.gate.who(token)
+        device["since"] = time.time() - 30 * 86400 + 1.2
+        async with s.http.ws_connect(s.url + "/ws", headers={"Origin": s.url, "Cookie": "__Host-pandemonium=" + token}) as ws:
+            while True:
+                m = await asyncio.wait_for(ws.receive(), 6)
+                if m.type != WSMsgType.TEXT:
+                    break
+            assert ws.close_code == 4401
+    site(tmp_path, work)
 
 
 def test_the_certificate_stays_and_grows(tmp_path):

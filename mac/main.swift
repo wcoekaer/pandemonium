@@ -76,7 +76,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDele
         a.addButton(withTitle: "Cancel")
         a.window.initialFirstResponder = field
         guard a.runModal() == .alertFirstButtonReturn else { return }
-        var text = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "https://", with: "").trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        var text = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "https://", with: "").trimmingCharacters(in: CharacterSet(charactersIn: "/")).lowercased()       // WebKit reports host names in small letters
         if !text.contains(":") { text += ":8796" }
         guard URL(string: "https://" + text)?.host != nil else { return askAddress(nil) }
         store.set("https://" + text, forKey: "address")

@@ -98,3 +98,22 @@ def test_a_command_that_fails_leaves_its_message(tmp_path):
         finally:
             await mux.run("kill-server")
     asyncio.run(main())
+
+
+def test_two_messages_at_once_do_not_swap_places(tmp_path):
+    async def work(mux, pane, log):
+        others = []
+        for i in range(4):
+            other = tmp_path / ("log%d" % i)
+            other.write_text("")
+            await mux.start("other%d" % i, str(tmp_path), [sys.executable, STANDIN, str(other), "chat"])
+            others.append(other)
+        await wait(lambda: all("started" in x.read_text() for x in others))
+        await asyncio.sleep(.3)
+        panes = {p["name"]: p for p in await mux.panes()}
+        await asyncio.gather(*[mux.send(panes["other%d" % i], "for number %d" % i) for i in range(4)])
+        await wait(lambda: all("message" in x.read_text() for x in others))
+        for i, x in enumerate(others):
+            assert "for number %d" % i in x.read_text() and x.read_text().count("for number") == 1
+        assert not (await mux.run("list-buffers")).strip()
+    session(tmp_path, "chat", work)

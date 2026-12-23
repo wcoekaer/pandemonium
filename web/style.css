@@ -146,7 +146,7 @@ body:not(.moved) section,body:not(.moved) .over>.p{animation:none!important}
 .flow>*{max-width:780px;width:100%;margin-inline:auto;flex:none}
 .down{position:absolute;bottom:14px;left:50%;translate:-50% 0}
 .you{width:fit-content!important;max-width:640px!important;margin-right:max(0px,calc((100% - 780px)/2))!important;margin-left:auto!important;background:#ffffff10;padding:12px 18px;clip-path:polygon(0 0,calc(100% - 14px) 0,100% 14px,100% 100%,0 100%);white-space:pre-wrap;overflow-wrap:anywhere}
-.you.sending{opacity:.6}.you .more{color:var(--holo);font-weight:600}
+.you.sending{opacity:.6}.gate .more{display:block;margin-top:6px}.gate .more[hidden]{display:none}.gate .more,.you .more{color:var(--holo);font-weight:600}
 .say{overflow-wrap:anywhere}.say>*{margin:0 0 .7em}.say>:last-child{margin-bottom:0}.say h3,.say h4,.say h5,.say h6{font:600 18px/1.3 var(--ui);margin-top:1.1em}.say h5,.say h6{font-size:16px}.say>:first-child{margin-top:0}
 .say ul,.say ol{padding-left:1.5em}.say li{margin:.25em 0}.say li::marker{color:var(--holo)}.say a{color:var(--holo)}.say hr{border:0;border-top:1px solid #1a2836;margin:1.2em 0}
 .say blockquote{margin-inline:0;padding-left:16px;border-left:2px solid var(--edge);color:#c9dadb}

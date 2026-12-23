@@ -15,7 +15,7 @@ from . import screen
 from . import text as T
 from .claude import Sessions
 from .codex import Codex
-from .mux import Mux, Refused
+from .mux import Mux, Pasted, Refused
 
 MODES = {"ask": "manual", "edits": "acceptEdits", "plan": "plan", "auto": "auto"}      # "all" needs its own switch
 KNOWN = ("manual", "acceptEdits", "plan", "auto", "dontAsk")
@@ -37,7 +37,9 @@ class Machine:
         self.sessions = {}                  # id -> what the hub is told
         self.started = {}                   # id -> how it was started, until Claude lists it
         self.first = {}                     # id -> the first message, sent as soon as there is a composer
+        self.unsent = {}                    # id -> why the first message is still in the composer
         self.sending = {}                   # id -> a lock: one thing at a time for each session
+        self.opening = asyncio.Lock()       # sessions are opened again one at a time
         self.since, self.asking, self.live = {}, {}, {}
         self.tools = {}
 
@@ -64,6 +66,10 @@ class Machine:
                 return x
         return None
 
+    async def capture(self, sid):
+        pane = self.pane(sid)
+        return await self.mux.capture(pane, True) if pane else ""
+
     async def look(self):
         """Finds out how everything stands now."""
         self.processes()
@@ -89,6 +95,11 @@ class Machine:
             s["since"] = old[1]
         self.sessions = out
         self.claude.forget(set(registry) | {h["id"] for s in out.values() for h in s["helpers"]} | self.watched)
+        for sid, words in list(self.unsent.items()):
+            if sid not in out or out[sid]["state"] != "turn" or screen.composer(await self.capture(sid)) == "empty":
+                self.unsent.pop(sid)                    # you took care of it
+            else:
+                out[sid]["note"] = words
         for sid in list(self.first):
             if sid in out:
                 asyncio.ensure_future(self.deliver(sid))
@@ -157,7 +168,11 @@ class Machine:
         """What to type in a shell on this machine to open the same session."""
         if not pane:
             return ""
-        return "tmux %sattach -t %s" % ("-L %s " % self.mux.server if pane["own"] else "", shlex.quote("=" + pane["name"]))
+        return "tmux %sattach -t %s" % ("-L %s " % self.mux.server if pane["own"] else "", shlex.quote(self.target(pane)))
+
+    @staticmethod
+    def target(pane):
+        return "=" + pane["name"] if pane["own"] else pane["id"]        # your own tmux may show another window at the moment
 
     def links(self):
         """Who wrote to whom, between sessions of this machine and their helpers."""
@@ -218,6 +233,7 @@ class Machine:
 
     async def watch(self, sid):
         """The latest entries of a session; from now on changes to it are reported."""
+        new = sid not in self.watched           # somebody else who watches must still get what has not been sent yet
         self.watched.add(sid)
         if self.kind(sid) == "codex":
             t = self.codex.threads.get(sid)
@@ -226,12 +242,16 @@ class Machine:
                     raise Refused("Codex is not running on this machine.")
                 found, cursor = await self.codex.page(sid)
                 return {"entries": found, "more": bool(cursor), "closed": True}
-            t.dirty = set()
+            if new:
+                t.dirty = set()
             return {"entries": [t.entries[i] for i in t.order[-200:]], "more": len(t.order) > 200 or bool(t.cursor)}
         t = self.claude.transcript(sid)
         if not t:
             return {"entries": [], "more": False}               # just started: nothing is written yet
-        t.news()
+        if new:
+            t.news()
+        else:
+            t.follow()
         return {"entries": t.recent(), "more": bool(t.start) or len(t.reader.order) > 200}
 
     async def older(self, sid, before, start=None):
@@ -296,8 +316,10 @@ class Machine:
                 words = self.first.pop(sid)
                 try:
                     await self.mux.send(pane, words)
+                except Pasted as e:                         # sending it again could send it twice
+                    self.unsent[sid] = str(e)
                 except Refused:
-                    self.first.setdefault(sid, words)
+                    self.first[sid] = words
 
     async def answer(self, sid, ident, index, words=""):
         async with self.lock(sid):
@@ -357,6 +379,22 @@ class Machine:
         return sid
 
     async def reopen(self, sid, model="", mode="", words=""):
+        async with self.opening:
+            if self.kind(sid) == "claude":
+                running = self.sessions.get(sid, {}).get("pid")
+                if running:
+                    self.processes()
+                    if self.is_claude(running):
+                        raise Refused("This session is open already.")
+                    self.sessions.pop(sid)              # it has just ended; the list did not know yet
+                how = self.started.get(sid)
+                if how and any(p["own"] and p["name"] == how["window"] and not p["dead"] for p in await self.mux.panes()):
+                    if words.strip():                   # opened a moment ago: this comes after what is waiting already
+                        self.first[sid] = "\n\n".join(x for x in (self.first.get(sid), words) if x)
+                    return sid
+            return await self.open_again(sid, model, mode, words)
+
+    async def open_again(self, sid, model, mode, words):
         if self.kind(sid) == "codex":
             await self.codex.open(sid)
             if words.strip():
@@ -448,7 +486,7 @@ class Machine:
         pane = self.pane(sid)
         if not pane:
             raise Refused("This session runs in a plain terminal, which cannot be shown here. Take it over first.")
-        return [self.mux.tmux] + (["-L", self.mux.server] if pane["own"] else []) + ["attach", "-t", "=" + pane["name"]]
+        return [self.mux.tmux] + (["-L", self.mux.server] if pane["own"] else []) + ["attach", "-t", self.target(pane)]
 
     async def closed(self):
         live = set(self.sessions)
@@ -512,8 +550,7 @@ class Machine:
         if not re.match(r"^[\w#.~/+=-]{6,2000}$", code):
             raise Refused("That does not look like the code from the sign-in page.")
         before = self.claude.account()
-        await self.mux.run("load-buffer", "-b", "pandemonium", "-", given=code)
-        await self.mux.run("paste-buffer", "-d", "-b", "pandemonium", "-t", pane["id"])
+        await self.mux.paste(pane, code)
         await asyncio.sleep(.2)
         await self.mux.keys(pane, "Enter")
         for _ in range(250):

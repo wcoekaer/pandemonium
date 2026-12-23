@@ -184,3 +184,21 @@ def test_items():
     e = entry({"type": "fileChange", "id": "f", "status": "completed", "changes": [{"path": "/home/demo/a.py", "kind": {"type": "add"}, "diff": "one\ntwo"}, {"path": "b.py", "kind": {"type": "update"}, "diff": "@@ -1 +1 @@\n-x\n+y"}]}, 1)
     assert e["title"] == "Edited a.py, b.py" and e["diff"][0]["lines"] == ["+one", "+two"] and e["diff"][1]["lines"][1:] == ["-x", "+y"]
     assert entry({"type": "somethingNew", "id": "z"}, 1) is None and entry({"type": "reasoning", "id": "z"}, 1) is None
+
+
+def test_a_long_thread_is_shortened_without_a_gap():
+    async def work(c, s, t):
+        for n in range(250, 900):
+            s.items.append({"startedAtMs": n * 1000, "item": {"type": "agentMessage", "id": "i%d" % n, "text": "item %d" % n}})
+            s.note("item/completed", item=s.items[-1]["item"])
+        await until(lambda: "i899" in t.entries)
+        await c.sync()
+        assert len(t.order) == 100 and t.order[0] == "i800"
+        found, more = await c.older(TID, "i800")
+        assert found[-1]["id"] == "i799" and more
+        calls = len(s.heard)
+        found, more = await c.older(TID, "i500")                # somebody had scrolled up to here before it was shortened
+        assert found[-1]["id"] == "i499" and len(s.heard) - calls < 6
+        with pytest.raises(Refused, match="cannot be found"):
+            await c.older(TID, "never there")
+    run(work)

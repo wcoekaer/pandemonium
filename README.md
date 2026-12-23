@@ -81,7 +81,7 @@ changed. It also never sends a message while there is unsent text in the session
 Every request the interface makes is also available over HTTPS:
 
 ```bash
-.venv/bin/python -m pandemonium key my-script      # shown once; restart the service to use it
+.venv/bin/python -m pandemonium key my-script      # shown only once
 curl --cacert pandemonium.crt -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
      -d '{"do": "state"}' https://studio.local:8796/api/do
 ```

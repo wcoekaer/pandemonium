@@ -14,7 +14,7 @@ import pytest
 from pandemonium.agent.claude import Sessions
 from pandemonium.agent.codex import Codex
 from pandemonium.agent.machine import Machine
-from pandemonium.agent.mux import Mux, Refused
+from pandemonium.agent.mux import Mux, Pasted, Refused
 
 pytestmark = pytest.mark.skipif(not shutil.which("tmux") and not os.path.exists("/opt/homebrew/bin/tmux"), reason="tmux is not installed")
 
@@ -162,3 +162,47 @@ def test_folders(tmp_path):
         (tmp_path / d).mkdir(parents=True)
     got = Machine.folders(None, str(tmp_path) + "/o")
     assert [(os.path.basename(f["path"]), f["git"]) for f in got] == [("one", True), ("other", False)]
+
+
+def test_opening_twice_keeps_both_messages(tmp_path):
+    async def work(m, shop):
+        sid = await m.start("claude", shop, words="one")
+        await until(m, lambda: m.sessions.get(sid, {}).get("pid") and "one" in " ".join(said(m, sid)))
+        await m.stop(sid)
+        await until(m, lambda: sid not in m.sessions)
+        await asyncio.gather(m.reopen(sid, words="two"), m.reopen(sid, words="three"))
+        await until(m, lambda: "two" in " ".join(said(m, sid)) and "three" in " ".join(said(m, sid)))
+        assert len([p for p in await m.mux.panes() if p["own"]]) == 1
+        with pytest.raises(Refused, match="open already"):
+            await m.reopen(sid)
+        await m.stop(sid)
+    machine(tmp_path, "plain", work)
+
+
+def test_a_message_that_was_typed_is_not_typed_again(tmp_path):
+    async def work(m, shop):
+        tries = []
+
+        async def stuck(pane, text):
+            tries.append(text)
+            raise Pasted("The message is in the terminal, but was not sent.")
+        m.mux.send = stuck
+        sid = await m.start("claude", shop, words="only once")
+        await until(m, lambda: tries)
+        for _ in range(5):
+            await m.look()
+        assert tries == ["only once"] and sid not in m.first
+        await m.stop(sid)
+    machine(tmp_path, "plain", work)
+
+
+def test_a_second_viewer_does_not_take_news_away(tmp_path):
+    async def work(m, shop):
+        sid = await m.start("claude", shop, words="hello")
+        await until(m, lambda: said(m, sid))
+        await m.watch(sid)
+        m.claude.transcript(sid).fresh = {"x": {"id": "x", "kind": "say", "text": "new", "at": 1}}
+        await m.watch(sid)
+        assert m.claude.transcript(sid).fresh
+        await m.stop(sid)
+    machine(tmp_path, "plain", work)

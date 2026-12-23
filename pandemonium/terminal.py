@@ -37,10 +37,11 @@ async def serve(ws, command, cols, rows):
     ready = asyncio.Event()
 
     async def out():
-        loop.add_reader(master, ready.set)
         try:
             while True:
+                loop.add_reader(master, ready.set)
                 await ready.wait()
+                loop.remove_reader(master)      # it would report the same bytes over and over while a slow browser takes these
                 ready.clear()
                 try:
                     data = os.read(master, 65536)
@@ -51,7 +52,6 @@ async def serve(ws, command, cols, rows):
                 if not data:
                     return
                 await ws.send_bytes(data)       # waits for a slow browser, so nothing piles up here
-                ready.set()
         finally:
             loop.remove_reader(master)
 

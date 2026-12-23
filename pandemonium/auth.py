@@ -77,18 +77,30 @@ class Gate:
         self.path, self.user, self.life, self.check, self.clock = path, user, days * 86400, check, clock
         self.wrong = {}                     # address -> [count, when the next try is allowed]
         self.lock = asyncio.Lock()
-        try:
-            self.devices = json.loads(path.read_text())
-        except (OSError, ValueError):
-            self.devices = {}
+        self.devices, self.removed, self.version = {}, set(), None
+        self.merge()
         self.saved = 0
 
+    def merge(self):
+        """Takes in what another process has added, such as a new key, but nothing that was signed out here."""
+        try:
+            version = os.stat(self.path).st_mtime_ns
+            if version != self.version:
+                for k, d in json.loads(self.path.read_text()).items():
+                    if k not in self.removed:
+                        self.devices.setdefault(k, d)
+                self.version = version
+        except (OSError, ValueError):
+            pass
+
     def save(self):
-        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        self.merge()
         new = self.path.with_suffix(".new")
         with open(os.open(new, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
             json.dump(self.devices, f, indent=1)
         os.replace(new, self.path)
+        self.version = os.stat(self.path).st_mtime_ns
         self.saved = self.clock()
 
     @staticmethod
@@ -99,7 +111,8 @@ class Gate:
         """Returns a new token, or None when the name or password is wrong. Raises Slow after too many tries."""
         async with self.lock:                                       # one at a time, so that many at once do not help
             now = self.clock()
-            for who in (address, "*"):
+            # Many wrong tries from one place must not lock you out at another: whoever has not failed gets a try of their own.
+            for who in (address, "*") if address in self.wrong else (address,):
                 until = self.wrong.get(who, [0, 0])[1]
                 if until > now:
                     raise Slow(until - now)
@@ -125,9 +138,11 @@ class Gate:
 
     def who(self, token, address=""):
         """The device a token belongs to, or None."""
+        if token and self.digest(token) not in self.devices:
+            self.merge()
         d = self.devices.get(self.digest(token)) if token else None
         now = self.clock()
-        if not d or d["kind"] == "computer" and now - d["since"] > self.life:
+        if not d or self.left(d) <= 0:
             return None
         d["seen"] = int(now)
         if address:
@@ -136,14 +151,19 @@ class Gate:
             self.save()
         return d
 
+    def left(self, d):
+        """Seconds until a device has to sign in again."""
+        return d["since"] + self.life - self.clock() if d["kind"] == "computer" else float("inf")
+
     def list(self):
-        now = self.clock()
-        return sorted((d for d in self.devices.values() if d["kind"] != "computer" or now - d["since"] <= self.life), key=lambda d: -d["seen"])
+        self.merge()
+        return sorted((d for d in self.devices.values() if self.left(d) > 0), key=lambda d: -d["seen"])
 
     def remove(self, ident):
         """Signs a device out. Returns whether it was there."""
         keep = {k: d for k, d in self.devices.items() if d["id"] != ident}
         gone = len(keep) < len(self.devices)
+        self.removed |= set(self.devices) - set(keep)
         self.devices = keep
         if gone:
             self.save()

@@ -54,7 +54,7 @@ def main():
     elif a.what == "key":
         if not a.name:
             sys.exit("Say what the key is for: python -m pandemonium key backup-script")
-        print("Shown only this once. Restart Pandemonium to use it:\n" + Gate(c["data"] / "devices.json", c["user"]).add(a.name, kind="key"))
+        print("Shown only this once. It works right away:\n" + Gate(c["data"] / "devices.json", c["user"]).add(a.name, kind="key"))
     else:
         for d in Gate(c["data"] / "devices.json", c["user"], c["days"]).list():
             print(d["id"], d["kind"], d["name"], d["address"])

@@ -8,6 +8,7 @@ import hashlib
 import re
 
 RULE = re.compile(r"^\s*[─━]{20,}\s*$")
+EDGE = re.compile(r"^[─━]{20,}$")            # the edge of a dialog starts in the first column; what an agent wants to run is indented
 DASHES = re.compile(r"^\s*[╌┄┈]{10,}\s*$")
 NUMBERED = re.compile(r"^(\s*)(❯\s*)?(\d{1,2})\.\s+(\S.*?)\s*$")
 POINTED = re.compile(r"^(\s*)❯\s+(\S.*?)\s*$")
@@ -83,6 +84,12 @@ def menu(lines):
     return first, last, [option(re.sub(r"^\s*❯\s+", "", lines[k]).strip()) for k in range(first, last + 1)], i - first
 
 
+def boxed(lines):
+    """Is there a composer: a line with its sign between two edges?"""
+    edges = [i for i, x in enumerate(lines) if EDGE.match(x)]
+    return any(b - a > 1 and re.match(r"^[❯>!#]", lines[a + 1]) for a, b in zip(edges, edges[1:]))
+
+
 def parse(text):
     """The question on the screen, or None.
 
@@ -97,15 +104,18 @@ def parse(text):
         if not found or not re.search(r"enter to|esc to", "\n".join(lines[found[1] + 1:]), re.I):
             return None
     first, last, options, at = found
-    top = max([i for i in range(first) if RULE.match(lines[i])] or [max(-1, first - 25)])
+    if boxed(lines[last + 1:]) and "to answer" not in "\n".join(lines[last + 1:]):
+        return None                                 # the composer is open below it: a list in the conversation, not a question
+    top = max([i for i in range(first) if EDGE.match(lines[i])] or [-1])
     above = [x.strip() for x in lines[top + 1:first] if x.strip() and not DASHES.match(x)]
     question = above[-1] if above else ""
     body = above[:-1]
-    title = body.pop(0) if body else ""
+    title = body.pop(0) if body and top >= 0 else ""
     name = "\n".join([title, "\n".join(body), question] + [o["label"] for o in options])
     hint = [x.strip() for x in lines[last + 1:] if HINT.search(x)]
     return {"id": hashlib.sha1(name.encode()).hexdigest()[:12], "title": title, "body": "\n".join(body), "question": question,
-            "options": options, "at": at, "ready": at is not None, "hint": hint[0] if hint else ""}
+            "options": options, "at": at, "ready": at is not None, "hint": hint[0] if hint else "",
+            "cut": top < 0}                         # its beginning is not on the screen, so there may be more to it
 
 
 def composer(text):

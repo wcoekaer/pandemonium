@@ -215,7 +215,7 @@ function composer(key, view) {
   const text = h('textarea', { id: 'reply', rows: 1, 'aria-label': 'Reply', value: A.memory['draft:' + key] || '' }), wrong = h('p', { class: 'trouble', role: 'alert' });
   const halt = h('button', { class: 'b', type: 'button', onclick: () => A.call('key', A.session(key), { key: 'escape' }).catch(trouble) }, 'Stop'), go_ = h('button', { class: 'b holo', type: 'button', onclick: () => send() }, 'Send');
   const root = h('div', { class: 'box' }), me = { root, sending: [], close };
-  let saved = text.value, timer, kind;
+  let saved = text.value, timer, kind, noted;
   const save = () => { clearTimeout(timer); if (text.value !== saved) { saved = text.value; A.remember('draft:' + key, saved || null); } };
   text.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(save, 700); });
   text.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });
@@ -250,6 +250,7 @@ function composer(key, view) {
     }
     halt.hidden = !(s.state === 'working' || s.state === 'command') || now !== 'write';
     go_.disabled = now === 'away';
+    if (s.note !== noted) { noted = s.note; wrong.textContent = s.note ? s.note + ' Open the terminal to send it.' : ''; }
     go_.textContent = now === 'closed' ? 'Open again' : 'Send';
     text.placeholder = now === 'away' ? `${m.name} is not connected. Your text is kept.` : now === 'closed' ? 'This session is closed. Write something to open it again.' : s.state === 'asks' && s.tool === 'claude' ? 'Answer the question above first' : 'Reply, or type / for commands';
   };

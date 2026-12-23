@@ -102,8 +102,6 @@ class Thread:
                 self.order.insert(0, e["id"])
             else:
                 self.order.append(e["id"])
-                if len(self.order) > KEEP:
-                    self.entries.pop(self.order.pop(0), None)
         self.entries[e["id"]] = e
         self.dirty.add(e["id"])
 
@@ -209,9 +207,25 @@ class Codex:
                 continue
         for tid in [x for x in self.threads if x not in loaded and self.threads[x].joined]:
             del self.threads[tid]
+        for t in list(self.threads.values()):
+            if len(t.order) > KEEP and t.filled:
+                await self.shorten(t)
         if time.time() - self.limits_at > 300:
             await self.account()
         self.changed()
+
+    async def shorten(self, t):
+        """Lets go of old entries. The place to read on from must fit the oldest one that stays, so both come from the service."""
+        try:
+            found, cursor = await self.page(t.info["id"])
+        except Refused:
+            return
+        first = next((e["id"] for e in found if e["id"] in t.entries), None)
+        if first and cursor:
+            at = t.order.index(first)
+            for x in t.order[:at]:
+                t.entries.pop(x, None)
+            t.order, t.cursor = t.order[at:], cursor
 
     async def fill(self, t, want=60):
         """The last entries of a thread, or the ones before what we have. A turn can have thousands of items, so they come in pages."""
@@ -408,9 +422,12 @@ class Codex:
     async def older(self, tid, before):
         """Returns (entries before the one named, whether there is more)."""
         t = await self.open(tid)
-        while t.cursor and (before not in t.entries or t.order.index(before) == 0):
-            if not await self.fill(t) and not t.cursor:
+        for _ in range(40):
+            if not t.cursor or before in t.entries and t.order.index(before) > 0:
                 break
+            await self.fill(t)
+        if before not in t.entries:
+            raise Refused("The older part cannot be found from here. Open the session again and scroll back.")
         at = t.order.index(before) if before in t.entries else 0
         return [t.entries[i] for i in t.order[max(0, at - 200):at]], at > 200 or bool(t.cursor)
 

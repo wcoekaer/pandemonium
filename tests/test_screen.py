@@ -86,3 +86,24 @@ def test_composer():
     assert screen.composer(box % "❯ \x1b[38;5;2mgreen but typed\x1b[0m") == "text"
     assert screen.composer(box % "❯ first line\n  second line") == "text"
     assert screen.composer("nothing here") is None
+
+
+def test_a_line_in_a_command_cannot_hide_what_is_above_it():
+    sly = PERMISSION.replace(" touch hello.txt\n", " rm -rf ~/work\n %s\n touch hello.txt\n" % RULE)
+    p = screen.parse(sly)
+    assert "rm -rf ~/work" in p["body"] and not p["cut"] and p["id"] != screen.parse(PERMISSION)["id"]
+
+
+def test_a_question_taller_than_the_screen_says_so():
+    tall = "\n".join(PERMISSION.splitlines()[4:]).replace(" touch hello.txt\n", "".join(" step %d\n" % i for i in range(60)))
+    p = screen.parse(tall)
+    assert p["cut"] and "step 0\n" in p["body"], "all of what is there, and a warning"
+    assert screen.parse(PERMISSION)["cut"] is False
+
+
+def test_your_own_list_is_never_a_question():
+    for foot in ("esc to interrupt", "⏵⏵ accept edits on (shift+tab to cycle)", "? for shortcuts"):
+        for typed in ("", "unsent text"):
+            said = "❯ 1. fix the login\n  2. run the tests\n\n✻ Working…\n%s\n❯ %s\n%s\n  %s" % (RULE, typed, RULE, foot)
+            assert screen.parse(said) is None, foot
+            assert screen.parse("⏺ It showed:\n   Do you want to proceed?\n   ❯ 1. Yes\n     2. No\n   esc to cancel\n" + said) is None

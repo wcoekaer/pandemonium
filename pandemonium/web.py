@@ -128,6 +128,20 @@ class Console:
             self.byes[ws] = asyncio.ensure_future(ws.close(code=4401, message=b"signed out"))
         return gone
 
+    def welcome(self, ws, device):
+        """Keeps track of an open connection, and closes it when the sign-in ends. Returns the timer."""
+        self.open.setdefault(device["id"], set()).add(ws)
+
+        def check():
+            left = self.gate.left(device)
+            if left > 0:
+                timer[0] = loop.call_later(min(left + 1, 3600), check)
+            elif ws not in self.byes:
+                self.byes[ws] = asyncio.ensure_future(ws.close(code=4401, message=b"signed out"))
+        loop, timer = asyncio.get_running_loop(), [None]
+        check()
+        return timer
+
     async def farewell(self, ws):
         """Waits until the reason for closing is on its way; the connection ends when the handler returns."""
         if ws in self.byes:
@@ -182,7 +196,7 @@ class Console:
         device = self.device(request)
         ws = web.WebSocketResponse(heartbeat=20, max_msg_size=4 << 20, compress=True)
         await ws.prepare(request)
-        self.open.setdefault(device["id"], set()).add(ws)
+        timer = self.welcome(ws, device)
         queue, watching, latest = asyncio.Queue(), {}, {}
 
         def state(s):
@@ -241,6 +255,7 @@ class Console:
                     jobs.add(job)
                     job.add_done_callback(jobs.discard)
         finally:
+            timer[0] and timer[0].cancel()
             self.hub.listeners.discard(state)
             self.open.get(device["id"], set()).discard(ws)
             for j in list(jobs):
@@ -254,7 +269,7 @@ class Console:
         device, q = self.device(request), request.query
         ws = web.WebSocketResponse(heartbeat=20, max_msg_size=4 << 20)
         await ws.prepare(request)
-        self.open.setdefault(device["id"], set()).add(ws)
+        timer = self.welcome(ws, device)
         try:
             got = await self.hub.link(q.get("machine")).ask("terminal", 30, session=q.get("session", ""))
             await terminal.serve(ws, self.hub.terminal(q.get("machine"), got["command"]), int(q.get("cols") or 120), int(q.get("rows") or 40))
@@ -264,6 +279,7 @@ class Console:
         except ValueError:
             await ws.close(code=4002, message=b"bad request")
         finally:
+            timer[0] and timer[0].cancel()
             await self.farewell(ws)
             self.open.get(device["id"], set()).discard(ws)
         return ws

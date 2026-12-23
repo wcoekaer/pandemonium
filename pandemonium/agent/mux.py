@@ -9,6 +9,7 @@ import re
 import shlex
 import shutil
 import time
+import uuid
 
 from . import screen
 
@@ -22,6 +23,10 @@ KEYS = {"escape": "Escape", "enter": "Enter", "up": "Up", "down": "Down", "left"
 
 class Refused(Exception):
     """Something was not done, with the reason in words for the person who asked."""
+
+
+class Pasted(Refused):
+    """The message may be in the terminal already, so it must not be sent again by itself."""
 
 
 def environment():
@@ -113,6 +118,11 @@ class Mux:
                 return got
             await asyncio.sleep(.08)
 
+    async def paste(self, pane, text, *how):
+        name = "pandemonium-" + uuid.uuid4().hex            # one of its own, or two messages at once could swap places
+        await self.run("load-buffer", "-b", name, "-", given=text, own=pane["own"])
+        await self.run("paste-buffer", *how, "-d", "-b", name, "-t", pane["id"], own=pane["own"])
+
     async def send(self, pane, text):
         """Types a message and presses Return, only when the composer is there and empty."""
         text = re.sub(r"[\x00-\x08\x0b-\x1f\x7f]", "", text.replace("\r\n", "\n").replace("\r", "\n")).strip("\n")
@@ -127,8 +137,7 @@ class Mux:
         if now is None:
             asked = await self.question(pane)
             raise Refused("It is asking you something. Answer that first." if asked else "A screen is open in its terminal. Close it there first.")
-        await self.run("load-buffer", "-b", "pandemonium", "-", given=text, own=pane["own"])
-        await self.run("paste-buffer", "-p", "-d", "-b", "pandemonium", "-t", pane["id"], own=pane["own"])
+        await self.paste(pane, text, "-p")
 
         async def arrived():
             return await state() == "text"
@@ -136,13 +145,13 @@ class Mux:
         async def gone():
             return await state() != "text"
         if not await self.until(arrived, 3):
-            raise Refused("The message did not arrive in the terminal.")
+            raise Pasted("The message did not arrive in the terminal.")
         await asyncio.sleep(.15)                # Claude takes a Return right after a paste for part of the paste
         await self.keys(pane, "Enter")
         if not await self.until(gone, 2):
             await self.keys(pane, "Enter")
             if not await self.until(gone, 3):
-                raise Refused("The message is in the terminal, but was not sent.")
+                raise Pasted("The message is in the terminal, but was not sent.")
 
     async def answer(self, pane, ident, index):
         """Chooses an option of the question `ident`: look, move, look again, and only then press Return."""
