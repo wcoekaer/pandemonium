@@ -36,7 +36,7 @@ export class Link extends EventTarget {
     if (code === 4401) return this.tell('out');
     try {
       const r = await fetch('/api/me', { cache: 'no-store' });
-      if (r.status === 401) return this.tell('out');
+      if (r.status === 401 || r.status === 503) return this.tell('out');          // 503: the door to the outside was closed
     } catch { /* no network: try again */ }
     this.timer = setTimeout(() => this.open(), Math.min(400 * 1.6 ** this.tries++, 8000));
   }

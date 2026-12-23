@@ -1,0 +1,83 @@
+# The web server in front of the door to the outside. install.sh starts it when config.yaml has outside:.
+# It gets the certificate from Let's Encrypt and renews it, both over port 443, and brings visitors to Pandemonium over a socket.
+{
+	admin off
+	persist_config off
+	https_port {$DOOR_PORT:8443}
+	auto_https disable_redirects
+	acme_ca https://acme-v02.api.letsencrypt.org/directory
+	storage file_system "{$DOOR_DATA}"
+	grace_period 2s
+	servers {
+		protocols h1 h2
+		max_header_size 4KB
+		timeouts {
+			read_header 10s
+			read_body 2m
+			write 4m
+			idle 2m
+		}
+	}
+	# Strangers decide how much is written here, so it is kept small, and canceled requests are not worth a line.
+	log {
+		level WARN
+		exclude http.handlers.reverse_proxy
+		output file "{$DOOR_LOGS}/door.log" {
+			mode 600
+			roll_size 5MiB
+			roll_keep 3
+		}
+	}
+}
+
+{$DOOR_NAME} {
+	tls {
+		issuer acme {
+			disable_http_challenge
+		}
+	}
+	log {
+		output file "{$DOOR_LOGS}/visitors.log" {
+			mode 600
+			roll_size 10MiB
+			roll_keep 5
+		}
+	}
+	header {
+		-Server
+		-Via
+		defer
+	}
+
+	# The files of the page come from here: whoever takes them slowly must not keep a connection to the console busy.
+	handle_path /web/* {
+		root "{$DOOR_WEB}"
+		header {
+			Content-Security-Policy "default-src 'none'; frame-ancestors 'none'"
+			X-Content-Type-Options nosniff
+			X-Frame-Options DENY
+			Referrer-Policy no-referrer
+			Cross-Origin-Resource-Policy same-origin
+			Strict-Transport-Security max-age=31536000
+			Cache-Control no-cache
+		}
+		file_server {
+			hide .*
+		}
+	}
+	handle {
+		@passkeys path /api/pass/*
+		request_body @passkeys {
+			max_size 20KB
+		}
+		request_body {
+			max_size 13MB
+		}
+		reverse_proxy "unix/{$DOOR_SOCKET}" {
+			request_buffers 20KB
+			transport http {
+				max_conns_per_host 300
+			}
+		}
+	}
+}

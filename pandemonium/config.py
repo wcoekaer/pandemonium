@@ -29,7 +29,7 @@ def load(path):
 def complete(c):
     if not isinstance(c, dict):
         raise Problem("The configuration must be a list of settings.")
-    c = dict({"listen": "0.0.0.0", "port": 8796, "names": [], "days": 30, "machines": [{"id": "here", "name": "This Mac"}], "projects": [], "folders": {}, "quiet": "22:00-07:00"}, **c)
+    c = dict({"listen": "0.0.0.0", "port": 8796, "names": [], "days": 30, "machines": [{"id": "here", "name": "This Mac"}], "projects": [], "folders": {}, "quiet": "22:00-07:00", "outside": "", "outside_port": 8443}, **c)
     c["user"] = c.get("user") or getpass.getuser()
     c["data"] = Path(os.path.expanduser(str(c.get("data") or DATA)))
     if c["quiet"] and not isinstance(c["quiet"], list):
@@ -37,6 +37,14 @@ def complete(c):
         if not hours:
             raise Problem("quiet needs hours such as 22:00-07:00, in quotes, or nothing for no quiet hours.")
         c["quiet"] = list(hours.groups())
+    if c["outside"]:
+        c["outside"] = str(c["outside"]).strip().rstrip("/").lower()
+        if not re.match(r"^https://([a-z0-9-]+\.)+[a-z][a-z0-9-]*$", c["outside"]):
+            raise Problem("outside needs the address you will type outside, such as https://console.example.org: a name, and no port.")
+        if not isinstance(c["outside_port"], int) or not 1024 <= c["outside_port"] <= 65535 or c["outside_port"] == c["port"]:
+            raise Problem("outside_port needs a free port of this Mac between 1024 and 65535.")
+        if len(str(door(c)).encode()) > 100:
+            raise Problem("The data folder has too long a name for the door to the outside.")
     seen = set()
     for m in c["machines"]:
         if not isinstance(m, dict) or not re.match(r"^[a-z0-9][a-z0-9-]*$", str(m.get("id") or "")):
@@ -49,6 +57,11 @@ def complete(c):
             raise Problem("The ssh name of %s must not start with a dash." % m["id"])
         m["options"] = [os.path.expanduser(str(o)) for o in m.get("options") or []]
     return c
+
+
+def door(c):
+    """The socket on which the web server in front brings the visitors from outside."""
+    return c["data"] / "door" / "outside.sock"
 
 
 def project(projects, repo, folder):

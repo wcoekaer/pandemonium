@@ -5,6 +5,7 @@ import { open, shut, close, sure } from './panels.js';
 
 const WHO = { you: '', key: 'key', agent: 'agent', officer: 'first officer', mission: 'mission', night: 'night shift' };
 const DID = { answer: 'answered', send: 'wrote to', key: 'pressed a key in', start: 'started', reopen: 'opened again', takeover: 'took over', stop: 'closed', rename: 'renamed', fork: 'went back in', sign_in_code: 'signed in to', sign_out: 'signed out of',
+  came_in: 'signed in from outside', pass_add: 'got a passkey', pass_invite: 'made a link for a passkey', pass_remove: 'removed a passkey', pass_open: 'changed the door to the outside',
   add_profile: 'added an account for', sign_off: 'signed a computer out', add_key: 'made a key', officer_set: 'changed the first officer', left: 'left to you', pass_on: 'passed an answer to', night_set: 'changed the night shift', night_now: 'started a night rule', skipped: 'did not start', push_on: 'turned notifications on', push_off: 'turned notifications off', plan: 'planned', approve: 'approved', merge: 'merged', deliver: 'merged into your branch', review: 'reviewed', check: 'checked', drop: 'threw away', link: 'connected', pass: 'passed a message to',
   mission_new: 'started the mission', mission_approve: 'approved the plan of', mission_change: 'changed the plan of', mission_pick: 'chose a solution in', mission_tell: 'sent work back in', mission_skip: 'left a task out of', mission_retry: 'tried again', mission_deliver: 'merged into your branch', mission_stop: 'stopped', mission_discard: 'threw away', step: 'had trouble in' };
 

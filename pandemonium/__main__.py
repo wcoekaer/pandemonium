@@ -3,6 +3,9 @@
 import argparse
 import asyncio
 import logging
+import logging.handlers
+import os
+import resource
 import signal
 import sys
 from pathlib import Path
@@ -15,12 +18,22 @@ from .hub import Hub
 from .missions import Missions
 from .night import Night
 from .officer import Officer
+from .outside import Outside
 from .push import Push
 from .relay import Relay
 from .team import Team
-from .web import Console, Memory
+from .web import Console, Memory, strangers
 
 ROOT = Path(__file__).resolve().parent.parent
+LOG = Path(os.path.expanduser("~/Library/Logs/Pandemonium/pandemonium.log"))          # the same as in install.sh
+
+
+def many_files():
+    """macOS allows a service 256 open files, and every connection is one: too few when strangers come knocking."""
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    want = 8192 if hard == resource.RLIM_INFINITY else min(8192, hard)
+    if soft < want:
+        resource.setrlimit(resource.RLIMIT_NOFILE, (want, hard))
 
 
 async def serve(c):
@@ -37,13 +50,25 @@ async def serve(c):
     runner = web.AppRunner(console.app(), access_log=None, shutdown_timeout=2)
     await runner.setup()
     await web.TCPSite(runner, c["listen"], c["port"], ssl_context=tls.context(crt, key)).start()
+    runners = [runner]
+    if c["outside"]:
+        console.outside = Outside(c["data"] / "passkeys.json", c["outside"])
+        runners.append(web.AppRunner(console.app(outside=True), access_log=None, shutdown_timeout=2, logger=strangers))
+        await runners[1].setup()
+        path = config.door(c)
+        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        path.parent.chmod(0o700)
+        await web.UnixSite(runners[1], str(path)).start()
+        os.chmod(path, 0o600)
+        logging.info("From outside: %s, with passkeys, %s", c["outside"], "open" if console.outside.set["open"] else "closed")
     hub.start()
     logging.info("Pandemonium answers on https://localhost:%d, certificate authority %s", c["port"], tls.fingerprint(authority))
     done = asyncio.Event()
     for s in (signal.SIGTERM, signal.SIGINT):
         asyncio.get_running_loop().add_signal_handler(s, done.set)
     await done.wait()
-    await runner.cleanup()
+    for r in runners:
+        await r.cleanup()
     await hub.stop()
 
 
@@ -54,13 +79,18 @@ def main():
     p.add_argument("name", nargs="?", help="for key: what the key is for")
     p.add_argument("--may", default="look", choices=LEVELS, help="for key: only ask what needs you (brief), look (the default), also work with sessions, or all")
     a = p.parse_args()
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
+    to = {}
+    if a.what == "run" and os.environ.get("XPC_SERVICE_NAME", "").startswith("app.pandemonium"):       # as a service, nobody else keeps the log small
+        LOG.parent.mkdir(parents=True, exist_ok=True)
+        to = {"handlers": [logging.handlers.RotatingFileHandler(LOG, maxBytes=5 << 20, backupCount=3)]}
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", **to)
     try:
         c = config.load(a.config)
     except config.Problem as e:
         sys.exit(str(e))
     c["data"].mkdir(parents=True, exist_ok=True)
     if a.what == "run":
+        many_files()
         asyncio.run(serve(c))
     elif a.what == "fingerprint":
         print(tls.fingerprint(tls.ensure(c["data"] / "tls", c["names"])[2]))

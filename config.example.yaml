@@ -1,6 +1,6 @@
 # Pandemonium configuration. Copy to config.yaml and edit; config.yaml is never committed.
 
-# Where the console answers. 0.0.0.0 means every network this Mac is on. Keep the port closed on your router:
+# Where the console answers. 0.0.0.0 means every network this Mac is on. Keep this port closed on your router:
 # whoever signs in here can run commands on every machine below.
 listen: 0.0.0.0
 port: 8796
@@ -37,6 +37,11 @@ projects:
 # Shown first in the start dialog, for each machine id.
 folders:
   studio: [~/git/shop]
+
+# To reach the console from the internet, without a VPN: its address there. Nobody gets in without a passkey that was made at home.
+# Read "From outside" in the README first.
+# outside: https://console.example.com
+# outside_port: 8443          # where your router sends port 443 to
 
 # No notifications to your phone in these hours; what still waits is sent afterward. "" for no quiet hours.
 quiet: "22:00-07:00"

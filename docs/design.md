@@ -55,7 +55,16 @@ It would have failed if it lost a session, answered the wrong question, or gave 
 - **Sign-in** uses the Mac account of whoever runs the hub, checked by macOS (PAM). The password is never stored or
   logged. Wrong passwords slow further tries down. A device stays signed in for 30 days and can be signed out from another.
 - **HTTPS only**, with a certificate authority made on the first start. The Mac app pins it, as SSH does with host keys.
-- **Not for the open internet.** Whoever gets in can run commands on every machine. Use the home network or a VPN.
+- **The port at home is not for the internet.** Whoever gets in can run commands on every machine. It refuses public IPv4 addresses, in case a
+  router is set wrong. With IPv6 it cannot tell your own computers from strangers, so do not let it listen there without a firewall.
+- **The door to the outside** (`outside.py`, `outside/Caddyfile`) is a separate one, and does not exist unless `config.yaml` names it. Caddy holds the certificate, cuts off
+  slow and oversized requests, and brings visitors over a Unix socket that only this user can open. What arrives there counts as outside, whatever address it
+  claims. It has no password, no script keys and no downloads: only a passkey (WebAuthn, with the device checking who you are). Making one needs an
+  invitation from somebody signed in at home. Questions are signed, not stored, so asking costs nothing; each is answered once, within three minutes. Tries are
+  limited per address, never for everyone, because that would let strangers lock you out, and whoever names one of your passkeys is checked at once. What strangers
+  can write into logs is limited too, and the files of the page come from Caddy, so that slow visitors do not keep the console busy. A session belongs to the door
+  it was made at, lasts 12 hours, and cannot make passkeys or keys through the console. That is a hurdle, not a wall: whoever is signed in can run commands as you,
+  so a stolen session is as bad as somebody at your keyboard. Closing the door ends all sessions from outside at once.
 - **Switching accounts** is always your click, through the tools' own login.
 
 ### Look

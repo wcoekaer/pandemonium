@@ -5,7 +5,7 @@ addEventListener('activate', e => e.waitUntil(clients.claim()));
 addEventListener('push', e => {
   let d = {};
   try { d = e.data.json(); } catch { /* shown without words */ }
-  e.waitUntil(registration.showNotification(d.title || 'An agent needs you', { body: 'Open it to answer.', tag: d.key || 'pandemonium', renotify: /iPhone|iPad|Android/.test(navigator.userAgent), icon: '/web/icon-192.png', data: { key: d.key || '' } }));
+  e.waitUntil(registration.showNotification(d.title || 'An agent needs you', { body: 'Open it to answer.', tag: d.tag || d.key || 'pandemonium', renotify: /iPhone|iPad|Android/.test(navigator.userAgent), icon: '/web/icon-192.png', data: { key: d.key || '' } }));
 });
 addEventListener('notificationclick', e => {
   e.notification.close();

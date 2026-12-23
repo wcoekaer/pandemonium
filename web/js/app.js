@@ -9,6 +9,7 @@ import { launch, accounts, settings, jump, sure, whoIs } from './panels.js';
 import { replay } from './replay.js';
 import { passOn, carry, talking } from './relay.js';
 import { morning } from './night.js';
+import { OUTSIDE, passForm, thisDevice } from './outside.js';
 import { missions, newMission, members, says, needs, cards } from './missions.js';
 
 const B = document.body, link = new Link(), talks = new Talks(link), native = window.webkit?.messageHandlers?.pandemonium;
@@ -431,7 +432,7 @@ navigator.serviceWorker?.addEventListener('message', e => { if (A.loaded && type
 
 let gone = 0;
 link.addEventListener('up', ({ detail }) => {
-  A.memory = detail.memory; A.user = detail.user; A.device = detail.device; A.app = detail.app; A.version = detail.version;
+  A.memory = detail.memory; A.user = detail.user; A.device = detail.device; A.app = detail.app; A.outside = detail.outside; A.version = detail.version;
   replay.idle();
   if (!A.memory.began) A.remember('began', Math.floor(Date.now() / 1000));
   calm(!!A.memory.calm);
@@ -449,20 +450,21 @@ function signIn() {
   link.close(); desk.hide(); wall.hide(); A.loaded = false; gone = 0;
   B.classList.remove('cut'); $('#over').className = 'over'; $('#over').replaceChildren();
   B.dataset.view = 'login';
+  if (OUTSIDE) return passForm(enter);
   $('#user').value = store.get('user') || '';
   ($('#user').value ? $('#pass') : $('#user')).focus();
 }
 
-$('#login').addEventListener('submit', async e => {
+const enter = () => { B.dataset.view = 'wait'; link.open(); };
+if (!OUTSIDE) $('#login').addEventListener('submit', async e => {
   e.preventDefault();
   const b = $('#login button'), user = $('#user').value.trim(), pass = $('#pass').value;
   b.disabled = true; b.textContent = 'Checking…'; $('#wrong').textContent = '';
   try {
-    const os = navigator.userAgentData?.platform || (/Mac/.test(navigator.userAgent) ? 'Mac' : /iPhone|iPad/.test(navigator.userAgent) ? 'iPhone or iPad' : 'Computer');
-    const r = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ user, password: pass, device: `${A.native ? 'Mac app' : os + ' browser'}` }) });
+    const r = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ user, password: pass, device: thisDevice() }) });
     if (!r.ok) throw new Error((await r.json().catch(() => null))?.error || 'Signing in did not work.');
     $('#pass').value = ''; store.set('user', user);
-    B.dataset.view = 'wait'; link.open();
+    enter();
   } catch (x) { $('#wrong').textContent = x.message === 'Failed to fetch' || x.name === 'TypeError' ? 'The console does not answer.' : x.message; $('#pass').select(); } finally { b.disabled = false; b.textContent = 'Sign in'; }
 });
 
@@ -505,4 +507,5 @@ let waved = 0;
 export { holo };
 
 link.wanted = true;
-fetch('/api/me', { cache: 'no-store' }).then(r => r.ok ? link.open() : signIn(), () => { B.classList.add('cut'); link.open(); });
+if (OUTSIDE && location.hash.startsWith('#pass=')) signIn();
+else fetch('/api/me', { cache: 'no-store' }).then(r => r.ok ? link.open() : signIn(), () => { B.classList.add('cut'); link.open(); });

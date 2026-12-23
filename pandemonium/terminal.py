@@ -57,6 +57,8 @@ async def serve(ws, command, cols, rows):
 
     async def typed():
         async for m in ws:
+            if ws.closed:                       # signed out while this was on its way
+                return
             if m.type == WSMsgType.BINARY:
                 data = m.data
                 while data:

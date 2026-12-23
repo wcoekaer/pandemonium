@@ -12,6 +12,7 @@ where you were.
   code, every result is checked and reviewed by the other one, and nothing reaches your branch without your click.
 - **Night shift**: missions that start by themselves, at a time, when a command fails or when it prints something new.
 - **Phone**: the whole console on a small screen, with notifications when an agent needs you, and a question for Siri.
+- **From outside**: an optional second door for the road that opens only with a passkey.
 - **Launch**: start Claude Code or Codex on any machine, or open a closed session again.
 - **Accounts**: who is signed in where, how much budget is left, switching through the tools' own sign-in, and several accounts
   side by side on one machine.
@@ -47,7 +48,23 @@ folder stay.
 You sign in with the user name and password of the Mac account that runs the console. macOS checks the password; it is never
 stored. A computer stays signed in for 30 days, and Settings lists all of them, each with a button to sign it out.
 
-> **Keep it off the open internet.** Whoever signs in can run commands on all your machines. Use it at home or over a VPN.
+> **Never open this port to the internet.** Whoever signs in can run commands on all your machines, and a password can be guessed. Use it at home or over a
+> VPN, or set up the separate door described next.
+
+### From outside
+
+A VPN into your home network is the safest way, and needs nothing here. Without one, the console can have a second door that opens only with a passkey: your
+face, finger or device code on a device you let in before. There is no password at that door, and keys for scripts do not work there.
+
+1. Point a name at your home's public address, for example `console.example.com`.
+2. `brew install caddy`, set `outside: https://console.example.com` in `config.yaml`, and run `./install.sh`. [Caddy](https://caddyserver.com) stands in front
+   with a certificate from Let's Encrypt, which it renews by itself.
+3. On your router, forward TCP port 443 to port 8443 of this Mac (`outside_port`), and nothing else. Never forward 8796; the console refuses visitors from the internet there.
+4. At home, choose Settings, *From outside*, *Add a passkey*, and open the link on the device that should get in. It is good for ten minutes, once.
+
+A sign-in from outside lasts 12 hours, then the device needs its passkey again. Every new one is written down and announced on your devices with notifications.
+Passkeys and script keys can only be added at home. *Close the door*, on any device, cuts everyone outside off at once; it opens again only from home. The name
+is public: certificates are listed, so strangers will find the sign-in page.
 
 ## How sessions work
 
@@ -147,7 +164,8 @@ the agent as information from strangers, between marks that are new each time, n
 Everything works on a small screen: read, reply, approve, launch, merge.
 
 1. Open `https://<your-mac>.local:8796` in Safari and sign in. Choose Settings, Get the certificate, and allow the download. Install it under
-   Settings, General, VPN & Device Management, and trust it under General, About, Certificate Trust Settings.
+   Settings, General, VPN & Device Management, and trust it under General, About, Certificate Trust Settings. With a door to the
+   [outside](#from-outside), open that address instead: it needs no certificate, and works on the road.
 2. Tap Share, Add to Home Screen, and open Pandemonium from there. iOS allows notifications only for pages on the Home Screen.
 3. Choose Settings, *Notify me*.
 

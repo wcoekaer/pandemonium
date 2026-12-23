@@ -13,14 +13,36 @@ from pathlib import Path
 from aiohttp import WSMsgType, web
 
 from . import __version__, terminal
-from .auth import LEVELS, Slow
+from .auth import HOURS, LEVELS, Slow
 from .hub import Trouble
+from .outside import No, public
 from .parts import said
 
 log = logging.getLogger("pandemonium")
 
+
+class Few(logging.Filter):
+    """Strangers must not fill the disk with their mistakes: so many lines a minute, then only how many were left out."""
+
+    def __init__(self, most=30, clock=time.monotonic):
+        super().__init__()
+        self.most, self.clock, self.since, self.count = most, clock, clock(), 0
+
+    def filter(self, record):
+        if self.clock() - self.since >= 60:
+            if self.count > self.most:
+                record.msg, record.args = "(%d lines like this were left out) %s" % (self.count - self.most, record.getMessage()), ()
+            self.since, self.count = self.clock(), 0
+        self.count += 1
+        return self.count <= self.most
+
+
+strangers = logging.getLogger("pandemonium.outside")
+strangers.addFilter(Few())
+
 WEB = Path(__file__).resolve().parent.parent / "web"
 COOKIE = "__Host-pandemonium"
+DOOR = web.AppKey("door", str)              # "" at home, "outside" for visitors from the internet
 HEADERS = {
     "Content-Security-Policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
     "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer", "Cross-Origin-Opener-Policy": "same-origin",
@@ -34,10 +56,14 @@ MACHINE = {"older": 45, "fork": 120, "send": 45, "answer": 30, "key": 20, "start
 # What a key may do. Not even one for everything can change who has access, or an account.
 LOOK = {"ping", "state", "closed", "older", "search", "brief", "history", "log", "read", "watch", "leave", "mission_get", "mission_patch", "place", "officer", "replay", "last_words", "night"}
 WORK = LOOK | {"start", "send", "key", "reopen", "stop", "rename", "folders", "fork", "pass_on", "pass_stop"}
-YOURS = {"devices", "sign_off", "add_key", "sign_in", "sign_in_code", "sign_in_state", "sign_in_cancel", "sign_out", "add_profile", "remember", "officer_set", "night_set", "night_probe", "night_now", "night_thanks", "here", "push", "push_on", "push_off", "push_try"}
+YOURS = {"pass_list", "pass_invite", "pass_remove", "pass_open", "devices", "sign_off", "add_key", "sign_in", "sign_in_code", "sign_in_state", "sign_in_cancel", "sign_out", "add_profile", "remember", "officer_set", "night_set", "night_probe", "night_now", "night_thanks", "here", "push", "push_on", "push_off", "push_try"}
 # What is written down, because it changes something.
-NOTED = {"answer", "send", "key", "start", "reopen", "takeover", "stop", "rename", "fork", "sign_in_code", "sign_out", "add_profile", "sign_off", "add_key", "officer_set", "pass_on", "night_set", "night_now", "push_on", "push_off",
+NOTED = {"pass_invite", "pass_remove", "pass_open", "answer", "send", "key", "start", "reopen", "takeover", "stop", "rename", "fork", "sign_in_code", "sign_out", "add_profile", "sign_off", "add_key", "officer_set", "pass_on", "night_set", "night_now", "push_on", "push_off",
          "mission_new", "mission_approve", "mission_pick", "mission_tell", "mission_skip", "mission_deliver", "mission_change", "mission_retry", "mission_stop", "mission_discard"}
+
+
+# What needs you at home: a thief who has an open page outside must not get a way in that lasts.
+HOME = {"add_key", "pass_invite"}
 
 
 SHELL = re.compile(r"[\s\x00-\x1f\x7f-\x9f\u200b-\u200f\u2060\ufeff]*[!\uff01]")
@@ -88,15 +114,29 @@ class Console:
     def __init__(self, hub, gate, memory, names, authority=None, app=None):
         self.hub, self.gate, self.memory, self.names, self.authority, self.app_zip = hub, gate, memory, {n.lower() for n in names}, authority, app
         self.open = {}                          # device id -> its open sockets
-        self.missions = self.officer = self.team = self.relay = self.night = self.push = None
+        self.missions = self.officer = self.team = self.relay = self.night = self.push = self.outside = None
+        self.warnings = set()
         self.byes = weakref.WeakKeyDictionary() # sockets that are being closed from here
+        self.wires = weakref.WeakKeyDictionary()
 
     # ---- who is there ----
 
+    @staticmethod
+    def address(request):
+        """Where a visitor comes from. Outside, the web server in front says so; what a visitor claims is not passed on."""
+        return request.headers.get("X-Forwarded-For", "").split(",")[-1].strip() if request.app[DOOR] else request.remote or ""
+
     def guard(self, request):
         """Only for the names we go by, and only from our own page: another site must not reach us through your browser."""
+        if request.app[DOOR]:
+            if request.host.lower() != self.outside.host:
+                raise web.HTTPForbidden(text="Not here.")
+            if not self.outside.set["open"]:
+                raise web.HTTPServiceUnavailable(text="Closed.")
+        elif public(request.remote):
+            raise web.HTTPForbidden(text="Not from the internet.")
         host = request.host.rsplit(":", 1)[0].strip("[]").lower() if request.host.count(":") == 1 else request.host.strip("[]").lower()
-        if host not in self.names:
+        if host not in self.names and not request.app[DOOR]:
             raise web.HTTPForbidden(text="This console does not answer to the name %s. Add it under names: in config.yaml." % host[:100])
         origin = request.headers.get("Origin")
         if origin is not None and origin != "https://" + request.host:
@@ -107,8 +147,10 @@ class Console:
     def device(self, request):
         given = request.headers.get("Authorization", "")
         token = given[7:] if given.startswith("Bearer ") else request.cookies.get(COOKIE, "")
-        d = self.gate.who(token, request.remote or "")
-        if not d or given and d["kind"] != "key":
+        d = self.gate.who(token, self.address(request), request.app[DOOR]) if token.isascii() else None
+        if d and request.app[DOOR] and not self.outside.has(d.get("pass")):
+            d = None
+        if not d or given and (d["kind"] != "key" or request.app[DOOR]):
             raise web.HTTPUnauthorized(text="Sign in first.")
         if d.get("may") == "brief" and request.path != "/api/brief":        # it lies in a Shortcut, so it opens nothing else
             raise web.HTTPForbidden(text="This key may only ask what needs you, at /api/brief.")
@@ -116,12 +158,17 @@ class Console:
 
     @web.middleware
     async def middle(self, request, handler):
-        self.guard(request)
         try:
+            self.guard(request)
             response = await handler(request)
         except web.HTTPException as e:
             e.headers.update(HEADERS)
             raise
+        except Exception as e:
+            if not request.app[DOOR]:
+                raise
+            strangers.warning("From outside, a request failed: %s", type(e).__name__)
+            raise web.HTTPInternalServerError(text="That did not work.", headers=HEADERS)
         if not response.prepared:
             response.headers.update(HEADERS)
         return response
@@ -147,6 +194,60 @@ class Console:
         r.set_cookie(COOKIE, token, max_age=self.gate.life, path="/", secure=True, httponly=True, samesite="Strict")
         return r
 
+    # ---- from outside, with a passkey ----
+
+    async def passkey(self, request, work):
+        """`work` gets what the page sent. Whoever is refused does not hear why."""
+        if request.headers.get("Origin") is None:
+            raise web.HTTPForbidden(text="Not from this page.")
+        if not 0 < (request.content_length or 0) <= 20000:
+            raise web.HTTPRequestEntityTooLarge(max_size=20000, actual_size=0)
+        address, body, d = self.address(request), await request.read(), {}
+        try:
+            d = self.outside.careful(lambda: json.loads(body), address, wait=False)
+            return work(d if isinstance(d, dict) else {}, address)
+        except Slow as e:
+            return web.json_response({"error": str(e), "wait": round(e.seconds)}, status=429)
+        except No as e:
+            strangers.warning("From outside, %s was refused: %s", address, str(e)[:120])
+            invited = isinstance(d, dict) and "invitation" in d
+            return web.json_response({"error": "That did not work. The link is too old or was used already: make a new one at home." if invited else "This passkey does not open Pandemonium."}, status=401)
+
+    async def pass_options(self, request):
+        def work(d, address):
+            token = d.get("invitation")
+            return web.json_response(self.outside.careful(lambda: self.outside.options(token, self.gate.user), address) if token is not None else self.outside.options())
+        return await self.passkey(request, work)
+
+    async def pass_add(self, request):
+        def work(d, address):
+            x = self.outside.add(d, address)
+            self.tell("%s has a passkey for Pandemonium now" % x["name"], do="pass_add", who=x["name"], note="from " + address)
+            return self.come_in(request, x, d, address)
+        return await self.passkey(request, work)
+
+    async def pass_enter(self, request):
+        return await self.passkey(request, lambda d, address: self.come_in(request, self.outside.enter(d, address), d, address))
+
+    def come_in(self, request, passkey, d, address):
+        token, new = self.gate.prove(passkey, str(d.get("name") or ""), address, request.cookies.get(COOKIE, ""))
+        log.info("Signed in from outside, %s, with the passkey %s", address, passkey["name"])
+        if not new:                                                 # what is still open began with the sign-in before
+            self.cut(self.gate.devices[self.gate.digest(token)]["id"], 1012, b"signed in again")
+        if new:
+            self.tell("New sign-in from outside: %s" % new["name"], do="came_in", who=new["name"], note="from %s, with the passkey %s" % (address, passkey["name"]))
+        r = web.json_response({"ok": True})
+        r.set_cookie(COOKIE, token, max_age=self.gate.life, path="/", secure=True, httponly=True, samesite="Strict")
+        return r
+
+    def tell(self, words, **about):
+        """Written down, and sent to every device that gets notifications."""
+        self.hub.log.put(by="you", **about)
+        if self.push:
+            job = asyncio.ensure_future(self.push.warn(words))
+            self.warnings.add(job)
+            job.add_done_callback(self.warnings.discard)
+
     async def me(self, request):
         d = self.device(request)
         return web.json_response({"user": self.gate.user, "device": d["id"], "version": __version__})
@@ -159,20 +260,36 @@ class Console:
 
     async def sign_off(self, ident):
         gone = self.gate.remove(ident)
-        for ws in list(self.open.get(ident, ())):
-            self.byes[ws] = asyncio.ensure_future(ws.close(code=4401, message=b"signed out"))
+        self.cut(ident, 4401, b"signed out")
         return gone
 
-    def welcome(self, ws, device):
+    def cut(self, ident, code, message):
+        """Closes what a device has open."""
+        for ws in list(self.open.get(ident, ())):
+            if ws not in self.byes:
+                self.byes[ws] = asyncio.ensure_future(self.end(ws, code, message))
+
+    async def end(self, ws, code, message):
+        """At once, also when the other side has stopped reading."""
+        try:
+            await asyncio.wait_for(ws.close(code=code, message=message, drain=False), 2)
+        except (asyncio.TimeoutError, RuntimeError):
+            pass
+        finally:
+            wire = self.wires.get(ws)
+            wire and wire.abort()
+
+    def welcome(self, ws, device, request):
         """Keeps track of an open connection, and closes it when the sign-in ends. Returns the timer."""
         self.open.setdefault(device["id"], set()).add(ws)
+        self.wires[ws] = request.transport
 
         def check():
             left = self.gate.left(device)
             if left > 0:
                 timer[0] = loop.call_later(min(left + 1, 3600), check)
             elif ws not in self.byes:
-                self.byes[ws] = asyncio.ensure_future(ws.close(code=4401, message=b"signed out"))
+                self.byes[ws] = asyncio.ensure_future(self.end(ws, 4401, b"signed out"))
         loop, timer = asyncio.get_running_loop(), [None]
         check()
         return timer
@@ -180,7 +297,7 @@ class Console:
     async def farewell(self, ws):
         """Waits until the reason for closing is on its way; the connection ends when the handler returns."""
         if ws in self.byes:
-            await asyncio.wait([self.byes[ws]], timeout=2)
+            await asyncio.wait([self.byes[ws]], timeout=3)
 
     # ---- requests ----
 
@@ -220,12 +337,16 @@ class Console:
             return "from %s, %s" % (s.get("giver"), "once" if d.get("rounds", 1) == 1 else "%s messages back and forth" % d.get("rounds"))
         if d["do"] == "night_set":
             return ("on, " if d.get("on") else "off, ") + "%d rules" % len(d.get("rules") or [])
+        if d["do"] == "pass_open":
+            return "open" if d.get("on") is True else "closed"
         if d["do"] == "officer_set":
             return "on" if d.get("on") else "off"
         return str(d.get("tool") or "") + (" " + str(d["profile"]) if d.get("profile") else "") if d["do"].startswith(("sign", "add")) else ""
 
     async def carry_out(self, d, device):
         what = str(d.get("do"))
+        if what in HOME and device.get("door"):
+            raise Trouble("Only at home, or over your VPN.")
         if what in MACHINE:
             more = {k: v for k, v in d.items() if k not in ("id", "do", "machine", "seconds", "tools", "how", "with")}      # tools and limits are given out here, not asked for
             if what == "start" and d.get("direct"):
@@ -290,6 +411,25 @@ class Console:
             return {"devices": self.gate.list(), "this": device["id"]}
         if what == "sign_off":
             return {"gone": await self.sign_off(str(d.get("device")))}
+        if what.startswith("pass_") and not self.outside:
+            raise Trouble("There is no door to the outside. Set outside: in config.yaml first.")
+        if what == "pass_list":
+            return dict(self.outside.get(), hours=HOURS)
+        if what == "pass_invite":
+            self.outside.save()
+            return self.outside.invite()
+        if what == "pass_remove":
+            self.outside.remove(d.get("passkey"))
+            for x in [x["id"] for x in self.gate.devices.values() if x.get("pass") == d.get("passkey")]:
+                await self.sign_off(x)
+            return {}
+        if what == "pass_open":
+            self.outside.turn(d.get("on") is True)
+            if not self.outside.set["open"]:
+                self.gate.expire()
+                for x in [x["id"] for x in self.gate.devices.values() if x.get("door")]:
+                    self.cut(x, 4401, b"closed")
+            return {}
         if what == "remember":
             key, value = str(d.get("key"))[:200], d.get("value")
             if len(json.dumps(value)) > 200000:
@@ -336,7 +476,7 @@ class Console:
         device = self.device(request)
         ws = web.WebSocketResponse(heartbeat=20, max_msg_size=4 << 20, compress=True)
         await ws.prepare(request)
-        timer = self.welcome(ws, device)
+        timer = self.welcome(ws, device, request)
         queue, watching, latest = asyncio.Queue(), {}, {}
 
         def state(s):
@@ -380,7 +520,8 @@ class Console:
                 queue.put_nowait({"re": d.get("id"), "error": "The request was not complete."})
         self.hub.listeners.add(state)
         jobs = {asyncio.ensure_future(out())}
-        queue.put_nowait({"hello": {"user": self.gate.user, "device": device["id"], "version": __version__, "memory": self.memory.data, "app": bool(self.app_zip and self.app_zip.exists())}})
+        queue.put_nowait({"hello": {"user": self.gate.user, "device": device["id"], "version": __version__, "memory": self.memory.data, "app": bool(self.app_zip and self.app_zip.exists()) and not request.app[DOOR],
+                                    "door": request.app[DOOR], "outside": bool(self.outside)}})
         state(self.hub.state())
         try:
             async for m in ws:
@@ -411,7 +552,7 @@ class Console:
             raise web.HTTPForbidden(text="This key may not do that.")
         ws = web.WebSocketResponse(heartbeat=20, max_msg_size=4 << 20)
         await ws.prepare(request)
-        timer = self.welcome(ws, device)
+        timer = self.welcome(ws, device, request)
         try:
             got = await self.hub.link(q.get("machine")).ask("terminal", 30, session=q.get("session", ""))
             await terminal.serve(ws, self.hub.terminal(q.get("machine"), got["command"]), int(q.get("cols") or 120), int(q.get("rows") or 40))
@@ -429,6 +570,8 @@ class Console:
     # ---- files ----
 
     async def page(self, request):
+        if request.app[DOOR]:
+            return web.Response(text=(WEB / "index.html").read_text().replace("<body", '<body data-door="outside"', 1), content_type="text/html")
         return web.FileResponse(WEB / "index.html")
 
     async def worker(self, request):
@@ -444,20 +587,26 @@ class Console:
             raise web.HTTPNotFound(text="The Mac app has not been built. Run mac/build.sh.")
         return web.FileResponse(self.app_zip, headers={"Content-Disposition": 'attachment; filename="Pandemonium.zip"'})
 
-    def app(self):
+    def app(self, outside=False):
         a = web.Application(middlewares=[self.middle], client_max_size=12 << 20)
+        a[DOOR] = "outside" if outside else ""
         a.router.add_get("/", self.page)
         a.router.add_get("/sw.js", self.worker)
-        a.router.add_post("/api/login", self.login)
         a.router.add_post("/api/logout", self.logout)
         a.router.add_get("/api/me", self.me)
-        a.router.add_post("/api/do", self.script)
-        a.router.add_get("/api/brief", self.brief)
         a.router.add_post("/api/paste", self.paste)
         a.router.add_get("/ws", self.socket)
         a.router.add_get("/ws/terminal", self.terminal)
-        a.router.add_get("/app.zip", self.download)
-        if self.authority:
-            a.router.add_get("/pandemonium.crt", self.certificate)
-        a.router.add_static("/web/", WEB)
+        if outside:                             # no password, no keys for scripts, nothing to download
+            a.router.add_post("/api/pass/options", self.pass_options)
+            a.router.add_post("/api/pass/add", self.pass_add)
+            a.router.add_post("/api/pass/enter", self.pass_enter)
+        else:
+            a.router.add_post("/api/login", self.login)
+            a.router.add_post("/api/do", self.script)
+            a.router.add_get("/api/brief", self.brief)
+            a.router.add_get("/app.zip", self.download)
+            if self.authority:
+                a.router.add_get("/pandemonium.crt", self.certificate)
+            a.router.add_static("/web/", WEB)   # outside, the web server in front does that
         return a

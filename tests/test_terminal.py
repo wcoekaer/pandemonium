@@ -10,7 +10,7 @@ from pandemonium import terminal
 
 class Browser:
     def __init__(self, slow=0):
-        self.slow, self.got, self.typed = slow, b"", asyncio.Queue()
+        self.slow, self.got, self.typed, self.closed = slow, b"", asyncio.Queue(), False
 
     async def send_bytes(self, data):
         self.got += data
@@ -62,4 +62,17 @@ def test_a_slow_browser_costs_nothing():
         b.typed.put_nowait(None)
         await job
         assert used < .3, "the hub was busy waiting: %d%%" % (100 * used)
+    asyncio.run(asyncio.wait_for(main(), 10))
+
+
+def test_nothing_is_typed_after_signing_out():
+    async def main():
+        b = Browser()
+        job = asyncio.ensure_future(terminal.serve(b, program("import time; print('ready'); print('GOT ' + input()); time.sleep(9)"), 100, 30))
+        while b"ready" not in b.got:
+            await asyncio.sleep(.01)
+        b.closed = True
+        b.typed.put_nowait(M(b"rm x\r"))
+        await job
+        assert b"rm x" not in b.got
     asyncio.run(asyncio.wait_for(main(), 10))

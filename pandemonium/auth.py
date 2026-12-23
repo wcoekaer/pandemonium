@@ -73,6 +73,7 @@ class Slow(Exception):
 
 
 LEVELS = ("brief", "look", "work", "all")
+HOURS = 12                                  # from outside, a passkey is asked for again after this long
 
 
 class Gate:
@@ -142,13 +143,30 @@ class Gate:
         self.save()
         return token
 
-    def who(self, token, address=""):
-        """The device a token belongs to, or None."""
+    def prove(self, passkey, device, address, old=""):
+        """Signs a device in from outside, for some hours. Then it needs its passkey again, but is still the same device: that is how it
+        keeps its notifications. Returns the new token, and the device when it was not known before."""
+        was = self.devices.get(self.digest(old)) if old else None
+        now, known = int(self.clock()), bool(was and was.get("pass") == passkey["id"] and self.kept(was) > 0)
+        if not known:
+            token = self.add(device, address)
+            was = self.devices[self.digest(token)]
+        else:
+            token = secrets.token_urlsafe(32)
+            self.removed.add(self.digest(old))
+            del self.devices[self.digest(old)]
+            self.devices[self.digest(token)] = was
+        was.update({"door": "outside", "pass": passkey["id"], "proved": now, "known": now, "seen": now, "address": address})
+        self.save()
+        return token, None if known else was
+
+    def who(self, token, address="", door=""):
+        """The device a token belongs to, or None. What was signed in at one door is worth nothing at the other."""
         if token and self.digest(token) not in self.devices:
             self.merge()
         d = self.devices.get(self.digest(token)) if token else None
         now = self.clock()
-        if not d or self.left(d) <= 0:
+        if not d or self.left(d) <= 0 or d.get("door", "") != door:
             return None
         d["seen"] = int(now)
         if address:
@@ -159,11 +177,24 @@ class Gate:
 
     def left(self, d):
         """Seconds until a device has to sign in again."""
+        if d.get("door"):
+            return min(d["proved"] - self.clock(), 0) + HOURS * 3600 if d["proved"] <= self.clock() + 60 else 0
         return d["since"] + self.life - self.clock() if d["kind"] == "computer" else float("inf")
+
+    def kept(self, d):
+        """Seconds until a device is forgotten."""
+        return d.get("known", 0) + self.life - self.clock() if d.get("door") else self.left(d)
+
+    def expire(self):
+        """Everyone outside needs a passkey again, but is not forgotten."""
+        for d in self.devices.values():
+            if d.get("door"):
+                d["proved"] = 0
+        self.save()
 
     def list(self):
         self.merge()
-        return sorted((d for d in self.devices.values() if self.left(d) > 0), key=lambda d: -d["seen"])
+        return sorted((d for d in self.devices.values() if self.kept(d) > 0), key=lambda d: -d["seen"])
 
     def remove(self, ident):
         """Signs a device out. Returns whether it was there."""

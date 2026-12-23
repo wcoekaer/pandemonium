@@ -135,6 +135,13 @@ class Push(Part):
             else:
                 self.tries = self.again = 0
 
+    async def warn(self, words):
+        """Something you should hear at once, wherever you are, also at night."""
+        try:
+            await self.send({"title": words, "key": "", "tag": "warning-" + os.urandom(6).hex()})          # so that nothing replaces it
+        except Exception:
+            log.exception("A warning could not be sent")
+
     async def send(self, words, only=None):
         alive = {d["id"] for d in self.gate.list()}
         self.set["to"], before = [s for s in self.set["to"] if s["device"] in alive], len(self.set["to"])
@@ -148,7 +155,7 @@ class Push(Part):
 
     async def one(self, http, s, words):
         at = urlsplit(s["url"])
-        head = {"Content-Encoding": "aes128gcm", "Content-Type": "application/octet-stream", "TTL": "3600", "Urgency": "high", "Topic": hashlib.sha256(words.get("key", "").encode()).hexdigest()[:24],
+        head = {"Content-Encoding": "aes128gcm", "Content-Type": "application/octet-stream", "TTL": "3600", "Urgency": "high", "Topic": hashlib.sha256((words.get("tag") or words.get("key", "")).encode()).hexdigest()[:24],
                 "Authorization": "vapid t=%s, k=%s" % (self.token("%s://%s" % (at.scheme, at.netloc)), self.public()["key"])}
         try:
             async with http.post(s["url"], data=seal(json.dumps(words, ensure_ascii=False).encode()[:3000], raw(s["p256dh"]), raw(s["auth"])), headers=head, allow_redirects=False) as r:
