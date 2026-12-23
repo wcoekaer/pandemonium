@@ -11,18 +11,18 @@
 
 ## Tasks
 
-- [ ] 1. `agent/wire.py`: WebSocket client on a Unix socket. Test: fragments, ping, large messages, a closed peer.
-- [ ] 2. `agent/screen.py`: read a question from a terminal screen. `parse(text) -> prompt | None`, `composer(text) -> state`.
-- [ ] 3. `agent/claude.py`: transcripts to entries; who talks to whom. `Transcript.follow()`, `.older(before)`.
-- [ ] 4. `agent/mux.py`: tmux. `start`, `send`, `answer`, `interrupt`, tested on a real tmux server with a stand-in program.
-- [ ] 5. `agent/codex.py`: threads, turns, approvals and accounts, tested with a stand-in service.
-- [ ] 6. `agent/main.py`: the loop: requests in, state and entries out.
-- [ ] 7. `hub.py`: machines, reconnecting, merged state, projects. Test: a machine that drops and returns.
-- [ ] 8. `auth.py`, `tls.py`: sign-in, devices, slowing down, certificates.
-- [ ] 9. `web.py`, `terminal.py`: pages, WebSocket, terminals. Test: nothing answers without a session or from another origin.
-- [ ] 10. `web/`: the interface, on real data. Checked in a browser at laptop and desktop size.
-- [ ] 11. `mac/`: the app. 12. `install.sh`, README, example configuration, a check for private data.
-- [ ] 13. Try it on real machines with throwaway sessions: start, answer, drop the link, take over, terminal.
+- [x] 1. `agent/wire.py`: WebSocket client on a Unix socket. Test: fragments, ping, large messages, a closed peer.
+- [x] 2. `agent/screen.py`: read a question from a terminal screen. `parse(text) -> prompt | None`, `composer(text) -> state`.
+- [x] 3. `agent/claude.py`: transcripts to entries; who talks to whom. `Transcript.follow()`, `.older(before)`.
+- [x] 4. `agent/mux.py`: tmux. `start`, `send`, `answer`, `interrupt`, tested on a real tmux server with a stand-in program.
+- [x] 5. `agent/codex.py`: threads, turns, approvals and accounts, tested with a stand-in service.
+- [x] 6. `agent/main.py`: the loop: requests in, state and entries out.
+- [x] 7. `hub.py`: machines, reconnecting, merged state, projects. Test: a machine that drops and returns.
+- [x] 8. `auth.py`, `tls.py`: sign-in, devices, slowing down, certificates.
+- [x] 9. `web.py`, `terminal.py`: pages, WebSocket, terminals. Test: nothing answers without a session or from another origin.
+- [x] 10. `web/`: the interface, on real data. Checked in a browser at laptop and desktop size.
+- [x] 11. `mac/`: the app. 12. `install.sh`, README, example configuration, a check for private data.
+- [x] 13. Try it on real machines with throwaway sessions: start, answer, drop the link, take over, terminal.
 
 ## Inputs most likely to bite
 

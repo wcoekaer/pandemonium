@@ -1,0 +1,186 @@
+import asyncio
+import json
+import os
+import struct
+import tempfile
+import time
+
+import pytest
+
+from pandemonium.agent.codex import Codex, bare, entry
+from pandemonium.agent.mux import Refused
+
+TID = "00000000-0000-4000-8000-000000000001"
+
+
+class Service:
+    """Stands in for Codex's background service, for one connection at a time."""
+
+    def __init__(self):
+        self.heard, self.answers, self.writer = [], [], None
+        self.items = [{"startedAtMs": n * 1000, "item": {"type": "agentMessage" if n % 2 else "userMessage", "id": "i%d" % n, "text": "item %d" % n, "content": [{"type": "text", "text": "item %d" % n}]}} for n in range(250)]
+        self.thread = {"id": TID, "cwd": "/home/demo/shop", "name": "Fix the cart", "preview": "Fix", "status": {"type": "idle"}, "updatedAt": 5, "source": "cli"}
+
+    async def handle(self, r, w):
+        await r.readuntil(b"\r\n\r\n")
+        w.write(b"HTTP/1.1 101 Switching Protocols\r\n\r\n")
+        self.writer = w
+        try:
+            while True:
+                a, b = await r.readexactly(2)
+                size = b & 127
+                size = struct.unpack(">H", await r.readexactly(2))[0] if size == 126 else size
+                mask = await r.readexactly(4)
+                data = bytes(c ^ mask[i % 4] for i, c in enumerate(await r.readexactly(size)))
+                if a & 15 == 8:
+                    return
+                d = json.loads(data)
+                if "method" not in d:
+                    self.answers.append(d)
+                elif "id" in d:
+                    self.heard.append((d["method"], d["params"]))
+                    self.say({"id": d["id"], "result": self.reply(d["method"], d["params"])})
+        except asyncio.IncompleteReadError:
+            pass
+
+    def say(self, d):
+        data = json.dumps(d).encode()
+        self.writer.write(b"\x81" + (bytes([len(data)]) if len(data) < 126 else b"\x7f" + struct.pack(">Q", len(data))) + data)
+
+    def note(self, method, **p):
+        self.say({"method": method, "params": dict(p, threadId=TID)})
+
+    def reply(self, method, p):
+        if method == "account/read":
+            return {"account": {"type": "chatgpt", "email": "demo@example.com", "planType": "pro"}}
+        if method == "account/rateLimits/read":
+            return {"rateLimits": {"limitId": "codex", "primary": {"usedPercent": 40, "windowDurationMins": 10080, "resetsAt": 99}}}
+        if method == "thread/loaded/list":
+            return {"data": [TID]}
+        if method in ("thread/read", "thread/resume", "thread/start"):
+            return {"thread": self.thread, "model": "gpt-test"}
+        if method == "thread/items/list":
+            end = int(p.get("cursor") or len(self.items))
+            return {"data": self.items[max(0, end - p["limit"]):end][::-1], "nextCursor": str(end - p["limit"]) if end > p["limit"] else None}
+        if method == "turn/start":
+            return {"turn": {"id": "t1"}}
+        return {"data": []}
+
+
+def run(work):
+    async def main():
+        s = Service()
+        with tempfile.TemporaryDirectory(dir="/tmp") as d:
+            server = await asyncio.start_unix_server(s.handle, os.path.join(d, "s"))
+            c = Codex(os.path.join(d, "s"))
+            job = asyncio.ensure_future(c.run())
+            try:
+                await until(lambda: TID in c.threads and c.threads[TID].filled)
+                await asyncio.wait_for(work(c, s, c.threads[TID]), 10)
+            finally:
+                job.cancel()
+                await asyncio.gather(job, return_exceptions=True)
+                server.close()
+    asyncio.run(main())
+
+
+async def until(check):
+    end = time.monotonic() + 5
+    while not check():
+        assert time.monotonic() < end, "it did not happen in time"
+        await asyncio.sleep(.01)
+
+
+def test_history_comes_in_pages():
+    async def work(c, s, t):
+        assert t.entries[t.order[-1]]["text"] == "item 249" and len(t.order) == 100 and t.entries["i249"]["at"] == 249
+        got, more = [], True
+        while more:
+            found, more = await c.older(TID, got[0]["id"] if got else t.order[0])
+            got = found + got
+        assert [e["id"] for e in got] == ["i%d" % n for n in range(150)]
+        assert c.state()["windows"] == [{"used": 40, "resets": 99, "label": "week"}] and c.state()["name"] == "demo@example.com"
+        assert not [m for m, p in s.heard if m == "thread/resume" and set(p) != {"threadId", "excludeTurns"}], "joining must not change settings"
+    run(work)
+
+
+def test_text_arrives_in_pieces():
+    async def work(c, s, t):
+        for piece in ("Hel", "lo"):
+            s.note("item/agentMessage/delta", itemId="new", delta=piece)
+        await until(lambda: "new" in t.entries and t.entries["new"]["text"] == "Hello")
+        assert t.entries["new"]["partial"]
+        s.note("item/completed", item={"type": "agentMessage", "id": "new", "text": "Hello."})
+        await until(lambda: t.entries["new"]["text"] == "Hello.")
+        assert "partial" not in t.entries["new"]
+    run(work)
+
+
+def test_an_approval_is_answered_once():
+    async def work(c, s, t):
+        s.say({"id": 7, "method": "item/commandExecution/requestApproval", "params": {"threadId": TID, "itemId": "x", "command": "/bin/bash -lc 'make test'", "availableDecisions": ["accept", {"odd": 1}, "cancel"]}})
+        await until(lambda: c.question(t))
+        q = c.question(t)[0]
+        assert q["body"] == "make test" and [o["label"] for o in q["options"]] == ["Yes", "No, and stop"]
+        for ident, index in (("x8", 0), (q["id"], 5)):
+            with pytest.raises(Refused):
+                await c.answer(TID, ident, index)
+        await c.answer(TID, q["id"], 1)
+        await until(lambda: s.answers)
+        assert s.answers == [{"id": 7, "result": {"decision": "cancel"}}]
+        with pytest.raises(Refused, match="has changed"):
+            await c.answer(TID, q["id"], 1)
+    run(work)
+
+
+def test_an_approval_answered_elsewhere_goes_away():
+    async def work(c, s, t):
+        s.say({"id": "r", "method": "item/fileChange/requestApproval", "params": {"threadId": TID, "itemId": "x"}})
+        await until(lambda: c.question(t))
+        s.note("serverRequest/resolved", requestId="r")
+        await until(lambda: not c.question(t))
+        assert not s.answers
+    run(work)
+
+
+def test_questions_one_after_the_other():
+    async def work(c, s, t):
+        s.say({"id": 9, "method": "item/tool/requestUserInput", "params": {"threadId": TID, "itemId": "x", "questions": [
+            {"id": "a", "header": "Drink", "question": "Tea?", "options": [{"label": "Tea", "description": ""}]}, {"id": "b", "header": "Name", "question": "Who?", "isOther": True}]}})
+        await until(lambda: c.question(t))
+        await c.answer(TID, "x9:a", 0)
+        assert c.question(t)[0]["question"] == "Who?" and c.question(t)[0]["free"] and not s.answers
+        await c.answer(TID, "x9:b", -1, "Somebody")
+        await until(lambda: s.answers)
+        assert s.answers[0]["result"] == {"answers": {"a": {"answers": ["Tea"]}, "b": {"answers": ["Somebody"]}}}
+    run(work)
+
+
+def test_sending_starts_a_turn_or_joins_the_running_one():
+    async def work(c, s, t):
+        await c.send(TID, "go")
+        await c.send(TID, "and this")
+        assert [m for m, _ in s.heard if m.startswith("turn/")] == ["turn/start", "turn/steer"]
+        await c.interrupt(TID)
+        assert s.heard[-1] == ("turn/interrupt", {"threadId": TID, "turnId": "t1"})
+    run(work)
+
+
+def test_the_service_ends():
+    async def work(c, s, t):
+        waiting = asyncio.ensure_future(c.ask("never/answered", {}))
+        s.reply = lambda *_: s.writer.close() or {}
+        await asyncio.sleep(0)
+        with pytest.raises(Refused, match="lost"):
+            await waiting
+        await until(lambda: not c.on and not c.threads)
+        with pytest.raises(Refused, match="not running"):
+            await c.send(TID, "x")
+    run(work)
+
+
+def test_items():
+    assert bare("/bin/zsh -lc 'ls -la \"a b\"'") == 'ls -la "a b"' and bare("git status") == "git status" and bare("echo 'open") == "echo 'open"
+    e = entry({"type": "fileChange", "id": "f", "status": "completed", "changes": [{"path": "/home/demo/a.py", "kind": {"type": "add"}, "diff": "one\ntwo"}, {"path": "b.py", "kind": {"type": "update"}, "diff": "@@ -1 +1 @@\n-x\n+y"}]}, 1)
+    assert e["title"] == "Edited a.py, b.py" and e["diff"][0]["lines"] == ["+one", "+two"] and e["diff"][1]["lines"][1:] == ["-x", "+y"]
+    assert entry({"type": "somethingNew", "id": "z"}, 1) is None and entry({"type": "reasoning", "id": "z"}, 1) is None
