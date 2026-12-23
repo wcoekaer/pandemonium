@@ -1,6 +1,7 @@
 """The web server: sign-in, pages, one WebSocket for everything, and one for each terminal."""
 
 import asyncio
+import base64
 import json
 import logging
 import os
@@ -11,7 +12,7 @@ from pathlib import Path
 from aiohttp import WSMsgType, web
 
 from . import __version__, terminal
-from .auth import Slow
+from .auth import LEVELS, Slow
 from .hub import Trouble
 
 log = logging.getLogger("pandemonium")
@@ -24,8 +25,25 @@ HEADERS = {
     "Cross-Origin-Resource-Policy": "same-origin", "Strict-Transport-Security": "max-age=31536000", "Cache-Control": "no-cache",
 }
 # What a browser may ask of a machine, and how long that may take.
-MACHINE = {"older": 45, "send": 45, "answer": 30, "key": 20, "start": 90, "reopen": 90, "takeover": 90, "stop": 45, "rename": 30, "folders": 20,
+MACHINE = {"older": 45, "fork": 120, "send": 45, "answer": 30, "key": 20, "start": 90, "reopen": 90, "takeover": 90, "stop": 45, "rename": 30, "folders": 20,
            "sign_in": 45, "sign_in_code": 60, "sign_in_state": 20, "sign_in_cancel": 20, "sign_out": 60, "add_profile": 90}
+
+
+# What a key may do. Not even one for everything can change who has access, or an account.
+LOOK = {"ping", "state", "closed", "older", "search", "brief", "history", "log", "read", "watch", "leave"}
+WORK = LOOK | {"start", "send", "key", "reopen", "stop", "rename", "folders", "fork"}
+YOURS = {"devices", "sign_off", "add_key", "sign_in", "sign_in_code", "sign_in_state", "sign_in_cancel", "sign_out", "add_profile", "remember"}
+# What is written down, because it changes something.
+NOTED = {"answer", "send", "key", "start", "reopen", "takeover", "stop", "rename", "fork", "sign_in_code", "sign_out", "add_profile", "sign_off", "add_key"}
+
+
+def allowed(device, d):
+    """Whether this computer or key may ask for this."""
+    what = d.get("do")
+    if device["kind"] != "key":
+        return True
+    may = device.get("may", "look")
+    return what not in YOURS and (may == "all" or what in (WORK if may == "work" else LOOK) and d.get("mode") != "all")
 
 
 class Memory:
@@ -152,6 +170,36 @@ class Console:
     async def do(self, d, device):
         """One request, from the WebSocket or from a script. Returns the answer or raises Trouble."""
         what = d.get("do")
+        if not allowed(device, d):
+            raise Trouble("This key may not do that.")
+        if what not in self.noted:
+            return await self.carry_out(d, device)
+        s = self.hub.session(d.get("machine"), d.get("session")) or {}
+        about = {"by": "key" if device["kind"] == "key" else "you", "who": device["name"], "do": what, "machine": d.get("machine"), "session": d.get("session"),
+                 "title": s.get("title") or d.get("title") or d.get("name"), "note": self.detail(d, s)}
+        try:
+            got = await self.carry_out(d, device)
+        except Trouble as e:
+            self.hub.log.put(**about, error=str(e)[:300])
+            raise
+        self.hub.log.put(**dict(about, session=about["session"] or (got or {}).get("session")))
+        return got
+
+    noted = NOTED
+
+    @staticmethod
+    def detail(d, s):
+        """What the log says about a request. Never what you wrote: that is in the conversation."""
+        if d["do"] == "answer" and s.get("ask"):
+            q, i = s["ask"], d.get("option", -1)
+            said = q["options"][i]["label"] if isinstance(i, int) and 0 <= i < len(q["options"]) else "your own words"
+            return "%s: %s" % (" ".join(x for x in (q["question"], q["body"][:200]) if x), said)
+        if d["do"] in ("start", "reopen", "fork"):
+            return ", ".join(str(d[k]) for k in ("tool", "cwd", "mode", "profile") if d.get(k))
+        return str(d.get("tool") or "") + (" " + str(d["profile"]) if d.get("profile") else "") if d["do"].startswith(("sign", "add")) else ""
+
+    async def carry_out(self, d, device):
+        what = d.get("do")
         if what in MACHINE:
             more = {k: v for k, v in d.items() if k not in ("id", "do", "machine", "seconds")}
             return await self.hub.link(d.get("machine")).ask(what, MACHINE[what], **more)
@@ -161,6 +209,18 @@ class Console:
             return self.hub.state()
         if what == "closed":
             return {"sessions": await self.hub.closed()}
+        if what == "search":
+            return await self.hub.search(d.get("text") or "")
+        if what == "brief":
+            return self.hub.brief()
+        if what in ("history", "log"):
+            most = min(int(d.get("most") or 4000), 20000)
+            return {"notes": getattr(self.hub, what).read(float(d.get("since") or 0), float(d.get("until") or "inf"), most)}
+        if what == "add_key":
+            name = str(d.get("name") or "").strip()
+            if not name or d.get("may") not in LEVELS:
+                raise Trouble("Say what the key is for, and what it may do.")
+            return {"key": self.gate.add(name, kind="key", may=d["may"])}
         if what == "devices":
             return {"devices": self.gate.list(), "this": device["id"]}
         if what == "sign_off":
@@ -191,6 +251,16 @@ class Console:
             return web.json_response({"error": str(e)}, status=409)
         except (ValueError, AttributeError):
             raise web.HTTPBadRequest(text="Send a JSON object with a do.")
+
+    async def paste(self, request):
+        """A picture for a message, kept on the machine of the session."""
+        device = self.device(request)
+        if not allowed(device, {"do": "send"}):
+            raise web.HTTPForbidden(text="This key may not do that.")
+        try:
+            return web.json_response({"ok": await self.hub.link(request.query.get("machine")).ask("paste", 60, data=base64.b64encode(await request.read()).decode())})
+        except Trouble as e:
+            return web.json_response({"error": str(e)}, status=409)
 
     async def socket(self, request):
         device = self.device(request)
@@ -267,6 +337,8 @@ class Console:
 
     async def terminal(self, request):
         device, q = self.device(request), request.query
+        if device["kind"] == "key" and device.get("may") != "all":
+            raise web.HTTPForbidden(text="This key may not do that.")
         ws = web.WebSocketResponse(heartbeat=20, max_msg_size=4 << 20)
         await ws.prepare(request)
         timer = self.welcome(ws, device)
@@ -299,12 +371,13 @@ class Console:
         return web.FileResponse(self.app_zip, headers={"Content-Disposition": 'attachment; filename="Pandemonium.zip"'})
 
     def app(self):
-        a = web.Application(middlewares=[self.middle], client_max_size=4 << 20)
+        a = web.Application(middlewares=[self.middle], client_max_size=12 << 20)
         a.router.add_get("/", self.page)
         a.router.add_post("/api/login", self.login)
         a.router.add_post("/api/logout", self.logout)
         a.router.add_get("/api/me", self.me)
         a.router.add_post("/api/do", self.script)
+        a.router.add_post("/api/paste", self.paste)
         a.router.add_get("/ws", self.socket)
         a.router.add_get("/ws/terminal", self.terminal)
         a.router.add_get("/app.zip", self.download)

@@ -82,3 +82,69 @@ and a different `$HOME` would take git, SSH keys and the shell's settings away f
 - Claude's conversations are linked, so any account can go on with them. Codex keeps an index of its threads in a database that belongs
   to one service, so its threads stay with their profile, and each profile has a service of its own.
 - Moving a session to another account ends Claude and resumes the conversation, the same way as taking over a plain terminal.
+
+## Directing many agents
+
+The console started as a way to see and steer single sessions. The parts below let it direct a group of them. Asked for on 2026-12-23
+("do all 9"); the calls are the builder's.
+
+### What holds for all of it
+
+- **You decide what reaches your code.** Agents work in copies on branches of their own. Nothing is merged into your branch, and nothing is
+  pushed, without your click.
+- **Off until you turn it on:** the first officer, agents that direct agents, and the night shift.
+- **No agent answers another agent's permission questions.** Only you do, or the first officer within its limits.
+- **Text from agents is information, not permission.** A message that passes between sessions says who wrote it and that it does not speak for you.
+- **Everything that changes something is written down**, with who did it: you, a key, an agent, a mission, the first officer or the night shift.
+- **Accounts** change only when you click.
+
+### Groundwork
+
+- *Keys* have a level: `look` (read), `work` (also start sessions and write to them) or `all`. No key can make keys, sign devices out or change accounts.
+- *Diary*: one file a day, `log/` for actions (90 days) and `history/` for what the sessions did (14 days).
+- *Search* reads the conversations on each machine as they are, the newest first, for at most 15 seconds, and says how far back it came. No index:
+  2 GB take about 3 seconds, and an index would be one more thing to keep on every machine.
+- *Pictures* go to a private folder on the machine of the session; Claude gets the path as if it had been dragged into its terminal, Codex as an image.
+
+### Tools for agents
+
+Machines cannot reach the hub, and must not: the hub is at home and they may be anywhere. So the agent program on each machine listens on a private
+Unix socket, and a session started with tools gets a small MCP server that connects to it. A call travels over the SSH connection that exists already.
+Every session has its own secret, kept in a file only you can read, so a session can only act as itself.
+
+### Missions
+
+1. You give a goal, one or more places (machine and folder), and a command that checks the work, such as `make test`.
+2. A lead agent reads the code, with editing turned off, and hands in a plan: tasks, who does each, and what depends on what. Nothing starts until you approve it.
+3. Each task gets a copy of the code (`git worktree`) in `.claude/worktrees/` of the repository, on a branch of the mission. That place is inside a folder
+   you trust already, so Claude does not ask again, and it is kept out of `git status` with `.git/info/exclude`.
+4. *Proof*: when an agent says it is done, the console commits what is left, runs the check itself, and collects the changes and pictures. Then an agent of
+   the other kind reviews the changes. What it finds goes back to the first one, at most twice; after that you decide.
+5. Finished tasks are merged into the mission's branch, where the check runs again. The last step, into your branch, is yours.
+
+*Rival solutions* are several agents on one task. You compare changes, checks and reviews side by side and pick one; the mission goes on with it.
+
+Before a copy is made, the machine must have room for it: at least 1 GB, and three times the size of the code, stay free.
+
+### First officer
+
+Answers questions by rules you write in plain words. A model reads the rules and the question and picks an answer or leaves it to you. The limits are in the
+code, not in the prompt: it only sees questions where every command is on a list of harmless ones (reading, building, testing), it never picks an answer
+that lasts longer than this once, and it never touches trust questions, sign-ins, secrets, pushes, deployments, deletions or other machines.
+
+### Time travel
+
+- *Replay*: the hub writes down every change of state; the map plays them back.
+- *Go back to here*: a new session with the conversation up to a message; the old one stays as it is. Claude gets a shortened copy of the transcript, Codex forks
+  the thread. Files stay as they are, or the new session gets a copy of the code as it was committed at that time.
+
+### Map
+
+Drag from one agent to another to pass an answer on, or let the two talk for a number of messages. Drag to a machine to start something there. Two agents that
+changed the same file within two hours are connected in red.
+
+### Phone, voice, night shift
+
+- The pages work on a phone. With "Notify me", the hub sends Web Push messages; they are encrypted for the device, and carry the title of the session and no more.
+- `brief` answers "what needs me?" in sentences for any voice assistant, with a `look` key.
+- The night shift starts sessions at a time, when a command fails, or when a command prints something new. Hours, a budget floor and a most-per-night apply.

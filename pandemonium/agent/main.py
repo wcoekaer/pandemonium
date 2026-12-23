@@ -17,6 +17,9 @@ from .machine import Machine
 from .mux import Refused
 
 FAST, SLOW = .4, 1.5
+# What missions do with the code. Only the hub itself asks for these, never a browser.
+CODE = {"code_look": "look", "code_copy": "copy", "code_commit": "commit", "code_changes": "changes", "code_check": "check", "code_merge": "merge", "code_deliver": "deliver",
+        "code_drop": "drop", "code_shown": "shown"}
 
 
 class Agent:
@@ -36,17 +39,28 @@ class Agent:
         if what == "older":
             return await m.older(sid, str(d["before"]), d.get("start"))
         if what == "send":
-            return await m.send(sid, str(d["text"]))
+            return await m.send(sid, str(d.get("text") or ""), d.get("pictures") or [])
         if what == "answer":
             return await m.answer(sid, str(d["ask"]), int(d.get("option", -1)), str(d.get("text") or ""))
         if what == "key":
             return await m.key(sid, str(d["key"]))
         if what == "start":
-            return {"session": await m.start(d.get("tool"), str(d.get("cwd") or ""), str(d.get("text") or ""), str(d.get("model") or ""), str(d.get("mode") or ""), str(d.get("title") or ""), profile=str(d.get("profile") or ""))}
+            return {"session": await m.start(d.get("tool"), str(d.get("cwd") or ""), str(d.get("text") or ""), str(d.get("model") or ""), str(d.get("mode") or ""), str(d.get("title") or ""), profile=str(d.get("profile") or ""),
+                                             tools=d.get("tools"), how=d.get("how"))}
         if what == "reopen":
             return {"session": await m.reopen(sid, str(d.get("model") or ""), str(d.get("mode") or ""), str(d.get("text") or ""), str(d.get("profile") or ""))}
         if what == "takeover":
             return {"session": await m.takeover(sid, bool(d.get("sure")), None if d.get("profile") is None else str(d["profile"]))}
+        if what == "fork":
+            return await m.fork(sid, d["entry"], bool(d.get("copy")), str(d.get("mode") or ""), str(d.get("profile") or ""))
+        if what == "paste":
+            return {"name": os.path.basename(m.paste(d["data"]))}
+        if what == "search":
+            return await m.search([str(w) for w in d["words"]][:8], int(d.get("limit") or 15))
+        if what == "reply":
+            return m.desk.reply(d.get("call"), d.get("ok"), d.get("error"))
+        if what in CODE:
+            return await getattr(m.code, CODE[what])(*d.get("with") or [])
         if what == "add_profile":
             return await m.add_profile(d.get("tool"), d.get("name"))
         if what == "stop":
@@ -124,7 +138,10 @@ async def run():
     def write(text):
         out.write(text)
         out.flush()
-    agent = Agent(Machine(), write)
+    agent = Agent(None, write)
+    agent.m = Machine(hub=getattr(sys.modules.get("pandagent"), "hub", "0"), send=agent.out)
+    agent.m.desk.tidy()
+    await agent.m.desk.run()
     agent.out({"hello": os.uname().nodename, "python": sys.version.split()[0], "system": sys.platform})
     jobs = [asyncio.ensure_future(j) for j in (agent.m.codex.run(), agent.look(), agent.stream())]
     try:
@@ -138,6 +155,7 @@ async def run():
     finally:
         for j in jobs:
             j.cancel()
+        agent.m.desk.close()
 
 
 def main():

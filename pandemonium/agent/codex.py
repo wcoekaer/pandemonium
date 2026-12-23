@@ -38,7 +38,8 @@ def entry(item, at):
     state = STATES.get(item.get("status"), "done")
     if kind == "userMessage":
         said = "\n".join(c.get("text") or "[%s]" % c.get("type", "attachment") for c in item.get("content") or [] if isinstance(c, dict)).strip()
-        return dict(e, kind="you", text=said) if said else None
+        other = T.passed_on(said)
+        return dict(e, kind="from", who=other[0], text=other[1]) if other else dict(e, kind="you", text=said) if said else None
     if kind in ("agentMessage", "plan"):
         return dict(e, kind="say", text=item["text"]) if str(item.get("text") or "").strip() else None
     if kind == "commandExecution":
@@ -88,7 +89,7 @@ class Thread:
         self.joined = self.filled = False
         self.asks = {}                              # request id -> [method, params, answers so far]
         self.context = self.window = 0
-        self.error = ""
+        self.error, self.touched = "", {}
         self.update(info)
 
     def update(self, info):
@@ -104,6 +105,8 @@ class Thread:
                 self.order.append(e["id"])
         self.entries[e["id"]] = e
         self.dirty.add(e["id"])
+        for d in e.get("diff") or []:
+            self.touched[d["file"]] = max(e["at"] or 0, self.touched.get(d["file"], 0))
 
     @property
     def helper(self):
@@ -120,6 +123,7 @@ class Codex:
         self.models = []
         self.settled = False                        # connected, and we know who is signed in
         self.poke = asyncio.Event()                 # its service was just started: do not wait
+        self.extra = lambda tid: None               # settings a thread needs whenever it is opened, such as its tools
 
     @property
     def on(self):
@@ -376,9 +380,10 @@ class Codex:
         await self.socket.send(json.dumps({"id": rid, "result": result}))
         self.changed()
 
-    async def send(self, tid, words):
+    async def send(self, tid, words, pictures=()):
         t = await self.open(tid)
-        given = [{"type": "text", "text": words}]
+        given = [{"type": "text", "text": words}] if words.strip() else []
+        given += [{"type": "localImage", "path": p} for p in pictures]
         if t.turn:
             try:
                 await self.ask("turn/steer", {"threadId": tid, "expectedTurnId": t.turn, "input": given})
@@ -392,7 +397,7 @@ class Codex:
         """Makes sure a thread is open in the service, also when it was closed before."""
         self.left.discard(tid)
         if tid not in self.threads:
-            got = await self.ask("thread/resume", {"threadId": tid, "excludeTurns": True}, 60)
+            got = await self.ask("thread/resume", dict({"threadId": tid, "excludeTurns": True}, **({"config": self.extra(tid)} if self.extra(tid) else {})), 60)
             t = Thread(got["thread"])
             t.info.update({k: got[k] for k in ("model", "reasoningEffort") if got.get(k)})
             t.joined = True
@@ -400,17 +405,46 @@ class Codex:
             await self.fill(t)
         return self.threads[tid]
 
-    async def start(self, cwd, model=None, mode=None):
+    async def start(self, cwd, model=None, mode=None, config=None):
         cwd = os.path.expanduser(cwd)
         if not os.path.isdir(cwd):
             raise Refused("The folder %s does not exist." % cwd)
         p = dict({"cwd": cwd}, **MODES.get(mode or "", {}))
         if model:
             p["model"] = model
-        got = await self.ask("thread/start", p, 60)
+        if config:
+            p["config"] = config
+        return self.add(await self.ask("thread/start", p, 60))
+
+    async def branch(self, tid, ident):
+        """A new thread with everything before the turn of the item `ident`. Returns (its id, what was said, when), without an id when nothing came before."""
+        cursor = found = None
+        while not found:
+            got = await self.ask("thread/items/list", dict({"threadId": tid, "limit": 100, "sortDirection": "desc"}, **({"cursor": cursor} if cursor else {})), 60)
+            found, cursor = next((x for x in got.get("data") or [] if x["item"].get("id") == ident), None), got.get("nextCursor")
+            if not cursor and not found:
+                raise Refused("That message cannot be found anymore.")
+        cursor, seen, before = None, False, None
+        while not before:
+            got = await self.ask("thread/turns/list", dict({"threadId": tid, "limit": 100, "sortDirection": "desc", "itemsView": "notLoaded"}, **({"cursor": cursor} if cursor else {})), 60)
+            for x in got.get("data") or []:
+                if seen:
+                    before = x["id"]
+                    break
+                seen = x["id"] == found["turnId"]
+            cursor = got.get("nextCursor")
+            if not cursor:
+                break
+        e = entry(found["item"], T.ms(found.get("startedAtMs") or found.get("completedAtMs"))) or {}
+        new = self.add(await self.ask("thread/fork", {"threadId": tid, "lastTurnId": before, "excludeTurns": True}, 60), False) if before else None
+        if new:
+            await self.fill(self.threads[new])
+        return new, e.get("text") or "", e.get("at") or 0
+
+    def add(self, got, filled=True):
         t = Thread(got["thread"])
         t.info.update({k: got[k] for k in ("model", "reasoningEffort") if got.get(k)})
-        t.joined = t.filled = True
+        t.joined, t.filled = True, filled
         self.threads[t.info["id"]] = t
         self.changed()
         return t.info["id"]
@@ -491,4 +525,4 @@ class Codex:
 
 CHOICES = {"accept": "Yes", "acceptForSession": "Yes, for this session", "decline": "No", "cancel": "No, and stop"}
 MODES = {"ask": {"approvalPolicy": "untrusted", "sandbox": "read-only"}, "edits": {"approvalPolicy": "on-request", "sandbox": "workspace-write"},
-         "all": {"approvalPolicy": "never", "sandbox": "danger-full-access"}}
+         "look": {"approvalPolicy": "never", "sandbox": "read-only"}, "all": {"approvalPolicy": "never", "sandbox": "danger-full-access"}}

@@ -85,6 +85,7 @@ class Reader:
         self.context = self.last_at = self.prompt_at = 0
         self.pending = {}                   # calls without a result yet: id -> [title, since]
         self.talks = []                     # messages from and to other agents
+        self.touched = {}                   # file -> when it was changed last
 
     def put(self, entry):
         if entry["id"] not in self.entries:
@@ -165,6 +166,8 @@ class Reader:
         elif name == "AskUserQuestion":
             asked = [q for q in given.get("questions") or [] if isinstance(q, dict)]
             e.update(kind="asked", title=T.line(" ".join(str(q.get("question") or "") for q in asked), 300) or "Asked you something", detail="")
+        elif name in ("Edit", "MultiEdit", "Write") and given.get("file_path"):
+            self.touched[T.short(str(given["file_path"]))] = at
         self.pending[ident] = [e["title"], at]
         return e
 
@@ -218,6 +221,9 @@ class Reader:
         if not said:
             return []
         self.pending, self.prompt_at = {}, at
+        other = T.passed_on(said)
+        if other:
+            return [self.put({"id": uid, "at": at, "kind": "from", "who": other[0], "text": other[1]})]
         return [self.put({"id": uid, "at": at, "kind": "you", "text": said})]
 
 
@@ -443,6 +449,35 @@ class Sessions:
                    for w, label in ((limits.get("five_hour"), "5 hours"), (limits.get("seven_day"), "week")) if isinstance(w, dict) and w.get("utilization") is not None]
         return {"tool": "claude", "profile": name, "id": me["accountUuid"], "name": me.get("emailAddress") or "", "plan": me.get("planDisplayName") or "",
                 "windows": windows, "at": T.ms(used.get("fetchedAtMs")) if limits else 0}
+
+
+def branch(path, ident, new):
+    """Writes the conversation up to the message `ident`, without it, as a new one. Returns (that message, when, whether anything came before)."""
+    target, wanted, some = os.path.join(os.path.dirname(path), new + ".jsonl"), ('"uuid":"%s"' % ident).encode(), False
+    try:
+        with open(path, "rb") as f, open(os.open(target + ".new", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as out:
+            for raw in f:
+                if not raw.endswith(b"\n"):
+                    break                               # still being written
+                if wanted in raw and json.loads(raw).get("uuid") == ident:
+                    d = json.loads(raw)
+                    said = words((d.get("message") or {}).get("content") or (d.get("attachment") or {}).get("prompt"))
+                    if some:
+                        os.replace(target + ".new", target)
+                    return said, T.stamp(d.get("timestamp")), some
+                some = some or b'"type":"assistant"' in raw
+                if b'"sessionId":"' in raw:
+                    d = json.loads(raw)
+                    if d.get("sessionId"):
+                        d["sessionId"] = new
+                    raw = json.dumps(d, ensure_ascii=False, separators=(",", ":")).encode() + b"\n"
+                out.write(raw)
+    except ValueError:
+        pass
+    finally:
+        if os.path.exists(target + ".new"):
+            os.unlink(target + ".new")
+    return None
 
 
 def glance(path):

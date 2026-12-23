@@ -123,10 +123,10 @@ class Mux:
         await self.run("load-buffer", "-b", name, "-", given=text, own=pane["own"])
         await self.run("paste-buffer", *how, "-d", "-b", name, "-t", pane["id"], own=pane["own"])
 
-    async def send(self, pane, text):
+    async def send(self, pane, text, pictures=()):
         """Types a message and presses Return, only when the composer is there and empty."""
         text = re.sub(r"[\x00-\x08\x0b-\x1f\x7f]", "", text.replace("\r\n", "\n").replace("\r", "\n")).strip("\n")
-        if not text.strip():
+        if not text.strip() and not pictures:
             raise Refused("There is nothing to send.")
 
         async def state():
@@ -137,10 +137,15 @@ class Mux:
         if now is None:
             asked = await self.question(pane)
             raise Refused("It is asking you something. Answer that first." if asked else "A screen is open in its terminal. Close it there first.")
-        await self.paste(pane, text, "-p")
-
         async def arrived():
             return await state() == "text"
+        for path in pictures:                   # Claude takes a pasted path of a picture for the picture itself
+            await self.paste(pane, path, "-p")
+            if not await self.until(arrived, 3):
+                raise Pasted("The picture did not arrive in the terminal.")
+            await asyncio.sleep(.4)
+        if text.strip():
+            await self.paste(pane, (" " if pictures else "") + text, "-p")
 
         async def gone():
             return await state() != "text"

@@ -72,6 +72,9 @@ class Slow(Exception):
         self.seconds = seconds
 
 
+LEVELS = ("look", "work", "all")
+
+
 class Gate:
     def __init__(self, path, user, days=30, check=check_password, clock=time.time):
         self.path, self.user, self.life, self.check, self.clock = path, user, days * 86400, check, clock
@@ -130,9 +133,12 @@ class Gate:
             self.wrong.pop("*", None)
             return self.add(device, address)
 
-    def add(self, device, address="", kind="computer"):
+    def add(self, device, address="", kind="computer", may=""):
+        """`may` is what a key is good for: look, work or all."""
         token, now = secrets.token_urlsafe(32), int(self.clock())
         self.devices[self.digest(token)] = {"id": secrets.token_hex(6), "name": device[:80] or "A computer", "kind": kind, "since": now, "seen": now, "address": address}
+        if kind == "key":
+            self.devices[self.digest(token)]["may"] = may if may in LEVELS else "look"
         self.save()
         return token
 

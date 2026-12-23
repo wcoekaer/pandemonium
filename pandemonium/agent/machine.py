@@ -1,23 +1,29 @@
 """One machine: finds its sessions, says what each is doing, and carries out what you ask for."""
 
 import asyncio
+import base64
 import glob
+import hashlib
+import json
 import os
 import re
 import shlex
 import signal
 import subprocess
+import sys
 import tempfile
 import time
 import uuid
 
-from . import profiles, screen
+from . import claude as claude_, profiles, screen, search
 from . import text as T
 from .claude import Sessions
+from .code import Code, picture
 from .codex import Codex
+from .desk import Desk
 from .mux import Mux, Pasted, Refused
 
-MODES = {"ask": "manual", "edits": "acceptEdits", "plan": "plan", "auto": "auto"}      # "all" needs its own switch
+MODES = {"ask": "manual", "edits": "acceptEdits", "plan": "plan", "auto": "auto", "look": "dontAsk"}      # "all" needs its own switch
 KNOWN = ("manual", "acceptEdits", "plan", "auto", "dontAsk")
 SPINNER = re.compile(r"^\s*[^\w\s❯⎿⏺│─>]\s+(\S.*…\s*(?:\(.*\))?)\s*$")
 SIGN_IN = "sign-in"
@@ -29,12 +35,14 @@ def flag(args, name):
 
 
 class Machine:
-    def __init__(self, mux=None, claude=None, codex=None):
+    def __init__(self, mux=None, claude=None, codex=None, hub="0", send=lambda m: None):
         self.mux, self.claude = mux or Mux(), claude or Sessions()
         self.wake = asyncio.Event()
         self.home = self.claude.home
         self.codex = codex or Codex(changed=self.wake.set)
         self.codexes = {"": self.codex}     # profile -> its service
+        self.desk, self.code = Desk(self.home, hub, send), Code(self.mux.env)
+        self.codex.extra = self.extra
         self.jobs = {}                      # profile -> what keeps us connected to it
         self.procs, self.panes, self.watched = {}, [], set()
         self.sessions = {}                  # id -> what the hub is told
@@ -92,6 +100,7 @@ class Machine:
             if name not in self.codexes:
                 path = os.path.join(profiles.folder(self.home, "codex", name), "app-server-control", "app-server-control.sock")
                 c = self.codexes[name] = Codex(path, self.wake.set, name)
+                c.extra = self.extra
                 self.jobs[name] = asyncio.ensure_future(self.serve(c))
 
     async def serve(self, c):
@@ -130,6 +139,10 @@ class Machine:
                 c.poke.set()
             await asyncio.sleep(.1)
         raise Refused("Codex is not running on this machine." if not c.profile else "Codex did not start for the profile %s." % c.profile)
+
+    def extra(self, tid):
+        name, d = self.desk.of(tid)
+        return self.desk.codex(name) if name else None
 
     async def add_profile(self, tool, name):
         if tool not in ("claude", "codex"):
@@ -197,7 +210,8 @@ class Machine:
              "last": max(T.ms(d.get("statusUpdatedAt")), r.last_at if r else 0), "since": T.ms(d.get("statusUpdatedAt")), "ask": None, "live": "",
              "state": {"busy": "working", "shell": "command", "waiting": "asks"}.get(status, "turn"),
              "where": "tmux" if pane else "terminal", "write": bool(pane), "window": pane["name"] if pane and pane["own"] else "", "asks_you": bool(r) and T.asks(r.said),
-             "attach": self.attach(pane), "helpers": self.claude.helpers(sid, now), "account": r.account if r else "", "profile": d.get("profile", "")}
+             "attach": self.attach(pane), "helpers": self.claude.helpers(sid, now), "account": r.account if r else "", "profile": d.get("profile", ""),
+             "touched": self.touched(r.touched if r else {}, now)}
         if pane and (status == "waiting" or sid in self.watched):
             text = await self.mux.capture(pane)
             s["ask"] = screen.parse(text)
@@ -237,7 +251,13 @@ class Machine:
         return {"id": tid, "tool": "codex", "pid": 0, "title": T.line(i.get("name") or i.get("preview"), 90) or "New session", "cwd": i["cwd"], "folder": T.short(i["cwd"]), "repo": T.repo(i["cwd"]),
                 "branch": (i.get("gitInfo") or {}).get("branch") or "", "model": i.get("model") or "", "effort": i.get("reasoningEffort") or "", "context": t.context, "window_size": t.window,
                 "say": T.line(said or t.error, 220), "doing": running["title"] if running and state == "working" else "", "last": t.last, "since": t.last, "ask": ask, "live": "", "state": state,
-                "where": "codex", "write": True, "window": window["name"] if window else "", "asks_you": T.asks(said), "attach": profiles.shell(self.home, "codex", c.profile, "resume " + tid), "helpers": helpers, "account": "", "profile": c.profile}
+                "where": "codex", "write": True, "window": window["name"] if window else "", "asks_you": T.asks(said), "attach": profiles.shell(self.home, "codex", c.profile, "resume " + tid), "helpers": helpers, "account": "", "profile": c.profile,
+                "touched": self.touched(t.touched, time.time())}
+
+    @staticmethod
+    def touched(files, now):
+        """The files a session changed in the last two hours, so that two sessions in the same files can be noticed."""
+        return sorted(([f, int(at)] for f, at in files.items() if now - at < 7200), key=lambda x: -x[1])[:60]
 
     def attach(self, pane):
         """What to type in a shell on this machine to open the same session."""
@@ -374,13 +394,111 @@ class Machine:
             raise Refused("This session runs in a plain terminal. Take it over to write to it from here.")
         return pane
 
-    async def send(self, sid, words):
+    async def send(self, sid, words, pictures=()):
+        pictures = [self.pasted(p) for p in pictures]
         async with self.lock(sid):
             if self.kind(sid) == "codex":
-                await (await self.keeper(sid)).send(sid, words)
+                await (await self.keeper(sid)).send(sid, words, pictures)
             else:
-                await self.mux.send(self.mine(sid), words)
+                await self.mux.send(self.mine(sid), words, pictures)
         self.wake.set()
+
+    # ---- pictures you paste ----
+
+    def paste(self, data):
+        """Keeps a picture where the session can read it. Returns its path."""
+        data = base64.b64decode(data)
+        kind = picture(data)
+        if not kind:
+            raise Refused("Only PNG, JPEG, GIF and WebP pictures can be sent.")
+        folder = self.desk.private("pictures")
+        for old in glob.glob(os.path.join(folder, "*")):
+            if time.time() - os.path.getmtime(old) > 30 * 86400:
+                os.unlink(old)
+        path = os.path.join(folder, hashlib.sha256(data).hexdigest()[:20] + "." + kind)
+        with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as f:
+            f.write(data)
+        return path
+
+    def pasted(self, name):
+        path = os.path.join(self.desk.private("pictures"), os.path.basename(str(name)))
+        if not os.path.isfile(path):
+            raise Refused("The picture is gone. Add it again.")
+        return path
+
+    # ---- finding what was said ----
+
+    async def search(self, words, seconds=15, most=30):
+        files, seen = [], set()
+        for root in self.claude.projects:
+            files += [(p, os.path.basename(p)[:-6], "claude") for p in glob.glob(os.path.join(root, "*", "*.jsonl"))]
+        for name in self.codexes:
+            root = profiles.folder(self.home, "codex", name)
+            files += [(p, p[-42:-6], "codex") for p in glob.glob(os.path.join(root, "sessions", "**", "rollout-*.jsonl"), recursive=True)]
+        files = sorted(((p, s, t) for p, s, t in files if not (s in seen or seen.add(s)) and os.path.exists(p)), key=lambda x: -os.path.getmtime(x[0]))
+        p = await asyncio.create_subprocess_exec(sys.executable, "-c", search.SOURCE, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+        try:
+            out, _ = await asyncio.wait_for(p.communicate(json.dumps({"words": words, "files": files, "seconds": seconds, "most": most}).encode()), seconds + 15)
+            got = json.loads(out)
+        except (asyncio.TimeoutError, ValueError):
+            raise Refused("The search did not finish.")
+        finally:
+            if p.returncode is None:
+                p.kill()
+        found = []
+        for x in got["found"]:
+            s = self.sessions.get(x["id"]) or await self.about(x["id"], x["tool"])
+            if s:
+                found.append(dict({k: s.get(k, "") for k in ("title", "cwd", "folder", "repo", "branch", "profile")}, **x))
+        return dict(got, found=found)
+
+    async def about(self, sid, tool):
+        """Title and folder of a closed session."""
+        if tool == "claude":
+            return claude_.glance(self.claude.path(sid))
+        for c in self.codexes.values():
+            try:
+                i = (await c.ask("thread/read", {"threadId": sid, "includeTurns": False}))["thread"]
+            except (Refused, KeyError):
+                continue
+            if i.get("parentThreadId"):
+                return None
+            return {"title": T.line(i.get("name") or i.get("preview"), 90) or "Untitled", "cwd": i["cwd"], "folder": T.short(i["cwd"]), "repo": T.repo(i["cwd"]), "profile": c.profile}
+        return None
+
+    # ---- going back ----
+
+    async def fork(self, sid, ident, copy="", mode="", profile=""):
+        """A new session that knows the conversation before the message `ident`. With `copy`, in a copy of the code as it was then."""
+        ident = str(ident).split(":")[0] if self.kind(sid) == "claude" else str(ident)
+        if self.kind(sid) == "codex":
+            c = await self.keeper(sid)
+            cwd = (self.sessions.get(sid) or await self.about(sid, "codex") or {}).get("cwd") or "~"
+            new, said, at = await c.branch(sid, ident)
+            if copy:
+                raise Refused("A copy of the code is only possible for Claude sessions.")
+            return {"session": new or await c.start(cwd, mode=mode), "text": said}
+        path = self.claude.path(sid)
+        if not path:
+            raise Refused("This conversation is not on this machine anymore.")
+        t = self.claude.transcript(sid)
+        t.follow()
+        cwd, title, new = t.reader.cwd, t.reader.title, str(uuid.uuid4())
+        got = await asyncio.get_running_loop().run_in_executor(None, claude_.branch, path, ident, new)
+        if not got:
+            raise Refused("That message cannot be found anymore.")
+        said, at, some = got
+        if copy:
+            base = await self.code.then(cwd, at)
+            if not base:
+                raise Refused("There was no commit yet at that time.")
+            cwd = (await self.code.copy(cwd, "back-" + new[:8], "pandemonium/back-" + new[:8], base))["path"]
+        file = os.path.join(os.path.dirname(path), new + ".jsonl")
+        title = T.line(title, 60) + " (from an earlier point)"
+        if some:
+            with open(file, "a") as f:
+                f.write(json.dumps({"type": "custom-title", "customTitle": title, "sessionId": new}, separators=(",", ":")) + "\n")
+        return {"session": await self.start("claude", cwd, mode=mode, title=title, resume=new if some else "", profile=profile, file=file if some else ""), "text": T.passed_on(said) and "" or said}
 
     async def deliver(self, sid):
         """Sends the first message of a new session as soon as it can take one."""
@@ -416,12 +534,15 @@ class Machine:
             await self.mux.press(self.mine(sid), key)
         self.wake.set()
 
-    async def start(self, tool, cwd, words="", model="", mode="", title="", resume="", extra=(), profile=""):
+    async def start(self, tool, cwd, words="", model="", mode="", title="", resume="", extra=(), profile="", tools=None, how=None, file=""):
         """Starts a session, or opens a closed one again. Returns its id."""
         cwd = os.path.expanduser(cwd or "~")
         if tool == "codex":
             c = await self.ready(profile)
-            sid = await c.start(cwd, model, mode)
+            ticket = self.desk.ticket(tools, how) if tools else None
+            sid = await c.start(cwd, model, mode, self.desk.codex(ticket) if ticket else None)
+            if ticket:
+                self.desk.bind(ticket, sid)
             if title:
                 await c.ask("thread/name/set", {"threadId": sid, "name": title})
             if words.strip():
@@ -434,7 +555,13 @@ class Machine:
         sid = resume or str(uuid.uuid4())
         if resume and resume in self.sessions:
             raise Refused("This session is open already.")
-        command = [program] + (["--resume", resume] if resume else ["--session-id", sid])
+        ticket, kept = self.desk.of(resume) if resume else (None, {})
+        if ticket:                                      # it had tools before: the same ones, with the same limits
+            tools, how = kept["tools"], kept["how"]
+        elif tools:
+            ticket = self.desk.ticket(tools, how)
+            self.desk.bind(ticket, sid)
+        command = [program] + (["--resume", file or resume] if resume else ["--session-id", sid])
         if title and not resume:
             command += ["--name", title]
         if model:
@@ -443,6 +570,10 @@ class Machine:
             command += ["--dangerously-skip-permissions"]
         elif mode:
             command += ["--permission-mode", MODES.get(mode, mode)]
+        if ticket:
+            command += self.desk.claude(ticket, tools) + list((how or {}).get("allow") or [])
+        if (how or {}).get("deny"):
+            command += ["--disallowedTools"] + list(how["deny"])
         window = "claude-" + sid[:8]
         for p in await self.mux.panes():
             if p["own"] and p["name"] == window:        # left over from a start that failed

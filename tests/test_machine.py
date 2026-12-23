@@ -93,7 +93,7 @@ def test_start_trust_first_message_question_and_stop(tmp_path):
         await until(m, lambda: not m.sessions and not [p for p in m.panes if p["own"]])
         assert [x["say"][:5] for x in m.claude.closed(set())] == ["You c"]
         assert await m.reopen(sid, words="Back again") == sid
-        await until(m, lambda: "Back again" in said(m, sid))
+        await until(m, lambda: said(m, sid)[-1].startswith("Echo: Back again"))
         assert "--resume" in said(m, sid)[-1]
     machine(tmp_path, "trust", work)
 
@@ -220,3 +220,33 @@ def test_a_second_viewer_does_not_take_news_away(tmp_path):
         assert m.claude.transcript(sid).fresh
         await m.stop(sid)
     machine(tmp_path, "plain", work)
+
+
+def test_going_back_searching_and_pictures(tmp_path):
+    async def work(m, shop):
+        sid = await m.start("claude", shop, "The color is teal")
+        await until(m, lambda: m.sessions.get(sid, {}).get("ask"))
+        await m.answer(sid, m.sessions[sid]["ask"]["id"], 1)
+        await until(m, lambda: len(said(m, sid)) == 2)
+        await m.send(sid, "The pet is an Otter")
+        await until(m, lambda: len(said(m, sid)) == 4)
+        entry = [e for e in m.claude.transcript(sid).recent() if "Otter" in e["text"]][0]["id"]
+        got = await m.fork(sid, entry)
+        assert got["text"] == "The pet is an Otter" and got["session"] != sid
+        await until(m, lambda: m.sessions.get(got["session"], {}).get("state") == "turn" or m.sessions.get(got["session"], {}).get("ask"))
+        assert said(m, got["session"])[:2] == said(m, sid)[:2] and len(said(m, sid)) == 4 and not [x for x in said(m, got["session"]) if "Otter" in x]
+        first = m.claude.transcript(sid).recent()[0]["id"]
+        with pytest.raises(Refused, match="cannot be found"):
+            await m.fork(sid, "no-such-message")
+        with pytest.raises(Refused, match="not a git repository"):
+            await m.fork(sid, first, True)
+        found = await m.search(["otter", "pet"])
+        assert found["full"] and [(x["id"], x["count"], x["hits"][-1]["who"]) for x in found["found"]] == [(sid, 2, "you")]
+        assert (await m.search(["otter", "zebra"]))["found"] == []
+        path = m.paste(__import__("base64").b64encode(b"\x89PNG" + b"\0" * 20))
+        assert os.stat(path).st_mode & 0o77 == 0 and m.pasted("../../" + os.path.basename(path)) == path
+        with pytest.raises(Refused, match="Only PNG"):
+            m.paste(__import__("base64").b64encode(b"#!/bin/sh"))
+        with pytest.raises(Refused, match="gone"):
+            await m.send(sid, "look", ["/etc/hosts"])
+    machine(tmp_path, "trust", work)

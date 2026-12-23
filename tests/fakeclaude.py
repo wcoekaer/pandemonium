@@ -16,7 +16,10 @@ if "--bad" in open(os.path.join(HOME, "mode")).read():
     sys.exit(1)
 sid = args[args.index("--resume" if "--resume" in args else "--session-id") + 1]
 ROOT = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(HOME, ".claude")
+given = sid if sid.endswith(".jsonl") else ""
+sid = os.path.basename(sid)[:-6] if given else sid
 folder = os.path.join(ROOT, "projects", os.getcwd().replace("/", "-"))
+folder = os.path.dirname(given) or folder
 registry = os.path.join(ROOT, "sessions", "%d.json" % os.getpid())
 os.makedirs(folder, exist_ok=True)
 os.makedirs(os.path.dirname(registry), exist_ok=True)

@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import logging
 import os
 import shlex
 import sys
@@ -10,7 +11,9 @@ from pathlib import Path
 
 from .agent import MODULES
 from .config import project
+from .diary import Diary
 
+log = logging.getLogger("pandemonium")
 HERE = Path(__file__).resolve().parent
 SILENCE = 50                # seconds without a word before a connection counts as dead
 START = "import sys;exec(compile(sys.stdin.buffer.read(%d),'agent','exec'))"
@@ -21,12 +24,12 @@ class Trouble(Exception):
     """A request that could not be carried out, with the reason in words."""
 
 
-def bundle():
+def bundle(hub="0"):
     """The agent as one program: each module's source, made importable before main runs."""
     sources = {m: (HERE / "agent" / (m + ".py")).read_text() for m in MODULES}
-    return ("import sys,types\nS=%r\np=types.ModuleType('pandagent');p.__path__=[];sys.modules['pandagent']=p\n"
+    return ("import sys,types\nS=%r\np=types.ModuleType('pandagent');p.__path__=[];p.hub=%r;sys.modules['pandagent']=p\n"
             "for n in %r:\n m=types.ModuleType('pandagent.'+n);m.__package__='pandagent';sys.modules['pandagent.'+n]=m;setattr(p,n,m)\n"
-            " exec(compile(S[n],n+'.py','exec'),m.__dict__)\nsys.modules['pandagent.main'].main()\n" % (sources, MODULES)).encode()
+            " exec(compile(S[n],n+'.py','exec'),m.__dict__)\nsys.modules['pandagent.main'].main()\n" % (sources, str(hub), MODULES)).encode()
 
 
 class Link:
@@ -65,7 +68,7 @@ class Link:
             await asyncio.sleep(wait)
 
     async def session(self):
-        program = bundle()
+        program = bundle(self.hub.config.get("port", 0))
         self.process = await asyncio.create_subprocess_exec(*self.command(len(program)), stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
                                                             stderr=asyncio.subprocess.PIPE, limit=256 << 20)
         errors = asyncio.ensure_future(self.complaints(self.process.stderr))
@@ -129,6 +132,8 @@ class Link:
         elif "state" in d:
             self.state, self.load = d["state"], d["state"].get("load") or 0
             self.hub.changed()
+        elif "call" in d:
+            asyncio.ensure_future(self.called(d))
         elif "news" in d:
             for listener in list(self.watchers.get(d["news"], ())):
                 listener(self.id, d["news"], d["entries"])
@@ -153,6 +158,19 @@ class Link:
             raise Trouble("The connection to %s was lost." % self.name)
         finally:
             self.waiting.pop(ident, None)
+
+    async def called(self, d):
+        """A session uses a tool from us. The answer goes back the same way."""
+        try:
+            more = {"ok": await self.hub.calls(self, d)}
+        except Trouble as e:
+            more = {"error": str(e)}
+        except (KeyError, TypeError, ValueError, AttributeError) as e:
+            more = {"error": "The call was not complete (%s)." % str(e)[:200]}
+        try:
+            await self.ask("reply", call=d["call"], **more)
+        except Trouble:
+            pass                                    # the session will ask again
 
     async def rewatch(self, sid):
         try:
@@ -189,6 +207,10 @@ class Hub:
         self.config = config
         self.links = {m["id"]: Link(self, m) for m in config["machines"]}
         self.listeners, self.jobs = set(), []
+        self.log, self.history = Diary(config["data"] / "log", 90), Diary(config["data"] / "history", 14)
+        self.known, self.told = {}, {}                      # what the history has written down last
+        self.parts = []                                     # what builds on the hub: each may add to the state and hear about changes
+        self.calls = lambda link, d: None                   # a session used one of its tools
         self.dirty = asyncio.Event()
         self.book = config["data"] / "accounts.json"        # every account seen, with its last figures
         try:
@@ -221,6 +243,11 @@ class Hub:
             await self.dirty.wait()
             self.dirty.clear()
             state = self.state()
+            for look in [self.note] + [p.look for p in self.parts]:
+                try:
+                    look(state)
+                except Exception:                           # the console must go on showing what happens
+                    log.exception("Something went wrong while looking at the sessions")
             for listener in list(self.listeners):
                 listener(state)
             await asyncio.sleep(.2)
@@ -237,8 +264,93 @@ class Hub:
                     self.seen(a)
             for one in s.get("sessions") or []:
                 sessions.append(dict(one, machine=x.id, project=project(self.config["projects"], one["repo"], one["folder"])))
+                sessions[-1].pop("touched", None)
             links += [dict(one, machine=x.id) for one in s.get("links") or []]
-        return {"machines": machines, "sessions": sessions, "links": links, "projects": [p["name"] for p in self.config["projects"]], "accounts": list(self.accounts.values())}
+        out = {"machines": machines, "sessions": sessions, "links": links, "projects": [p["name"] for p in self.config["projects"]], "accounts": list(self.accounts.values()), "clashes": self.clashes()}
+        for part in self.parts:
+            out.update(part.state())
+        return out
+
+    def session(self, machine, sid):
+        """What is known about an open session, or None."""
+        x = self.links.get(machine)
+        return next((dict(s, machine=machine) for s in (x.state.get("sessions") or [] if x else []) if s["id"] == sid), None)
+
+    def clashes(self):
+        """Pairs of open sessions that changed the same file lately. They may not know about each other."""
+        pairs = {}
+        for x in self.links.values():
+            by = {}
+            for s in x.state.get("sessions") or []:
+                for f, at in s.get("touched") or []:
+                    if not f.startswith(("~/.claude/", "~/.codex/", "/tmp/", "/private/tmp/")):
+                        by.setdefault(f, []).append((s["id"], at))
+            for f, who in by.items():
+                for i, (a, one) in enumerate(who):
+                    for b, two in who[i + 1:]:
+                        p = pairs.setdefault((x.id,) + tuple(sorted((a, b))), {"files": [], "at": 0})
+                        p["files"].append(f)
+                        p["at"] = max(p["at"], one, two)
+        return [dict(p, machine=m, a=a, b=b) for (m, a, b), p in pairs.items()]
+
+    def note(self, state):
+        """Writes down what changed, for looking back at it later."""
+        up = {m["id"] for m in state["machines"] if m["known"]}
+        now = {s["machine"] + "/" + s["id"]: s for s in state["sessions"]}
+        for key, s in now.items():
+            mark = (s["state"], s["title"], s["project"])
+            if self.known.get(key) != mark:
+                self.history.put(k="s", s=key, st=s["state"], t=s["title"], p=s["project"], o=s["tool"], first=key not in self.known or None,
+                                 say=(s.get("ask") or {}).get("question") if s["state"] == "asks" else s["say"][:160] if s["state"] in ("turn", "failed") else None)
+                self.known[key] = mark
+        for key in [k for k in self.known if k not in now and k.split("/")[0] in up]:
+            self.history.put(k="x", s=key)
+            del self.known[key]
+        for one in state["links"]:
+            mark = (one["machine"], one["from"], one["to"], one["text"][:40])
+            if mark not in self.told:
+                self.told[mark] = True
+                if time.time() - one["at"] < 600:
+                    self.history.put(k="m", a=one["machine"] + "/" + one["from"], b=one["machine"] + "/" + one["to"], say=one["text"])
+
+    async def search(self, text):
+        """Conversations in which all the words were said, on every machine."""
+        words = [w for w in str(text).lower().split() if w][:8]
+        if not words or len("".join(words)) < 3:
+            raise Trouble("Type at least three letters.")
+        links = [x for x in self.links.values() if x.up]
+        got = await asyncio.gather(*[x.ask("search", 40, words=words) for x in links], return_exceptions=True)
+        out, partly = [], []
+        for x, g in zip(links, got):
+            if not isinstance(g, dict):
+                partly.append({"name": x.name, "back": 0, "error": str(g)})
+                continue
+            out += [dict(s, machine=x.id, project=project(self.config["projects"], s["repo"], s["folder"])) for s in g["found"]]
+            if not g["full"]:
+                partly.append({"name": x.name, "back": g["back"]})
+        return {"found": sorted(out, key=lambda s: -s["last"]), "partly": partly}
+
+    def brief(self):
+        """What needs you, in sentences that can be read aloud."""
+        s = self.state()
+        name = {m["id"]: m["name"] for m in s["machines"]}
+        asks, busy = [x for x in s["sessions"] if x["state"] == "asks"], [x for x in s["sessions"] if x["state"] in ("working", "command")]
+        said = []
+        for part in self.parts:
+            said += part.say()
+        for x in sorted(asks, key=lambda x: x["since"])[:4]:
+            said.append("%s, on %s, asks: %s" % (x["title"], name[x["machine"]], ((x.get("ask") or {}).get("question") or "something")[:160].rstrip(".") + ("" if (x.get("ask") or {}).get("question", "").endswith("?") else ".")))
+        if len(asks) > 4:
+            said.append("%d more are waiting." % (len(asks) - 4))
+        failed = [x for x in s["sessions"] if x["state"] == "failed"]
+        if failed:
+            said.append("%s stopped with an error." % " and ".join(x["title"] for x in failed[:2]) if len(failed) < 3 else "%d agents stopped with an error." % len(failed))
+        down = [m["name"] for m in s["machines"] if not m["up"]]
+        if down:
+            said.append("%s %s not connected." % (" and ".join(down), "is" if len(down) == 1 else "are"))
+        head = "Nothing needs you." if not said else "%s you." % ("One agent needs" if len(asks) == 1 else "%d agents need" % len(asks)) if asks else ""
+        tail = "%s working." % ("One agent is" if len(busy) == 1 else "%d agents are" % len(busy) if busy else "No agent is")
+        return {"text": " ".join(x for x in [head] + said + [tail] if x), "asks": len(asks), "working": len(busy)}
 
     def seen(self, a):
         """Remembers an account, so that its budget is still shown after you switch to another one."""

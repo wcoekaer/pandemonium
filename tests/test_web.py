@@ -213,3 +213,35 @@ def test_the_password_is_handed_over_before_the_check(monkeypatch):
             return type("F", (), {"__call__": lambda _, *a: 0})()
     monkeypatch.setattr(auth, "library", Pam)
     assert auth.check_password("demo", "right") is True and auth.check_password("demo", "wrong") is False
+
+
+def test_what_keys_may_do_and_the_log(tmp_path):
+    async def work(s):
+        await enter(s)
+
+        async def do(key=None, **d):
+            async with s.http.post(s.url + "/api/do", json=d, headers=dict(s.origin, **({"Authorization": "Bearer " + key} if key else {}))) as r:
+                return await r.json()
+        look, work_, all_ = [(await do(do="add_key", name="A " + may, may=may))["ok"]["key"] for may in ("look", "work", "all")]
+        assert "may do" in (await do(do="add_key", name="x", may="root"))["error"]
+        no = {"error": "This key may not do that."}
+        for key, fine, refused in ((look, ("state", "brief", "log"), ("send", "start", "answer", "stop")), (work_, ("state", "send", "start"), ("answer", "takeover")), (all_, ("answer", "takeover"), ())):
+            for what in fine:
+                assert "ok" in await do(key, do=what, machine="a", session="s1", ask="q", option=0), what
+            for what in refused + ("devices", "add_key", "sign_off", "sign_out", "sign_in", "add_profile", "remember"):
+                assert await do(key, do=what, machine="a", session="s1", name="x", may="all") == no, what
+        assert await do(work_, do="start", machine="a", mode="all") == no
+        async with s.http.post(s.url + "/api/paste?machine=a", data=b"x", headers=dict(s.origin, Authorization="Bearer " + look)) as r:
+            assert r.status == 403
+        with pytest.raises(WSServerHandshakeError) as e:
+            await s.http.ws_connect(s.url + "/ws/terminal?machine=a&session=s1", headers=dict(s.origin, Authorization="Bearer " + work_))
+        assert e.value.status == 403
+        await do(do="answer", machine="a", session="s1", ask="q", option=1)
+        await do(do="send", machine="a", session="s1", text="a private thought")
+        await do(do="stop", machine="nowhere", session="s1")
+        notes = (await do(do="log"))["ok"]["notes"]
+        last = notes[-3:]
+        assert (last[0]["by"], last[0]["who"], last[0]["title"], last[0]["note"]) == ("you", "Laptop", "Fix the cart", "Do you want to proceed? make test: No")
+        assert "private" not in json.dumps(notes) and "no such machine" in last[2]["error"] and [n["who"] for n in notes if n["by"] == "key" and n["do"] == "answer"] == ["A all"]
+        assert not any(look in f.read_text() for f in (tmp_path / "log").iterdir())
+    site(tmp_path, work)

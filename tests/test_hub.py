@@ -12,12 +12,17 @@ FAKE = """
 import json, sys
 print("Welcome to this server!")
 print(json.dumps({"hello": "x"}))
-print(json.dumps({"state": {"sessions": [{"id": "s1", "repo": "shop-ios", "folder": "~/git/shop-ios"}], "links": [], "load": 0.5}}), flush=True)
+print(json.dumps({"state": {"sessions": [
+    {"id": "s1", "repo": "shop-ios", "folder": "~/git/shop-ios", "title": "Fix the cart", "tool": "claude", "state": "asks", "since": 1, "last": 1, "say": "", "touched": [["~/git/shop-ios/a.swift", 100], ["~/.claude/x.md", 100]],
+     "ask": {"id": "q", "title": "", "body": "make test", "question": "Do you want to proceed?", "options": [{"label": "Yes"}, {"label": "No"}]}},
+    {"id": "s2", "repo": "shop-ios", "folder": "~/git/shop-ios", "title": "Speed", "tool": "codex", "state": "working", "since": 1, "last": 1, "say": "On it", "touched": [["~/git/shop-ios/a.swift", 120], ["~/.claude/x.md", 100]]}],
+    "links": [], "load": 0.5}}), flush=True)
 sys.stdin.buffer.read(%d)
 for line in sys.stdin:
     d = json.loads(line)
     if d["do"] == "die": sys.exit()
-    if d["do"] == "refuse": print(json.dumps({"re": d["id"], "error": "No."}), flush=True)
+    if d["do"] == "search": print(json.dumps({"re": d["id"], "ok": {"found": [{"id": "s9", "tool": "claude", "last": 5, "count": 1, "hits": [], "title": "Old", "repo": "shop-ios", "folder": "~"}], "back": 3, "full": False}}), flush=True)
+    elif d["do"] == "refuse": print(json.dumps({"re": d["id"], "error": "No."}), flush=True)
     else: print(json.dumps({"re": d["id"], "ok": {"entries": [{"id": "e", "text": d["do"]}], "more": False}}), flush=True)
 """
 
@@ -48,7 +53,7 @@ def test_the_agent_in_one_piece_starts():
 
 def test_state_projects_and_refusals():
     async def work(h):
-        await until(lambda: len(h.state()["sessions"]) == 2)
+        await until(lambda: len(h.state()["sessions"]) == 4)
         s = h.state()
         assert [m["up"] for m in s["machines"]] == [True, True] and s["sessions"][0]["project"] == "Phones"
         with pytest.raises(hub.Trouble, match="No."):
@@ -102,3 +107,37 @@ def test_accounts_are_remembered(tmp_path):
         h.links["a"].state = {"accounts": [a]}
         h.state()
     assert [(a["name"], a["windows"]) for a in hub.Hub(c).state()["accounts"]] == [("one", [{"used": 40}]), ("two", [])]
+
+
+def test_two_agents_in_the_same_file_and_what_was_written_down():
+    async def work(h):
+        await until(lambda: h.links["a"].up and h.links["b"].up and len(h.known) == 4)
+        state = h.state()
+        assert [(c["machine"], c["a"], c["b"], c["files"], c["at"]) for c in state["clashes"]] == [(m, "s1", "s2", ["~/git/shop-ios/a.swift"], 120) for m in ("a", "b")]
+        assert "touched" not in state["sessions"][0]
+        notes = h.history.read()
+        assert len(notes) == 4 and {(n["s"], n["st"], n["t"], n.get("say")) for n in notes} >= {("a/s1", "asks", "Fix the cart", "Do you want to proceed?"), ("b/s2", "working", "Speed", None)}
+        h.links["a"].state["sessions"].pop()
+        h.changed()
+        await until(lambda: len(h.known) == 3)
+        assert {k: v for k, v in h.history.read()[-1].items() if k != "at"} == {"k": "x", "s": "a/s2"}
+        assert h.brief()["text"] == "2 agents need you. Fix the cart, on a, asks: Do you want to proceed? Fix the cart, on b, asks: Do you want to proceed? One agent is working."
+        got = await h.search("Old cart")
+        assert [(s["machine"], s["project"]) for s in got["found"]] == [("a", "Phones"), ("b", "Phones")] and got["partly"][0]["back"] == 3
+        with pytest.raises(hub.Trouble, match="three letters"):
+            await h.search("ab")
+    run(work)
+
+
+def test_an_odd_record_does_not_stop_the_updates(caplog):
+    async def work(h):
+        await until(lambda: h.links["a"].up and h.links["b"].up)
+        seen = []
+        h.listeners.add(seen.append)
+        h.links["a"].state = {"sessions": [{"id": "s1", "repo": "", "folder": ""}]}
+        h.changed()
+        await until(lambda: seen)
+        h.changed()
+        await until(lambda: len(seen) > 1)
+        assert "went wrong while looking" in caplog.text
+    run(work)
