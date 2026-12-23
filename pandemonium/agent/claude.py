@@ -224,7 +224,8 @@ class Reader:
         other = T.passed_on(said)
         if other:
             return [self.put({"id": uid, "at": at, "kind": "from", "who": other[0], "text": other[1]})]
-        return [self.put({"id": uid, "at": at, "kind": "you", "text": said})]
+        said, n = T.pictures(said)
+        return [self.put(dict({"id": uid, "at": at, "kind": "you", "text": said}, **({"pictures": n} if n else {})))]
 
 
 def plain(said):

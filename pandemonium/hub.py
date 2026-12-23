@@ -313,13 +313,13 @@ class Hub:
                 if time.time() - one["at"] < 600:
                     self.history.put(k="m", a=one["machine"] + "/" + one["from"], b=one["machine"] + "/" + one["to"], say=one["text"])
 
-    async def search(self, text):
+    async def search(self, text, machine=None, before=0):
         """Conversations in which all the words were said, on every machine."""
         words = [w for w in str(text).lower().split() if w][:8]
         if not words or len("".join(words)) < 3:
             raise Trouble("Type at least three letters.")
-        links = [x for x in self.links.values() if x.up]
-        got = await asyncio.gather(*[x.ask("search", 40, words=words) for x in links], return_exceptions=True)
+        links = [self.link(machine)] if machine else [x for x in self.links.values() if x.up]
+        got = await asyncio.gather(*[x.ask("search", 40, words=words, before=before) for x in links], return_exceptions=True)
         out, partly = [], []
         for x, g in zip(links, got):
             if not isinstance(g, dict):

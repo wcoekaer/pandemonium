@@ -122,6 +122,10 @@ export class Holo {
   messages(d, pos, t) {
     const g = this.g, tool = Object.fromEntries(d.sessions.map(s => [s.key, s.tool])), pairs = new Map();
     for (const l of d.links) { const a = l.machine + '/' + l.from, b = l.machine + '/' + l.to; if (pos.has(a) && pos.has(b)) { const k = a < b ? a + b : b + a, old = pairs.get(k); if (!old || old.at < l.at) pairs.set(k, { a, b, at: l.at }); } }
+    for (const c of d.clashes || []) {                     // both changed the same file
+      const p = pos.get(c.machine + '/' + c.a), q = pos.get(c.machine + '/' + c.b);
+      if (p && q) for (let i = 0; i < 14; i++) if ((i + Math.floor(t * 3)) % 2) { const f = u => this.pr(p[0] + (q[0] - p[0]) * u, p[1] + (q[1] - p[1]) * u - 40 * Math.sin(Math.PI * u), p[2] + (q[2] - p[2]) * u); this.glow([f(i / 14), f((i + 1) / 14)], BAD, .9, 1.6); }
+    }
     let n = 0;
     for (const { a, b, at } of pairs.values()) {
       n++;

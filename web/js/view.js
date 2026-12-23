@@ -28,8 +28,8 @@ function diff(d) {
 
 export class View {
   // opened: which steps are unfolded, kept here so that new entries do not fold them again
-  constructor(talk, { compact = false, gate = null } = {}) {
-    Object.assign(this, { talk, compact, gate, blocks: new Map(), opened: new Set(), stick: true, pending: null });
+  constructor(talk, { compact = false, back = null } = {}) {
+    Object.assign(this, { talk, compact, back, blocks: new Map(), opened: new Set(), stick: true, pending: null });
     this.inner = h('div', { class: 'flow' });
     this.tail = h('div', { class: 'flow tail' });
     this.down = h('button', { class: 'b holo down', hidden: true, onclick: () => this.bottom(true) }, 'New below');
@@ -84,9 +84,29 @@ export class View {
     this.ready = talk.loaded && talk.list.length > 0;
   }
 
+  // Shows an entry that may be further up than what is loaded.
+  async reveal(id) {
+    const { talk } = this, find = () => talk.list.find(e => e.id === id || e.id.startsWith(id + ':'));
+    for (let i = 0; i < 60 && !talk.loaded; i++) await new Promise(r => setTimeout(r, 100));
+    this.stick = false;
+    for (let i = 0; i < 40 && !find() && talk.more; i++) await talk.older();
+    const e = find();
+    if (!e) return false;
+    this.draw('all');
+    const node = [...this.blocks].find(([k]) => k === e.id)?.[1].node;
+    if (!node) return false;
+    this.stick = false;
+    node.scrollIntoView({ block: 'center' });
+    node.classList.add('found-it');
+    return true;
+  }
+
   entry(e) {
     const when = e.at ? { title: clock(e.at) } : {};
-    if (e.kind === 'you') return h('div', { class: 'you', ...when }, clip(e.text));
+    if (e.kind === 'you') {
+      const said = h('div', { class: 'you', ...when }, clip(e.text), e.pictures ? h('small', null, e.pictures > 1 ? `${e.pictures} pictures` : 'A picture') : null);
+      return this.back ? h('div', { class: 'mine' }, h('button', { class: 'back', title: 'Start again from before this message, in a new session', onclick: () => this.back(e) }, 'Go back to here'), said) : said;
+    }
     if (e.kind === 'say') return h('div', { class: 'say' + (e.partial ? ' partial' : ''), ...when }, markdown(e.text));
     if (e.kind === 'from' || e.kind === 'to') return h('div', { class: 'wire', ...when }, h('b', null, e.kind === 'from' ? `Message from ${name(e.who)}` : `Message to ${name(e.who)}`), h('div', null, markdown(e.text.slice(0, 6000))));
     if (e.kind === 'asked') return h('div', { class: 'asked', ...when }, h('b', null, e.title), e.answer ? h('span', null, 'You answered: ' + e.answer) : null);

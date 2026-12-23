@@ -109,7 +109,7 @@ body:not(.moved) section,body:not(.moved) .over>.p{animation:none!important}
 .pick button small{display:block;color:var(--dim);font-size:13px;line-height:1.3}
 .pick button:hover{background:#ffffff1c}.pick button[aria-pressed=true]{background:var(--holo);color:#04110e;font-weight:600}.pick button[aria-pressed=true] small{color:#0d3a31}
 .fire{display:flex;justify-content:space-between;align-items:center;margin-top:18px;gap:20px;color:var(--dim)}
-.fire .b{font-size:17px;padding:12px 28px}
+.fire .b{font-size:17px;padding:12px 28px;white-space:nowrap}
 .cores{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px;margin:24px 0}
 .core{text-align:center}.core svg{width:100%;height:210px;display:block}.core h2{font:600 17px var(--ui)}.core p{font-size:14px;color:var(--dim)}.core .b{margin-top:10px;display:inline-block}
 
@@ -213,3 +213,13 @@ body:not(.moved) section,body:not(.moved) .over>.p{animation:none!important}
 #bridge{grid-template:minmax(0,1fr) auto/minmax(0,1fr)}#stage{display:none}#queue{grid-area:1/1}#deck{grid-area:2/1}#wall{grid-template:none!important;grid-auto-rows:70vh!important;overflow:auto}.pick{grid-template-columns:1fr 1fr}.msgs{padding:14px}.top{flex-wrap:wrap}.host{grid-template-columns:1fr}}
 @media(prefers-reduced-motion:reduce){*,*::before{animation:none!important;transition:none!important}}
 .tag{font:500 13px var(--ui);color:var(--holo);border:1px solid var(--edge);padding:1px 7px;margin-left:8px}
+
+/* pictures, going back, what happened */
+.shots{grid-column:1/-1;display:flex;gap:8px;flex-wrap:wrap}.shots:empty{display:none}.shots img{height:64px;max-width:160px;object-fit:cover;display:block;border:1px solid var(--edge)}.shots button:hover img{opacity:.4}
+.box.over-it{outline:2px dashed var(--holo);outline-offset:-6px}
+.you small{display:block;color:var(--dim);font-size:13.5px;margin-top:4px}.mine{display:flex;justify-content:flex-end;align-items:center;gap:14px}.mine .you{margin:0!important}.back{color:var(--holo);font-weight:600;font-size:14px;opacity:0;flex:none;padding:8px}.mine:hover .back,.back:focus-visible{opacity:1}
+@media(hover:none){.back{opacity:.8}.mine{flex-direction:column;align-items:flex-end;gap:0}.mine .you{order:-1}}
+.found-it{animation:found 2.4s ease-out;outline:1px solid var(--holo);outline-offset:8px}@keyframes found{from{outline-width:3px;background:#8ff5dc33}}
+.found h3{font:600 15px var(--ui);color:var(--holo);margin:16px 2px 8px}.found .more,.notes .to{display:inline;width:auto;padding:0;margin:0;background:none;color:var(--holo);font-weight:600}.found .none{padding:6px 2px}
+.notes{margin-top:14px;max-height:58vh;overflow:auto;scrollbar-width:thin}.did{display:grid;grid-template-columns:112px minmax(0,1fr);gap:14px;padding:9px 0;border-bottom:1px solid #1a2836}.did time{color:var(--dim);font-size:14px}.did b{font-weight:600}.did i{font-style:normal;color:var(--ink)}.did div{color:#c9dadb;overflow-wrap:anywhere}.did p{color:var(--dim);font-size:14px}.did p.bad{color:#ff8095}
+.soon{color:var(--ask)}.clash{background:var(--bad)}.clash .who{margin-top:8px}

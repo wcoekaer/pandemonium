@@ -428,14 +428,14 @@ class Machine:
 
     # ---- finding what was said ----
 
-    async def search(self, words, seconds=15, most=30):
+    async def search(self, words, seconds=15, most=30, before=0):
         files, seen = [], set()
         for root in self.claude.projects:
             files += [(p, os.path.basename(p)[:-6], "claude") for p in glob.glob(os.path.join(root, "*", "*.jsonl"))]
         for name in self.codexes:
             root = profiles.folder(self.home, "codex", name)
             files += [(p, p[-42:-6], "codex") for p in glob.glob(os.path.join(root, "sessions", "**", "rollout-*.jsonl"), recursive=True)]
-        files = sorted(((p, s, t) for p, s, t in files if not (s in seen or seen.add(s)) and os.path.exists(p)), key=lambda x: -os.path.getmtime(x[0]))
+        files = sorted(((p, s, t) for p, s, t in files if not (s in seen or seen.add(s)) and os.path.exists(p) and (not before or os.path.getmtime(p) < before)), key=lambda x: -os.path.getmtime(x[0]))
         p = await asyncio.create_subprocess_exec(sys.executable, "-c", search.SOURCE, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
         try:
             out, _ = await asyncio.wait_for(p.communicate(json.dumps({"words": words, "files": files, "seconds": seconds, "most": most}).encode()), seconds + 15)
@@ -477,7 +477,7 @@ class Machine:
             new, said, at = await c.branch(sid, ident)
             if copy:
                 raise Refused("A copy of the code is only possible for Claude sessions.")
-            return {"session": new or await c.start(cwd, mode=mode), "text": said}
+            return {"session": new or await c.start(cwd, mode=mode), "text": T.pictures(said)[0]}
         path = self.claude.path(sid)
         if not path:
             raise Refused("This conversation is not on this machine anymore.")
@@ -498,7 +498,7 @@ class Machine:
         if some:
             with open(file, "a") as f:
                 f.write(json.dumps({"type": "custom-title", "customTitle": title, "sessionId": new}, separators=(",", ":")) + "\n")
-        return {"session": await self.start("claude", cwd, mode=mode, title=title, resume=new if some else "", profile=profile, file=file if some else ""), "text": T.passed_on(said) and "" or said}
+        return {"session": await self.start("claude", cwd, mode=mode, title=title, resume=new if some else "", profile=profile, file=file if some else ""), "text": "" if T.passed_on(said) else T.pictures(said)[0]}
 
     async def deliver(self, sid):
         """Sends the first message of a new session as soon as it can take one."""
@@ -562,7 +562,7 @@ class Machine:
             ticket = self.desk.ticket(tools, how)
             self.desk.bind(ticket, sid)
         command = [program] + (["--resume", file or resume] if resume else ["--session-id", sid])
-        if title and not resume:
+        if title and (file or not resume):
             command += ["--name", title]
         if model:
             command += ["--model", model]

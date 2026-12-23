@@ -13,8 +13,8 @@ def said(d):
     if k in("user","assistant") and not d.get("isMeta"):
         c=m.get("content");t=c if isinstance(c,str) else "\n".join(b.get("text") or "" for b in c or [] if isinstance(b,dict) and b.get("type")=="text")
         return ("you" if k=="user" else "agent"),t,d.get("uuid") or ""
-    if k=="event_msg" and p.get("type") in("user_message","agent_message"):
-        return ("you" if p["type"]=="user_message" else "agent"),str(p.get("message") or ""),""
+    if k=="response_item" and p.get("type")=="message" and p.get("role") in("user","assistant"):
+        return ("you" if p["role"]=="user" else "agent"),"\n".join(str(b.get("text") or "") for b in p.get("content") or [] if isinstance(b,dict)),str(p.get("id") or "")
     return None
 for path,sid,tool in q["files"]:
     if time.time()>end: full=False;break
@@ -23,7 +23,7 @@ for path,sid,tool in q["files"]:
         at=os.path.getmtime(path)
         with open(path,"rb") as f:
             for raw in f:
-                if not(b'"type":"text"' in raw or b'"type":"user"' in raw and b'"content":"' in raw or b'_message"' in raw[:200]) or len(raw)>2000000: continue
+                if not(b'"type":"text"' in raw or b'"type":"user"' in raw and b'"content":"' in raw or b'"response_item"' in raw[:200] and b'"message"' in raw[:400]) or len(raw)>2000000: continue
                 low=raw.lower()
                 if not all(w.isascii() and json.dumps(w)[1:-1].encode() in low or not w.isascii() for w in words): continue
                 try: s=said(json.loads(raw))

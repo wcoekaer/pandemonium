@@ -210,7 +210,7 @@ class Console:
         if what == "closed":
             return {"sessions": await self.hub.closed()}
         if what == "search":
-            return await self.hub.search(d.get("text") or "")
+            return await self.hub.search(d.get("text") or "", d.get("machine"), float(d.get("before") or 0))
         if what == "brief":
             return self.hub.brief()
         if what in ("history", "log"):

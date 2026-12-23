@@ -66,6 +66,12 @@ def passed_on(said):
     return m.groups() if m else None
 
 
+def pictures(said):
+    """What was said without the signs that stand for pictures, and how many there were."""
+    said, n = re.subn(r"^\[(?:image|localImage)\]$\n?", "", said, flags=re.M)
+    return re.sub(r"\[Image #\d+\] ?", "", said).strip() if n else said, n
+
+
 REPOS = {}
 
 

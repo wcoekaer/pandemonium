@@ -39,7 +39,7 @@ def entry(item, at):
     if kind == "userMessage":
         said = "\n".join(c.get("text") or "[%s]" % c.get("type", "attachment") for c in item.get("content") or [] if isinstance(c, dict)).strip()
         other = T.passed_on(said)
-        return dict(e, kind="from", who=other[0], text=other[1]) if other else dict(e, kind="you", text=said) if said else None
+        return dict(e, kind="from", who=other[0], text=other[1]) if other else dict(e, kind="you", text=T.pictures(said)[0], pictures=T.pictures(said)[1]) if said else None
     if kind in ("agentMessage", "plan"):
         return dict(e, kind="say", text=item["text"]) if str(item.get("text") or "").strip() else None
     if kind == "commandExecution":

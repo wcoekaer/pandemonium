@@ -9,7 +9,7 @@ import { launch, accounts, settings, jump, sure, whoIs } from './panels.js';
 
 const B = document.body, link = new Link(), talks = new Talks(link), native = window.webkit?.messageHandlers?.pandemonium;
 export const A = {
-  link, native, machines: [], sessions: [], links: [], accounts: [], projects: [], memory: {}, skew: 0, by: new Map(), past: new Map(), cur: null, loaded: false,
+  link, native, machines: [], sessions: [], links: [], clashes: [], accounts: [], projects: [], memory: {}, skew: 0, by: new Map(), past: new Map(), cur: null, loaded: false,
   now: () => Date.now() / 1000 + A.skew,
   machine: id => A.machines.find(m => m.id === id) || { id, name: id, up: false, accounts: [], models: [], folders: [] },
   session: key => A.by.get(key) || A.past.get(key),
@@ -26,7 +26,7 @@ const unseen = s => s.state === 'turn' && s.last > Math.max(A.memory['seen:' + s
 let toastTimer;
 export function toast(text, wrong) {
   const t = $('#toast');
-  t.textContent = text; t.className = 'p on ' + (wrong ? 'wrong' : 'live');
+  t.replaceChildren(h('span', null, text)); t.className = 'p on ' + (wrong ? 'wrong' : 'live');
   clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.className = 'p live'; }, 5000);
 }
 export const trouble = e => toast(e.message || String(e), true);
@@ -59,7 +59,11 @@ export function go(view, key, { mode, focus } = {}) {
   render();
   if (focus) $('#reply')?.focus();
 }
-export const openSession = (s, more) => { if (!A.by.has(s.key)) A.past.set(s.key, s); go('session', s.key, { mode: 'conversation', focus: true, ...more }); };
+export const openSession = (s, more) => {
+  if (!A.by.has(s.key)) A.past.set(s.key, s);
+  go('session', s.key, { mode: 'conversation', focus: !more?.find, ...more });
+  if (more?.find) desk.view?.reveal(more.find).then(ok => ok || toast('That place is too far back to jump to. The conversation is open.'));
+};
 
 function seen(s) {
   if (!s || document.hidden || !A.by.has(s.key) || (A.memory['seen:' + s.key] || 0) >= s.last) return;
@@ -88,13 +92,14 @@ function drawQueue() {
   const live = A.sessions.filter(s => A.machine(s.machine).up);
   const asks = live.filter(s => s.state === 'asks').sort((a, b) => a.since - b.since), wrong = live.filter(s => s.state === 'failed'),
     turn = live.filter(s => unseen(s)).sort((a, b) => b.asks_you - a.asks_you || b.last - a.last).slice(0, 10), down = A.machines.filter(m => !m.up && A.loaded);
-  const n = asks.length;
+  const n = asks.length, clash = A.clashes.filter(c => !(A.memory['clash:' + c.machine + '/' + c.a + '/' + c.b] >= c.at)).map(c => ({ ...c, one: A.by.get(c.machine + '/' + c.a), two: A.by.get(c.machine + '/' + c.b) })).filter(c => c.one && c.two);
   document.title = n ? `(${n}) Pandemonium` : 'Pandemonium';
   if (A.native && A.badge !== n) { A.badge = n; A.native.postMessage({ type: 'badge', count: n }); }
-  put($('#queue'), JSON.stringify([asks.map(s => [s.key, s.title, s.ask]), wrong.map(s => [s.key, s.say]), turn.map(s => [s.key, s.title, s.say, s.asks_you]), down.map(m => [m.id, m.error])]), () => [
+  put($('#queue'), JSON.stringify([asks.map(s => [s.key, s.title, s.ask]), wrong.map(s => [s.key, s.say]), turn.map(s => [s.key, s.title, s.say, s.asks_you]), down.map(m => [m.id, m.error]), clash]), () => [
     h('h2', null, n ? `${n} ${n === 1 ? 'agent needs' : 'agents need'} you` : 'Nobody waits for you'),
     ...asks.map(s => s.ask ? gateOf(s, who(s)) : h('div', { class: 'p q asks' }, who(s), h('p', null, 'It waits for an answer.'))),
     ...wrong.map(s => h('div', { class: 'p q' }, who(s), h('p', { class: 'words bad' }, s.say || 'It stopped with an error.'), h('div', { class: 'btns' }, h('button', { class: 'b', onclick: () => openSession(s) }, 'Open'), h('button', { class: 'b', onclick: () => A.call('stop', s).catch(trouble) }, 'Close it')))),
+    ...clash.map(c => h('div', { class: 'p q clash' }, h('h3', null, 'Two agents changed the same file'), h('p', { class: 'words' }, c.files.slice(0, 3).map(f => f.split('/').pop()).join(', ') + (c.files.length > 3 ? ` and ${c.files.length - 3} more` : '')), who(c.one), who(c.two), h('div', { class: 'btns' }, h('button', { class: 'b', onclick: () => { A.remember('clash:' + c.machine + '/' + c.a + '/' + c.b, c.at); render(); } }, 'That is fine')))),
     ...turn.map(s => h('div', { class: 'p q' }, who(s), h('p', { class: 'words' }, s.say || 'It is your turn.'), h('div', { class: 'btns' }, h('button', { class: 'b', onclick: () => openSession(s) }, s.asks_you ? 'Reply' : 'Read it'), h('button', { class: 'b', onclick: () => { A.remember('seen:' + s.key, Math.ceil(s.last)); render(); } }, 'Not now')))),
     ...down.map(m => h('div', { class: 'p q' }, h('h3', null, `${m.name} is not connected`), h('p', { class: 'words' }, (m.error || 'No answer yet.') + ' Its sessions keep running. I keep trying.'))),
     !n && !turn.length && !wrong.length && !down.length && A.loaded && h('p', null, A.sessions.length ? 'You have seen everything. New answers show up here.' : 'Start a session, and what it needs from you shows up here.'),
@@ -119,7 +124,7 @@ const desk = {
     const s = A.session(key), root = $('#talk');
     if (!s) { root.replaceChildren(h('div', { class: 'empty' }, h('h1', null, 'No session is open'), h('p', null, 'Start one, or pick one from the list.'))); $('#side').replaceChildren(); marks.delete(root); return; }
     if (!this.view) {
-      this.head = h('div', { class: 'top' }); this.talk = talks.open(s.machine, s.id); this.view = new View(this.talk); this.box = composer(key, this.view);
+      this.head = h('div', { class: 'top' }); this.talk = talks.open(s.machine, s.id); this.view = new View(this.talk, { back: e => back(A.session(key), e) }); this.box = composer(key, this.view);
       this.talk.addEventListener('change', this.change = () => this.side());
       root.replaceChildren(this.head, this.view.box, this.box.root);
       this.view.bottom();
@@ -210,6 +215,17 @@ async function move(s) {
   toast('Changing the account…');
   A.call('takeover', s, { sure: true, profile }).then(() => toast('It goes on with the other account.')).catch(trouble);
 }
+async function back(s, e) {
+  const text = 'A new session opens with the conversation up to this point, and your message ready to change. This session stays as it is.', repo = s.tool === 'claude';
+  const how = await sure({ title: 'Go back to before this message?', text, ...(repo ? { options: [['', 'Leave the files as they are now'], ['copy', 'Use a separate copy of the code, as it was committed then']] } : {}), yes: 'Go back' });
+  if (how === null) return;
+  toast('Going back…');
+  try {
+    const got = await A.call('fork', s, { entry: e.id, copy: how === 'copy', profile: s.profile || '' }), key = s.machine + '/' + got.session;
+    if (got.text) A.remember('draft:' + key, got.text);
+    openSession(A.by.get(key) || { ...s, key, id: got.session, title: s.title + ' (from an earlier point)', state: 'working', doing: 'Starting', since: A.now(), last: A.now(), write: true, helpers: [], ask: null, note: '', window: '', attach: '' });
+  } catch (x) { trouble(x); }
+}
 async function takeover(s) {
   const busy = s.state === 'working' || s.state === 'command';
   if (!await sure({ title: 'Take this session over?', text: `${busy ? 'It is working, and that stops now. ' : ''}Claude ends in the terminal where it runs, and the same conversation goes on here. From then on it survives any disconnect, and you can write to it from every computer.`, yes: 'Take it over' })) return;
@@ -222,23 +238,40 @@ async function takeover(s) {
 function composer(key, view) {
   const text = h('textarea', { id: 'reply', rows: 1, 'aria-label': 'Reply', value: A.memory['draft:' + key] || '' }), wrong = h('p', { class: 'trouble', role: 'alert' });
   const halt = h('button', { class: 'b', type: 'button', onclick: () => A.call('key', A.session(key), { key: 'escape' }).catch(trouble) }, 'Stop'), go_ = h('button', { class: 'b holo', type: 'button', onclick: () => send() }, 'Send');
-  const root = h('div', { class: 'box' }), me = { root, sending: [], close };
+  const root = h('div', { class: 'box' }), me = { root, sending: [], close }, shots = h('div', { class: 'shots' });
+  let pics = [];
+  const show = () => shots.replaceChildren(...pics.map(p => h('button', { type: 'button', title: 'Remove this picture', onclick: () => { pics = pics.filter(x => x !== p); show(); } }, h('img', { src: p.url, alt: 'Picture to send' }))));
+  async function add(files) {
+    for (const f of [...files].filter(f => /^image\/(png|jpeg|gif|webp)$/.test(f.type)).slice(0, 5)) {
+      if (f.size > 9e6) { trouble(new Error('That picture is too large. 9 MB is the most.')); continue; }
+      const p = { url: await new Promise(r => { const x = new FileReader(); x.onload = () => r(x.result); x.readAsDataURL(f); }) };
+      pics.push(p); show();
+      p.name = fetch('/api/paste?machine=' + encodeURIComponent(A.session(key).machine), { method: 'POST', body: f }).then(r => r.json()).then(r => { if (r.error) throw new Error(r.error); return r.ok.name; });
+      p.name.catch(x => { pics = pics.filter(o => o !== p); show(); trouble(x); });
+    }
+  }
+  text.addEventListener('paste', e => { const f = e.clipboardData?.files; if (f?.length) { e.preventDefault(); add(f); } });
+  root.addEventListener('dragover', e => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); root.classList.add('over-it'); } });
+  root.addEventListener('dragleave', () => root.classList.remove('over-it'));
+  root.addEventListener('drop', e => { root.classList.remove('over-it'); if (e.dataTransfer.files.length) { e.preventDefault(); add(e.dataTransfer.files); } });
   let saved = text.value, timer, kind, noted;
   const save = () => { clearTimeout(timer); if (text.value !== saved) { saved = text.value; A.remember('draft:' + key, saved || null); } };
   text.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(save, 700); });
   text.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });
   async function send() {
-    const words = text.value.trim(), s = A.session(key);
-    if (!words) return;
-    wrong.textContent = ''; text.value = '';
-    const x = { text: words, at: Date.now() };
+    const words = text.value.trim(), s = A.session(key), mine = pics;
+    if (!words && !mine.length) return;
+    if (mine.length && s.state === 'closed') { wrong.textContent = 'Open the session again first, then send the picture.'; return; }
+    wrong.textContent = ''; text.value = ''; pics = []; show();
+    const x = { text: words || 'A picture', at: Date.now() };
     me.sending.push(x); view.stick = true; desk.update();
     try {
       if (s.state === 'closed') { await A.call('reopen', s, { text: words, profile: s.profile || '' }); A.past.set(key, { ...s, state: 'working', doing: 'Opening it again', since: A.now() }); }
-      else await A.call('send', s, { text: words });
+      else await A.call('send', s, { text: words, pictures: await Promise.all(mine.map(p => p.name)) });
       save();
+      if (!words) drop(x);
     } catch (e) {
-      wrong.textContent = e.message; drop(x);
+      wrong.textContent = e.message; drop(x); pics = [...mine, ...pics]; show();
       text.value = text.value ? words + '\n' + text.value : words;
       save();
     }
@@ -253,7 +286,7 @@ function composer(key, view) {
     const now = !m.up ? 'away' : s.state === 'closed' ? 'closed' : s.write ? 'write' : 'plain';
     if (now !== kind) {
       kind = now;
-      root.replaceChildren(...(now === 'plain' ? [h('p', null, 'This session runs in a plain terminal, so it can only be read here.'), h('button', { class: 'b holo', onclick: () => takeover(A.session(key)) }, 'Take it over')] : [text, h('div', { class: 'btns', style: 'margin:0' }, halt, go_), wrong]));
+      root.replaceChildren(...(now === 'plain' ? [h('p', null, 'This session runs in a plain terminal, so it can only be read here.'), h('button', { class: 'b holo', onclick: () => takeover(A.session(key)) }, 'Take it over')] : [shots, text, h('div', { class: 'btns', style: 'margin:0' }, halt, go_), wrong]));
       if (now === 'write') requestAnimationFrame(() => document.activeElement === B && text.focus());
     }
     halt.hidden = !(s.state === 'working' || s.state === 'command') || now !== 'write';
@@ -329,7 +362,7 @@ function alert_(s, title, body) {
 link.addEventListener('state', ({ detail: { state, now } }) => {
   const before = A.by;
   A.skew = now - Date.now() / 1000;
-  Object.assign(A, { machines: state.machines, links: state.links, projects: state.projects, accounts: state.accounts });
+  Object.assign(A, { clashes: state.clashes || [], machines: state.machines, links: state.links, projects: state.projects, accounts: state.accounts });
   A.sessions = state.sessions.map(s => ({ ...s, key: s.machine + '/' + s.id, quiet: s.state === 'turn' && now - s.last > 86400 }));
   A.by = new Map(A.sessions.map(s => [s.key, s]));
   for (const [k, s] of before) if (!A.by.has(k)) {
@@ -419,7 +452,7 @@ setInterval(render, 20000);
 
 sky($('#sky'));
 const holo = new Holo($('#holo'), {
-  look: () => ({ machines: A.machines, sessions: A.sessions, links: A.links, view: B.dataset.view === 'wait' ? 'login' : B.dataset.view, calm: B.classList.contains('calm'), still: still.matches, now: A.now() }),
+  look: () => ({ machines: A.machines, sessions: A.sessions, links: A.links, clashes: A.clashes, view: B.dataset.view === 'wait' ? 'login' : B.dataset.view, calm: B.classList.contains('calm'), still: still.matches, now: A.now() }),
   space: () => { const r = $('#stage').getBoundingClientRect(); return r.width ? { x: r.left, y: r.top, w: r.width, h: r.height } : { x: 300, y: 60, w: innerWidth - 300, h: innerHeight - 60 }; },
   pick: s => openSession(s), label: s => [s.title.length > 34 ? s.title.slice(0, 33) + '…' : s.title, `${s.project}, ${status(s)}`],
 });

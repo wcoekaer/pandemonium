@@ -9,7 +9,7 @@ export function h(tag, props, ...children) {
     if (k === 'class') e.className = v;
     else if (k === 'data') Object.assign(e.dataset, v);
     else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
-    else if (k in e && typeof v !== 'string') e[k] = v;
+    else if (k in e && (typeof v !== 'string' || k === 'value' && tag === 'textarea')) e[k] = v;
     else e.setAttribute(k, v === true ? '' : v);
   }
   e.append(...children.flat(9).filter(c => c !== null && c !== undefined && c !== false).map(c => c instanceof Node ? c : String(c)));

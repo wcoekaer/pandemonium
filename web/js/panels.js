@@ -1,10 +1,11 @@
 // What opens on top: starting sessions, accounts, settings, jumping, and short questions.
 import { $, h, svg, glyph, ago, clock, store } from './util.js';
 import { A, go, openSession, toast, trouble, left, calm, place, status } from './app.js';
+import { log, newKey } from './log.js';
 
 const over = $('#over');
 let closing = null;
-function open(node, { closed, focus } = {}) {
+export function open(node, { closed, focus } = {}) {
   close();
   const back = document.activeElement;
   over.replaceChildren(node); over.className = 'over open';
@@ -19,7 +20,7 @@ addEventListener('keydown', e => {
   if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
   if (e.key === 'Tab') { const all = [...over.querySelectorAll('button,input,textarea,select,a[href]')].filter(x => !x.disabled && x.offsetParent), i = all.indexOf(document.activeElement); if (e.shiftKey ? i <= 0 : i === all.length - 1) { e.preventDefault(); all.at(e.shiftKey ? -1 : 0)?.focus(); } }
 }, true);
-const shut = () => h('button', { class: 'x', onclick: close }, 'Close');
+export const shut = () => h('button', { class: 'x', onclick: close }, 'Close');
 
 // ---- a short question; resolves to true, a text, or null ----
 
@@ -47,24 +48,46 @@ const split = t => t.toLowerCase().split(/\s+/).filter(Boolean);
 // ---- jump anywhere ----
 
 export function jump() {
-  const field = h('input', { type: 'search', placeholder: 'Jump to a session, open or closed', 'aria-label': 'Jump to a session' }), found = h('div', { class: 'found', role: 'listbox' });
-  const actions = [['New session', () => launch()], ['Bridge', () => go('bridge')], ['Side by side', () => go('wall')], ['Accounts and budget', () => accounts()], ['Settings', () => settings()]];
-  let old = [], at = 0, rows = [];
+  const field = h('input', { type: 'search', placeholder: 'Jump to a session, or find what was said', 'aria-label': 'Jump to a session, or find what was said' }), found = h('div', { class: 'found', role: 'listbox' });
+  const actions = [['New session', () => launch()], ['Bridge', () => go('bridge')], ['Side by side', () => go('wall')], ['Accounts and budget', () => accounts()], ['What happened', () => log()], ['Settings', () => settings()]];
+  let old = [], at = 0, rows = [], said = { text: '', found: [], back: new Map(), busy: 0 }, timer;
   const draw = () => {
     const words = split(field.value);
     const live = A.sessions.filter(s => matches(s, words)).sort((a, b) => (b.state === 'asks') - (a.state === 'asks') || b.last - a.last), past = words.length ? old.filter(s => matches(s, words)).slice(0, 20) : [];
     rows = [...live, ...past].map(s => line(s, () => { close(); openSession(s); }));
     rows.push(...actions.filter(([n]) => words.every(w => n.toLowerCase().includes(w))).map(([n, f]) => h('button', { onclick: () => { close(); f(); } }, h('span'), h('b', null, n))));
+    const n = rows.length, more = said.text === field.value ? said : null, nodes = [...rows];
+    if (more && (more.found.length || more.busy || more.back.size)) {
+      nodes.push(h('h3', null, more.busy ? 'Said in conversations, still looking…' : more.found.length ? 'Said in conversations' : 'Nobody said that in the newest conversations'));
+      for (const s of more.found) { const x = s.hits[0], b = h('button', { onclick: () => { close(); openSession(A.by.get(s.key) || s, { find: x?.id }); } }, glyph(s.tool), h('span', null, h('b', null, s.title), h('small', null, `${place(s)}. ${x ? (x.who === 'you' ? 'You: ' : '') + x.text : ''}`)), h('em', null, (ago(A.now() - s.last) + ' ago').replace('now ago', 'now'))); rows.push(b); nodes.push(b); }
+      if (!more.busy) for (const [id, back] of more.back) nodes.push(h('p', { class: 'none' }, `${A.machine(id).name}: looked at everything since ${clock(back)}. `, h('button', { class: 'more', onclick: () => seek(id, back) }, 'Look further back')));
+    } else if (!n) nodes.push(h('p', { class: 'none' }, field.value.trim().length > 2 ? 'Nothing by that name. Looking at what was said…' : 'Nothing by that name.'));
     at = 0; mark();
-    found.replaceChildren(...(rows.length ? rows : [h('p', { class: 'none' }, 'Nothing by that name.')]));
+    found.replaceChildren(...nodes);
+  };
+  // What was said: each machine answers when it is done, so a slow one does not hold up the others.
+  const seek = (only, before) => {
+    const text = field.value;
+    if (!only) said = { text, found: [], back: new Map(), busy: 0 };
+    const mine = said;
+    for (const m of A.machines.filter(m => m.up && (!only || m.id === only))) {
+      mine.busy++; mine.back.delete(m.id);
+      A.link.ask('search', { text, machine: m.id, before }).then(r => {
+        mine.found.push(...r.found.map(s => ({ helpers: [], ask: null, write: true, model: '', context: 0, state: 'closed', ...s, key: s.machine + '/' + s.id })).filter(s => !mine.found.some(o => o.key === s.key)));
+        mine.found.sort((a, b) => b.last - a.last);
+        for (const p of r.partly) if (p.back) mine.back.set(m.id, p.back);
+      }).catch(() => {}).finally(() => { mine.busy--; if (mine === said && root.isConnected) draw(); });
+    }
+    draw();
   };
   const mark = () => rows.forEach((r, i) => { r.setAttribute('aria-selected', i === at); if (i === at && r.isConnected) r.scrollIntoView({ block: 'nearest' }); });
-  field.addEventListener('input', draw);
+  field.addEventListener('input', () => { draw(); clearTimeout(timer); if (field.value.trim().length > 2) timer = setTimeout(seek, 450); });
   field.addEventListener('keydown', e => {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); at = (at + (e.key === 'ArrowDown' ? 1 : -1) + rows.length) % (rows.length || 1); mark(); }
     if (e.key === 'Enter') { e.preventDefault(); rows[at]?.click(); }
   });
-  open(h('div', { class: 'p live', style: 'width:min(680px,94vw);align-self:start;margin-top:12vh;padding:18px 20px' }, field, found), { focus: field });
+  const root = h('div', { class: 'p live', style: 'width:min(720px,94vw);align-self:start;margin-top:12vh;padding:18px 20px' }, field, found);
+  open(root, { focus: field, closed: () => clearTimeout(timer) });
   draw();
   closedOnes().then(x => { old = x; if (field.value) draw(); }, () => {});
 }
@@ -149,6 +172,14 @@ export function launch({ text = '' } = {}) {
 
 export const whoIs = a => (a.name || 'Not signed in') + (a.profile ? `, ${a.profile}` : '') + (a.id && a.windows.length ? `, ${Math.round(left(a))}% left` : '');
 
+// When it runs out, if it goes on as it did since the last reset.
+function pace(a, w) {
+  const m = w.label.match(/(\d+)?\s*(hour|day|week)/), len = m ? (+m[1] || 1) * { hour: 3600, day: 86400, week: 604800 }[m[2]] : 0, spent = (a.at || 0) - (w.resets - len);
+  if (!len || !w.resets || w.used < 3 || spent < len * .04) return '';
+  const out = a.at + (100 - w.used) * spent / w.used;
+  return out < w.resets ? h('span', { class: 'soon' }, w.used >= 100 ? `Used up until ${clock(w.resets)}` : `At this pace empty ${clock(out)}, resets ${clock(w.resets)}`) : `Lasts until it resets ${clock(w.resets)}`;
+}
+
 function core(a, i, where) {
   const v = a.windows.length ? left(a) / 100 : 0, c = a.tool === 'claude' ? '#ff7a3d' : '#7f8cff', top = 190 - 150 * v, id = 'core' + i;
   const tight = a.windows.filter(w => !w.resets || w.resets > A.now()).sort((x, y) => y.used - x.used)[0];
@@ -157,7 +188,7 @@ function core(a, i, where) {
   return h('div', { class: 'core' + (where ? '' : ' away') }, svg('svg', { viewBox: '0 0 160 210', role: 'img', 'aria-label': Math.round(v * 100) + '% left' }, svg('defs', {}, svg('linearGradient', { id, x1: 0, x2: 1 }, stop(0, .25), stop(.5, 1), stop(1, .25))),
     svg('path', { d: 'M34 34v152a46 13 0 0 0 92 0V34', fill: '#ffffff08', stroke: '#35536a' }), svg('path', { d: `M34 ${top}V186a46 13 0 0 0 92 0V${top}z`, fill: `url(#${id})`, opacity: .8 }), ring(top, 46, 13, { fill: c }), ring(top, 30, 8, { fill: '#fff', opacity: .55 }), ring(34, 46, 13, { fill: 'none', stroke: '#5d879f' }),
     ...[70, 106, 142].map(y => svg('path', { d: `M34 ${y}a46 13 0 0 0 92 0`, fill: 'none', stroke: '#ffffff30' })), label),
-  h('h2', null, a.name), h('p', null, (a.tool === 'claude' ? 'Claude' : 'Codex') + (a.plan ? ' ' + a.plan : '')), h('p', null, tight ? `${tight.label}, resets ${clock(tight.resets)}` : a.windows.length ? 'Reset since you last used it' : 'No figures yet'), h('p', null, where ? 'In use on ' + where : 'Last seen ' + (a.at ? clock(a.at) : 'a while ago')));
+  h('h2', null, a.name), h('p', null, (a.tool === 'claude' ? 'Claude' : 'Codex') + (a.plan ? ' ' + a.plan : '')), h('p', null, tight ? pace(a, tight) || `${tight.label}, resets ${clock(tight.resets)}` : a.windows.length ? 'Reset since you last used it' : 'No figures yet'), h('p', null, where ? 'In use on ' + where : 'Last seen ' + (a.at ? clock(a.at) : 'a while ago')));
 }
 
 export function accounts() {
@@ -236,10 +267,10 @@ export function settings() {
   const notify = !A.native && window.Notification && Notification.permission !== 'granted' && h('button', { class: 'b', onclick: () => Notification.requestPermission().then(p => { toast(p === 'granted' ? 'This computer now tells you when an agent needs you.' : 'The browser said no. You can allow it in its settings.'); settings(); }) }, 'Notify me on this computer');
   const quiet = h('button', { class: 'b', onclick: () => { const on = !document.body.classList.contains('calm'); calm(on); A.remember('calm', on || null); quiet.textContent = on ? 'Bring the effects back' : 'Calm the effects'; } }, document.body.classList.contains('calm') ? 'Bring the effects back' : 'Calm the effects');
   const keys = [['⌘K', 'Jump to a session'], ['⌘J', 'Conversation or terminal'], [A.native ? '⌘N' : '⌥N', 'New session'], ['⌥1  ⌥2  ⌥3', 'Bridge, session, side by side'], ['⏎  ⇧⏎', 'Send, new line']];
-  root.append(shut(), h('h1', null, 'Settings'), h('div', { class: 'btns', style: 'margin:18px 0' }, quiet, notify, A.app && !A.native && h('a', { class: 'b', href: '/app.zip' }, 'Get the Mac app'), h('a', { class: 'b', href: '/pandemonium.crt' }, 'Get the certificate')),
-    h('div', { class: 'pick', style: 'grid-template-columns:1fr 1.6fr' }, h('div', null, h('h2', null, 'Keys'), keys.map(([k, n]) => h('div', { class: 'kv' }, h('span', null, n), h('b', null, k)))), h('div', null, h('h2', null, 'Signed-in computers'), list)),
+  root.append(shut(), h('h1', null, 'Settings'), h('div', { class: 'btns', style: 'margin:18px 0' }, quiet, notify, A.app && !A.native && h('a', { class: 'b', href: '/app.zip' }, 'Get the Mac app'), h('a', { class: 'b', href: '/pandemonium.crt' }, 'Get the certificate'), h('button', { class: 'b', onclick: () => log() }, 'What happened'), h('button', { class: 'b', onclick: () => newKey() }, 'New key for a script')),
+    h('div', { class: 'pick', style: 'grid-template-columns:1fr 1.6fr' }, h('div', null, h('h2', null, 'Keys'), keys.map(([k, n]) => h('div', { class: 'kv' }, h('span', null, n), h('b', null, k)))), h('div', null, h('h2', null, 'Signed-in computers and keys'), list)),
     h('div', { class: 'fire' }, h('span', null, `Pandemonium ${A.version}, signed in as ${A.user}`), h('button', { class: 'b', style: 'font-size:15px', onclick: () => fetch('/api/logout', { method: 'POST' }).catch(trouble) }, 'Sign out here')));
-  const draw = () => A.link.ask('devices').then(r => list.replaceChildren(...r.devices.map(d => h('div', { class: 'host', style: 'grid-template-columns:minmax(0,1fr) auto' }, h('span', null, h('b', null, d.name), h('small', { style: 'display:block;color:var(--dim)' }, `${d.id === r.this ? 'This one' : 'Last seen ' + clock(d.seen)}${d.address ? ', ' + d.address : ''}`)),
-    d.id !== r.this && h('button', { class: 'b', onclick: () => A.link.ask('sign_off', { device: d.id }).then(() => { toast('Signed out.'); draw(); }).catch(trouble) }, 'Sign out'))))).catch(e => list.replaceChildren(h('p', { class: 'bad' }, e.message)));
+  const draw = () => A.link.ask('devices').then(r => list.replaceChildren(...r.devices.map(d => h('div', { class: 'host', style: 'grid-template-columns:minmax(0,1fr) auto' }, h('span', null, h('b', null, d.name), h('small', { style: 'display:block;color:var(--dim)' }, `${d.id === r.this ? 'This one' : d.kind === 'key' ? { look: 'Key, only looks', work: 'Key, works with sessions', all: 'Key for everything with sessions' }[d.may || 'look'] + ', last used ' + clock(d.seen) : 'Last seen ' + clock(d.seen)}${d.address ? ', ' + d.address : ''}`)),
+    d.id !== r.this && h('button', { class: 'b', onclick: () => A.link.ask('sign_off', { device: d.id }).then(() => { toast(d.kind === 'key' ? 'The key is gone.' : 'Signed out.'); draw(); }).catch(trouble) }, d.kind === 'key' ? 'Delete' : 'Sign out'))))).catch(e => list.replaceChildren(h('p', { class: 'bad' }, e.message)));
   open(root); draw();
 }
