@@ -8,7 +8,7 @@ const THEME = { background: '#010304', foreground: '#d5ebe6', cursor: '#8ff5dc',
   blue: '#7f8cff', magenta: '#d68cff', cyan: '#8ff5dc', white: '#eaf6f4', brightBlack: '#6f868e', brightRed: '#ff8095', brightGreen: '#a9f0c6', brightYellow: '#fff0a0', brightBlue: '#a9b2ff', brightMagenta: '#e6b8ff', brightCyan: '#c5fff0', brightWhite: '#ffffff' };
 
 export class Shell {
-  constructor(machine, session, { flip }) {
+  constructor(machine, session) {
     Object.assign(this, { machine, session, tries: 0, open: true });
     this.note = h('p', { class: 'termnote', role: 'status' }, 'Opening the terminal…');
     this.screen = h('div', { class: 'screen' });
@@ -16,7 +16,7 @@ export class Shell {
     this.x = new Terminal({ theme: THEME, fontFamily: '"Martian Mono", ui-monospace, Menlo, monospace', fontSize: 13, lineHeight: 1.25, cursorBlink: true, scrollback: 0, macOptionIsMeta: true, allowProposedApi: true });
     this.fit = new FitAddon();
     this.x.loadAddon(this.fit);
-    this.x.attachCustomKeyEventHandler(e => { if (e.type === 'keydown' && (e.metaKey || e.ctrlKey && e.shiftKey) && e.key.toLowerCase() === 'j') { flip(); return false; } return true; });
+    this.x.attachCustomKeyEventHandler(e => !(e.metaKey && /^Key[JKN]$/.test(e.code)));      // the page's own shortcuts
     this.x.onData(d => this.send(new TextEncoder().encode(d)));
     this.x.onBinary(d => this.send(Uint8Array.from(d, c => c.charCodeAt(0))));
     this.x.onResize(({ cols, rows }) => { if (this.ws?.readyState === 1) this.ws.send(JSON.stringify({ cols, rows })); });

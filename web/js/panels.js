@@ -92,7 +92,7 @@ export function launch({ text = '' } = {}) {
   const folders = () => {
     const seen = new Map(), add = (cwd, project, at) => { if (cwd && !seen.has(cwd)) seen.set(cwd, [project, at]); };
     for (const f of A.machine(pick.machine).folders) add(f, f.split('/').pop(), Infinity);
-    for (const s of [...A.sessions, ...old].filter(s => s.machine === pick.machine && !/^\/(private\/)?(tmp|var)\//.test(s.folder)).sort((a, b) => b.last - a.last)) add(s.folder, s.project, s.last);
+    for (const s of [...A.sessions, ...old].filter(s => s.machine === pick.machine && !/^(\/(private\/)?(tmp|var)\/|~\/\.)/.test(s.folder)).sort((a, b) => b.last - a.last)) add(s.folder, s.project, s.last);
     return [...seen].slice(0, 14);
   };
   const option = (on, label, small, onclick, more) => h('button', { 'aria-pressed': String(on), onclick, ...more }, label, small && h('small', null, small));
@@ -107,7 +107,7 @@ export function launch({ text = '' } = {}) {
     const models = pick.tool === 'claude' ? CLAUDE : [['', 'Its default model'], ...m.models.map(x => [x.id, x.name])];
     body.replaceChildren(h('div', { class: 'pick' },
       h('div', null, h('h2', null, 'Machine'), A.machines.map(x => option(x.id === pick.machine, x.name, x.up ? `load ${Math.round(100 * x.load)}%, ${A.sessions.filter(s => s.machine === x.id).length} open` : 'not connected', () => { folder.value = ''; set({ machine: x.id, cwd: '' }); }, { disabled: !x.up }))),
-      h('div', null, h('h2', null, 'Folder'), h('div', { class: 'many' }, list.map(([cwd, project]) => option(!folder.value && cwd === pick.cwd, project, cwd, () => { folder.value = ''; set({ cwd }); }))), folder, known),
+      h('div', null, h('h2', null, 'Folder'), h('div', { class: 'many' }, list.map(([cwd, [project]]) => option(!folder.value && cwd === pick.cwd, project, cwd, () => { folder.value = ''; set({ cwd }); }))), folder, known),
       h('div', null, h('h2', null, 'Agent'), [['claude', 'Claude', can.claude ? 'Claude Code, in tmux' : m.claude ? 'tmux is not installed there' : 'not installed there'], ['codex', 'Codex', can.codex ? 'in its own service' : 'its service does not run there']].map(([id, n, d]) => option(pick.tool === id, n, d, () => set({ tool: id, model: '' }), { disabled: !can[id] })),
         h('select', { 'aria-label': 'Model', onchange: e => { pick.model = e.target.value; } }, models.map(([id, n]) => h('option', { value: id, selected: id === pick.model }, n)))),
       h('div', null, h('h2', null, 'Rules'), RULES[pick.tool].map(([id, n, d]) => option(pick.mode === id, n, d, () => set({ mode: id }))))),
@@ -148,7 +148,7 @@ function core(a, i, where) {
   const v = left(a) / 100, c = a.tool === 'claude' ? '#ff7a3d' : '#7f8cff', top = 190 - 150 * v, id = 'core' + i;
   const tight = a.windows.filter(w => !w.resets || w.resets > A.now()).sort((x, y) => y.used - x.used)[0];
   const stop = (o, a_) => svg('stop', { offset: o, 'stop-color': c, 'stop-opacity': a_ }), ring = (y, r, ry, more) => svg('ellipse', { cx: 80, cy: y, rx: r, ry, ...more });
-  const label = svg('text', { x: 80, y: v > .45 ? 166 : 126, 'text-anchor': 'middle', fill: '#fff', style: 'font:700 30px Saira,sans-serif;paint-order:stroke;stroke:#04060b;stroke-width:5px' }, a.windows.length ? Math.round(v * 100) + '%' : '?');
+  const label = svg('text', { x: 80, y: v > .55 ? 166 : top - 22, 'text-anchor': 'middle', fill: '#fff', style: 'font:700 30px Saira,sans-serif;paint-order:stroke;stroke:#04060b;stroke-width:5px' }, a.windows.length ? Math.round(v * 100) + '%' : '?');
   return h('div', { class: 'core' + (where ? '' : ' away') }, svg('svg', { viewBox: '0 0 160 210', role: 'img', 'aria-label': Math.round(v * 100) + '% left' }, svg('defs', {}, svg('linearGradient', { id, x1: 0, x2: 1 }, stop(0, .25), stop(.5, 1), stop(1, .25))),
     svg('path', { d: 'M34 34v152a46 13 0 0 0 92 0V34', fill: '#ffffff08', stroke: '#35536a' }), svg('path', { d: `M34 ${top}V186a46 13 0 0 0 92 0V${top}z`, fill: `url(#${id})`, opacity: .8 }), ring(top, 46, 13, { fill: c }), ring(top, 30, 8, { fill: '#fff', opacity: .55 }), ring(34, 46, 13, { fill: 'none', stroke: '#5d879f' }),
     ...[70, 106, 142].map(y => svg('path', { d: `M34 ${y}a46 13 0 0 0 92 0`, fill: 'none', stroke: '#ffffff30' })), label),
@@ -164,7 +164,7 @@ export function accounts() {
     root.replaceChildren(shut(), h('h1', null, 'Accounts and budget'), h('div', { class: 'cores' }, list.map((a, i) => core(a, i, use.get(a.tool + ':' + a.id)?.join(', ')))),
       h('div', { class: 'hosts' }, A.machines.flatMap(m => ['claude', 'codex'].filter(t => m[t] || m.accounts.some(a => a.tool === t && a.id)).map(t => {
         const a = m.accounts.find(x => x.tool === t && x.id), name = t === 'claude' ? 'Claude' : 'Codex';
-        return h('div', { class: 'host' }, h('b', null, `${name} on ${m.name}`), h('span', null, a ? a.name : 'Nobody is signed in'), h('div', { class: 'btns' }, h('button', { class: 'b holo', disabled: !m.up, onclick: () => signIn(m, t, a) }, a ? 'Switch account' : 'Sign in'), a && h('button', { class: 'b', disabled: !m.up, onclick: () => signOut(m, t, a) }, 'Sign out')));
+        return h('div', { class: 'host' }, h('b', null, `${name} on ${m.name}`), h('span', null, a ? a.name : 'Nobody is signed in'), h('div', { class: 'btns' }, h('button', { class: a ? 'b' : 'b holo', disabled: !m.up, onclick: () => signIn(m, t, a) }, a ? 'Switch account' : 'Sign in'), a && h('button', { class: 'b', disabled: !m.up, onclick: () => signOut(m, t, a) }, 'Sign out')));
       }))), h('p', { class: 'none', style: 'margin-top:14px' }, 'The figures are the last ones each tool wrote down. Switching signs that one machine in to another account.'));
   };
   draw(); open(root);

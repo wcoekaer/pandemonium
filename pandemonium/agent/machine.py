@@ -98,6 +98,8 @@ class Machine:
         t = self.claude.transcript(sid)
         if t:
             t.follow()
+            if sid not in self.watched:
+                t.fresh = {}
         r = t.reader if t else None
         p = self.procs[d["pid"]]
         pane = next((x for x in self.panes if x["tty"] == p["tty"]), None)
@@ -229,7 +231,7 @@ class Machine:
         t = self.claude.transcript(sid)
         if not t:
             return {"entries": [], "more": False}               # just started: nothing is written yet
-        t.follow()
+        t.news()
         return {"entries": t.recent(), "more": bool(t.start) or len(t.reader.order) > 200}
 
     async def older(self, sid, before, start=None):
@@ -255,7 +257,7 @@ class Machine:
             if sid not in self.claude.held and not self.claude.path(sid):
                 continue
             t = self.claude.transcript(sid)
-            changed = t.follow() if t else []
+            changed = t.news() if t else []
             if changed:
                 out.append((sid, changed))
         return out
@@ -344,9 +346,9 @@ class Machine:
         elif mode:
             command += ["--permission-mode", MODES.get(mode, mode)]
         window = "claude-" + sid[:8]
-        for p in self.panes:
+        for p in await self.mux.panes():
             if p["own"] and p["name"] == window:        # left over from a start that failed
-                await self.mux.kill(p)
+                await self.close_window(p)
         await self.mux.start(window, cwd, command + list(extra))
         self.started[sid] = {"window": window, "cwd": cwd, "at": time.time(), "title": title or T.line(words, 60) or "New session"}
         if words.strip():
@@ -413,12 +415,15 @@ class Machine:
             if s["pid"]:
                 await self.end(s["pid"])
             if pane and pane["own"]:
-                try:
-                    await self.mux.kill(pane)
-                except Refused:
-                    pass                                # it ended together with Claude
+                await self.close_window(pane)
             self.started.pop(sid, None)
         self.wake.set()
+
+    async def close_window(self, pane):
+        try:
+            await self.mux.kill(pane)
+        except Refused:
+            pass                                        # it ended together with Claude
 
     async def rename(self, sid, title):
         title = T.line(title, 80)
@@ -517,7 +522,8 @@ class Machine:
             if not pane:                                        # it ended without an error
                 return {"account": self.claude.account(), "before": before}
             if pane["dead"]:
-                said = T.line(await self.mux.capture(pane), 300)
+                rows = [x.strip() for x in screen.plain(await self.mux.capture(pane)).splitlines() if x.strip()]
+                said = T.line(" ".join(x for x in rows[-4:] if not re.search(r"^Pane is dead|https://|^Paste code", x)), 300)
                 await self.cancel_sign_in("claude")
                 raise Refused(said or "The sign-in failed.")
         raise Refused("No answer to the code yet.")

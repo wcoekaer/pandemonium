@@ -143,7 +143,7 @@ const desk = {
     if (on && !this.shell) {
       const { Shell } = await import('./term.js');
       if (B.dataset.mode !== 'terminal' || this.shell || !this.view) return;
-      this.shell = new Shell(s.machine, s.id, { flip });
+      this.shell = new Shell(s.machine, s.id);
       $('#talk').append(this.shell.root);
       this.shell.start();
     } else if (!on && this.shell) { this.shell.close(); this.shell = null; this.view.bottom(); }

@@ -71,11 +71,24 @@ def test_start_trust_first_message_question_and_stop(tmp_path):
         assert said(m, sid)[0] == "Hello\nthere" and "--session-id" in said(m, sid)[1] and "plan" in said(m, sid)[1]
         assert m.sessions[sid]["where"] == "tmux" and not m.first
         await until(m, lambda: m.sessions[sid]["state"] == "turn")
+        assert len((await m.watch(sid))["entries"]) == 2 and not m.news()
+        await m.send(sid, "a word")
+        await until(m, lambda: len(said(m, sid)) == 4)                     # the overview has read it already …
+        assert [e["text"][:6] for _, x in m.news() for e in x] == ["a word", "Echo: "], "… and who watches still hears of it"
+        await until(m, lambda: m.sessions[sid]["state"] == "turn")
         await m.send(sid, "ask permission")
         s = await until(m, lambda: m.sessions[sid]["ask"] and m.sessions[sid])
         assert s["state"] == "asks" and [o["label"] for o in s["ask"]["options"]] == ["Yes", "No"]
         await m.answer(sid, s["ask"]["id"], 1)
         await until(m, lambda: "You chose 1." in said(m, sid))
+        await m.stop(sid)                                               # and right back, while the list still has it
+        for _ in range(50):
+            if not [p for p in await m.mux.panes() if p["own"]]:
+                break
+            await asyncio.sleep(.05)
+        m.sessions.pop(sid, None)
+        assert m.panes and await m.reopen(sid) == sid
+        await until(m, lambda: m.sessions.get(sid, {}).get("pid"))
         await m.stop(sid)
         await until(m, lambda: not m.sessions and not [p for p in m.panes if p["own"]])
         assert [x["say"][:5] for x in m.claude.closed(set())] == ["You c"]

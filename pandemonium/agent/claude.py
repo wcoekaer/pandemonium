@@ -231,6 +231,13 @@ class Transcript:
         self.path, self.reader = path, Reader(helper)
         self.pos = self.start = None            # where following goes on; where what we hold begins
         self.mtime = 0.0
+        self.fresh = {}                         # entries not yet passed on to who watches; several readers call follow()
+
+    def news(self):
+        """The entries that are new or changed since the last call."""
+        self.follow()
+        out, self.fresh = list(self.fresh.values()), {}
+        return out
 
     def follow(self):
         """Reads what was added. Returns the entries that are new or changed."""
@@ -260,6 +267,7 @@ class Transcript:
                 self.pos += end
                 f.seek(self.pos)
         latest = {e["id"]: e for e in out}
+        self.fresh.update(latest)
         return list(latest.values())
 
     def recent(self, most=200):

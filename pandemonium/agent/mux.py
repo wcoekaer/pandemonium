@@ -90,7 +90,14 @@ class Mux:
         # Options are for a whole server, which may not be running yet, so they travel with the first session.
         args = ["start-server", ";"] + args + ["new-session", "-d", "-s", name, "-x", "160", "-y", "50", "-c", cwd,
                                                "-e", "CLAUDE_CODE_TMUX_TRUECOLOR=1", shell, "-ilc", line]
-        await self.run(*args)
+        for patience in (.3, .6, 1, 0):
+            try:
+                await self.run(*args)
+                return
+            except Refused as e:                # the server ends with its last session, and may be doing that right now
+                if not patience or not re.search(r"no server running|server exited|lost server|error connecting", str(e)):
+                    raise
+                await asyncio.sleep(patience)
 
     async def kill(self, pane):
         await self.run("kill-session", "-t", "=" + pane["name"], own=pane["own"])
