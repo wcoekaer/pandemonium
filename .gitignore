@@ -1,0 +1,18 @@
+# Private to each installation: never commit these
+config.yaml
+.env
+*.pem
+*.key
+*.crt
+devices.json
+state.json
+# Built or local
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+build/
+*.app/
+.DS_Store
+.superpowers/
+.claude/

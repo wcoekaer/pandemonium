@@ -1,0 +1,168 @@
+"""Runs Claude Code in a tmux server of its own, types into it and answers its questions.
+
+`tmux -L pandemonium attach` opens the same sessions from any shell. Sessions in your own tmux server are found as well.
+"""
+
+import asyncio
+import os
+import re
+import shlex
+import shutil
+import time
+
+from . import screen
+
+SERVER = "pandemonium"
+FIELDS = ("session_name", "pane_id", "pane_tty", "pane_pid", "pane_dead", "session_created", "session_attached", "pane_current_path")
+OPTIONS = ("set -g status off", "set -g mouse on", "set -g history-limit 50000", "set -g default-terminal screen-256color", "set -g escape-time 10",
+           "set -g focus-events on", "set -g window-size latest", "set -g remain-on-exit failed", "set -ga terminal-overrides ,*:Tc")
+PATHS = ("~/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", "~/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin")
+KEYS = {"escape": "Escape", "enter": "Enter", "up": "Up", "down": "Down", "left": "Left", "right": "Right", "tab": "Tab", "space": "Space"}
+
+
+class Refused(Exception):
+    """Something was not done, with the reason in words for the person who asked."""
+
+
+def environment():
+    """A clean environment: what the hub or a coding agent set for itself must not leak into new sessions."""
+    env = {k: v for k, v in os.environ.items() if k in ("HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "TMPDIR", "XDG_RUNTIME_DIR", "SSH_AUTH_SOCK")}
+    env.setdefault("LANG", "en_US.UTF-8")
+    old = os.environ.get("PATH", "").split(":")
+    env["PATH"] = ":".join(dict.fromkeys([os.path.expanduser(p) for p in PATHS] + [p for p in old if p.startswith("/")]))
+    env["TERM"] = "xterm-256color"
+    return env
+
+
+class Mux:
+    def __init__(self, server=SERVER):
+        self.server, self.env = server, environment()
+        self.tmux = shutil.which("tmux", path=self.env["PATH"])
+
+    async def run(self, *args, given=None, own=True):
+        """A tmux command. Returns its output, or raises Refused with what tmux said."""
+        if not self.tmux:
+            raise Refused("tmux is not installed on this machine.")
+        where = ["-L", self.server, "-f", "/dev/null"] if own else []
+        p = await asyncio.create_subprocess_exec(self.tmux, *where, *args, env=self.env, stdin=asyncio.subprocess.PIPE if given is not None else asyncio.subprocess.DEVNULL,
+                                                 stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+        try:
+            out, err = await asyncio.wait_for(p.communicate(given.encode() if given is not None else None), 10)
+        except asyncio.TimeoutError:
+            p.kill()
+            raise Refused("tmux does not answer.")
+        if p.returncode:
+            raise Refused("tmux: " + (err.decode("utf-8", "replace").strip() or "error %d" % p.returncode))
+        return out.decode("utf-8", "replace")
+
+    async def panes(self):
+        """Every tmux window on this machine, ours and your own: a list of dicts."""
+        out = []
+        for own in (True, False):
+            try:
+                text = await self.run("list-panes", "-a", "-F", "|".join("#{%s}" % f for f in FIELDS), own=own)
+            except Refused:
+                continue                        # no such server
+            for row in text.splitlines():
+                v = row.split("|", len(FIELDS) - 1)
+                if len(v) == len(FIELDS):
+                    out.append({"name": v[0], "id": v[1], "tty": v[2].replace("/dev/", ""), "pid": int(v[3] or 0), "dead": v[4] == "1",
+                                "created": int(v[5] or 0), "attached": v[6] not in ("", "0"), "cwd": v[7], "own": own})
+        return out
+
+    async def capture(self, pane, colors=False):
+        # tmux scrolls up to write "Pane is dead", which can push the reason off the screen
+        return await self.run("capture-pane", "-p", *(["-e"] if colors else []), *(["-S", "-50"] if pane["dead"] else []), "-t", pane["id"], own=pane["own"])
+
+    async def keys(self, pane, *keys):
+        await self.run("send-keys", "-t", pane["id"], *keys, own=pane["own"])
+
+    async def start(self, name, cwd, command):
+        """Runs a command in a new session, in a login shell, so that it finds what your own shell finds."""
+        cwd = os.path.expanduser(cwd)
+        if not os.path.isdir(cwd):
+            raise Refused("The folder %s does not exist." % cwd)
+        shell = self.env.get("SHELL") or "/bin/bash"
+        line = "exec " + " ".join(shlex.quote(c) for c in command)
+        args = []
+        for o in OPTIONS:
+            args += o.split(" ") + [";"]
+        # Options are for a whole server, which may not be running yet, so they travel with the first session.
+        args = ["start-server", ";"] + args + ["new-session", "-d", "-s", name, "-x", "160", "-y", "50", "-c", cwd,
+                                               "-e", "CLAUDE_CODE_TMUX_TRUECOLOR=1", shell, "-ilc", line]
+        await self.run(*args)
+
+    async def kill(self, pane):
+        await self.run("kill-session", "-t", "=" + pane["name"], own=pane["own"])
+
+    async def question(self, pane):
+        return screen.parse(await self.capture(pane))
+
+    async def until(self, check, seconds):
+        end = time.monotonic() + seconds
+        while True:
+            got = await check()
+            if got or time.monotonic() > end:
+                return got
+            await asyncio.sleep(.08)
+
+    async def send(self, pane, text):
+        """Types a message and presses Return, only when the composer is there and empty."""
+        text = re.sub(r"[\x00-\x08\x0b-\x1f\x7f]", "", text.replace("\r\n", "\n").replace("\r", "\n")).strip("\n")
+        if not text.strip():
+            raise Refused("There is nothing to send.")
+
+        async def state():
+            return screen.composer(await self.capture(pane, True))
+        now = await state()
+        if now == "text":
+            raise Refused("There is unsent text in this session's terminal. Send or clear it there first.")
+        if now is None:
+            asked = await self.question(pane)
+            raise Refused("It is asking you something. Answer that first." if asked else "A screen is open in its terminal. Close it there first.")
+        await self.run("load-buffer", "-b", "pandemonium", "-", given=text, own=pane["own"])
+        await self.run("paste-buffer", "-p", "-d", "-b", "pandemonium", "-t", pane["id"], own=pane["own"])
+
+        async def arrived():
+            return await state() == "text"
+
+        async def gone():
+            return await state() != "text"
+        if not await self.until(arrived, 3):
+            raise Refused("The message did not arrive in the terminal.")
+        await asyncio.sleep(.15)                # Claude takes a Return right after a paste for part of the paste
+        await self.keys(pane, "Enter")
+        if not await self.until(gone, 2):
+            await self.keys(pane, "Enter")
+            if not await self.until(gone, 3):
+                raise Refused("The message is in the terminal, but was not sent.")
+
+    async def answer(self, pane, ident, index):
+        """Chooses an option of the question `ident`: look, move, look again, and only then press Return."""
+        async def ready():
+            q = await self.question(pane)
+            return (q,) if not q or q["id"] != ident or q["ready"] else None
+        found = await self.until(ready, 3)
+        if found is None:
+            raise Refused("It does not take an answer now. Is there unsent text in its terminal?")
+        q = found[0]
+        if not q or q["id"] != ident:
+            raise Refused("The question has changed. Nothing was answered.")
+        if not 0 <= index < len(q["options"]):
+            raise Refused("There is no such answer.")
+        steps = index - q["at"]
+        if steps:
+            await self.keys(pane, *["Down" if steps > 0 else "Up"] * abs(steps))
+
+        async def there():
+            now = await self.question(pane)
+            return now and (now["id"] != ident or now["at"] == index) and now
+        now = await self.until(there, 2)
+        if not now or now["id"] != ident or now["at"] != index:
+            raise Refused("The question has changed. Nothing was answered.")
+        await self.keys(pane, "Enter")
+
+    async def press(self, pane, key):
+        if key not in KEYS:
+            raise Refused("That key cannot be sent.")
+        await self.keys(pane, KEYS[key])

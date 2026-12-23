@@ -1,0 +1,94 @@
+import asyncio
+import json
+import subprocess
+import sys
+
+import pytest
+
+from pandemonium import config, hub
+
+FAKE = """
+import json, sys
+print("Welcome to this server!")
+print(json.dumps({"hello": "x"}))
+print(json.dumps({"state": {"sessions": [{"id": "s1", "repo": "shop-ios", "folder": "~/git/shop-ios"}], "links": [], "load": 0.5}}), flush=True)
+sys.stdin.buffer.read(%d)
+for line in sys.stdin:
+    d = json.loads(line)
+    if d["do"] == "die": sys.exit()
+    if d["do"] == "refuse": print(json.dumps({"re": d["id"], "error": "No."}), flush=True)
+    else: print(json.dumps({"re": d["id"], "ok": {"entries": [{"id": "e", "text": d["do"]}], "more": False}}), flush=True)
+"""
+
+
+def run(work, **more):
+    async def main():
+        h = hub.Hub(config.complete(dict({"machines": [{"id": "a"}, {"id": "b"}], "projects": [{"name": "Phones", "match": ["*-ios"]}]}, **more)))
+        for x in h.links.values():
+            x.command = lambda size: [sys.executable, "-c", FAKE % size]
+        h.start()
+        try:
+            return await asyncio.wait_for(work(h), 20)
+        finally:
+            await h.stop()
+    return asyncio.run(main())
+
+
+async def until(check):
+    while not check():
+        await asyncio.sleep(.05)
+
+
+def test_the_agent_in_one_piece_starts():
+    program = hub.bundle()
+    p = subprocess.run([sys.executable, "-c", hub.START % len(program)], input=program, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=20)
+    assert json.loads(p.stdout.splitlines()[0])["hello"], p.stderr
+
+
+def test_state_projects_and_refusals():
+    async def work(h):
+        await until(lambda: len(h.state()["sessions"]) == 2)
+        s = h.state()
+        assert [m["up"] for m in s["machines"]] == [True, True] and s["sessions"][0]["project"] == "Phones"
+        with pytest.raises(hub.Trouble, match="No."):
+            await h.link("a").ask("refuse")
+        with pytest.raises(hub.Trouble, match="no such machine"):
+            h.link("zzz")
+    run(work)
+
+
+def test_a_machine_that_drops_comes_back_and_goes_on():
+    async def work(h):
+        a, got = h.link("a"), []
+        await until(lambda: a.up)
+        first = await a.watch("s1", lambda m, s, entries, again=None: got.append((m, s, entries, bool(again))))
+        assert first["entries"][0]["text"] == "watch"
+        with pytest.raises(hub.Trouble, match="lost"):
+            await a.ask("die")
+        assert not h.state()["machines"][0]["up"] and h.state()["sessions"], "what was known stays visible"
+        assert h.link("b").up
+        with pytest.raises(hub.Trouble, match="not connected"):
+            await a.ask("watch")
+        await until(lambda: got)
+        assert got[0][:2] == ("a", "s1") and got[0][3]
+    run(work)
+
+
+def test_commands_for_a_far_machine():
+    h = hub.Hub(config.complete({"machines": [{"id": "far", "ssh": "you@build.example.com", "options": ["-p", "2222"]}, {"id": "here"}]}))
+    c = h.terminal("far", ["tmux", "attach", "-t", "=it's"])
+    assert c[0] == "ssh" and "-tt" in c and "-T" not in c and c[-3:-1] == ["--", "you@build.example.com"] and c[-1].endswith("""tmux attach -t '=it'"'"'s'""")
+    assert h.terminal("here", ["tmux"]) == ["tmux"]
+
+
+@pytest.mark.parametrize("bad", [{"machines": [{"id": "A b"}]}, {"machines": [{"id": "a"}, {"id": "a"}]}, {"machines": [{"id": "a", "ssh": "-oProxyCommand=x"}]}])
+def test_bad_configuration(bad):
+    with pytest.raises(config.Problem):
+        config.complete(bad)
+
+
+def test_the_example_configuration_loads():
+    from pathlib import Path
+    c = config.load(Path(__file__).resolve().parent.parent / "config.example.yaml")
+    assert config.project(c["projects"], "app-ios", "~/git/app-ios") == "Phone apps"
+    assert config.project(c["projects"], "api", "~/work/shop/api") == "Shop" and config.project(c["projects"], "other", "~/other") == "other"

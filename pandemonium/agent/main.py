@@ -1,0 +1,145 @@
+"""The loop on each machine: JSON lines in, JSON lines out.
+
+in:   {"id": 7, "do": "send", "session": "...", "text": "..."}
+out:  {"re": 7, "ok": ...}  or  {"re": 7, "error": "why not"}
+      {"state": {...}}      when something changed
+      {"news": "session id", "entries": [...]}
+      {"tick": 1760000000}  now and then, so that the hub notices a dead connection
+"""
+
+import asyncio
+import json
+import os
+import sys
+import time
+
+from .machine import Machine
+from .mux import Refused
+
+FAST, SLOW = .4, 1.5
+
+
+class Agent:
+    def __init__(self, machine, write):
+        self.m, self.write = machine, write
+        self.told, self.ticked, self.busy = None, 0, set()
+
+    def out(self, message):
+        self.write(json.dumps(message, ensure_ascii=False, separators=(",", ":")) + "\n")
+
+    async def do(self, d):
+        m, what, sid = self.m, d.get("do"), str(d.get("session") or "")
+        if what == "watch":
+            return await m.watch(sid)
+        if what == "leave":
+            return m.watched.discard(sid)
+        if what == "older":
+            return await m.older(sid, str(d["before"]), d.get("start"))
+        if what == "send":
+            return await m.send(sid, str(d["text"]))
+        if what == "answer":
+            return await m.answer(sid, str(d["ask"]), int(d.get("option", -1)), str(d.get("text") or ""))
+        if what == "key":
+            return await m.key(sid, str(d["key"]))
+        if what == "start":
+            return {"session": await m.start(d.get("tool"), str(d.get("cwd") or ""), str(d.get("text") or ""), str(d.get("model") or ""), str(d.get("mode") or ""), str(d.get("title") or ""))}
+        if what == "reopen":
+            return {"session": await m.reopen(sid, str(d.get("model") or ""), str(d.get("mode") or ""), str(d.get("text") or ""))}
+        if what == "takeover":
+            return {"session": await m.takeover(sid, bool(d.get("sure")))}
+        if what == "stop":
+            return await m.stop(sid)
+        if what == "rename":
+            return await m.rename(sid, str(d["title"]))
+        if what == "terminal":
+            return {"command": await m.terminal(sid)}
+        if what == "closed":
+            return {"sessions": await m.closed()}
+        if what == "folders":
+            return {"folders": m.folders(str(d.get("path") or ""))}
+        if what == "sign_in":
+            return await m.sign_in(d.get("tool"))
+        if what == "sign_in_code":
+            return await m.sign_in_code(str(d["code"]))
+        if what == "sign_in_state":
+            return {"login": m.codex.login}
+        if what == "sign_in_cancel":
+            return await m.cancel_sign_in(d.get("tool"))
+        if what == "sign_out":
+            return await m.sign_out(d.get("tool"))
+        raise Refused("This version does not know how to do that.")
+
+    async def handle(self, line):
+        try:
+            d = json.loads(line)
+            ident = d["id"]
+        except (ValueError, KeyError, TypeError):
+            return
+        try:
+            self.out({"re": ident, "ok": await self.do(d)})
+        except Refused as e:
+            self.out({"re": ident, "error": str(e)})
+        except Exception as e:                          # one odd request must not end the agent
+            self.out({"re": ident, "error": "Something went wrong here (%s: %s)." % (type(e).__name__, str(e)[:200])})
+
+    def tell(self, state):
+        # The load changes all the time; it is not worth a message of its own.
+        core = json.dumps(dict(state, load=0), sort_keys=True)
+        if core != self.told or time.time() - self.ticked > 15:
+            self.out({"state": state} if core != self.told else {"tick": int(time.time()), "load": state["load"]})
+            self.told, self.ticked = core, time.time()
+
+    async def stream(self):
+        """Changes in open conversations, quickly."""
+        while True:
+            for sid, entries in self.m.news():
+                self.out({"news": sid, "entries": entries})
+            await asyncio.sleep(.15 if self.m.watched else .5)
+
+    async def look(self):
+        while True:
+            self.m.wake.clear()
+            started = time.monotonic()
+            try:
+                await self.m.look()
+                self.tell(self.m.state())
+            except Exception as e:
+                self.out({"trouble": "%s: %s" % (type(e).__name__, str(e)[:300])})
+            quick = self.m.watched or self.m.first or self.m.started
+            try:
+                await asyncio.wait_for(self.m.wake.wait(), max(FAST if quick else SLOW, 4 * (time.monotonic() - started)))
+                await asyncio.sleep(.1)                 # several changes at once make one message
+            except asyncio.TimeoutError:
+                pass
+
+
+async def run():
+    loop = asyncio.get_running_loop()
+    lines = asyncio.StreamReader(limit=64 << 20)
+    await loop.connect_read_pipe(lambda: asyncio.StreamReaderProtocol(lines), sys.stdin)
+    out = os.fdopen(os.dup(1), "w", encoding="utf-8")
+
+    def write(text):
+        out.write(text)
+        out.flush()
+    agent = Agent(Machine(), write)
+    agent.out({"hello": os.uname().nodename, "python": sys.version.split()[0], "system": sys.platform})
+    jobs = [asyncio.ensure_future(j) for j in (agent.m.codex.run(), agent.look(), agent.stream())]
+    try:
+        while True:
+            line = await lines.readline()
+            if not line:                                # the hub is gone; sessions go on without us
+                break
+            task = asyncio.ensure_future(agent.handle(line))
+            agent.busy.add(task)
+            task.add_done_callback(agent.busy.discard)
+    finally:
+        for j in jobs:
+            j.cancel()
+
+
+def main():
+    try:
+        asyncio.run(run())
+    except (KeyboardInterrupt, BrokenPipeError):
+        pass

@@ -1,0 +1,39 @@
+# Pandemonium configuration. Copy to config.yaml and edit; config.yaml is never committed.
+
+# Where the console answers. 0.0.0.0 means every network this Mac is on. Keep the port closed on your router:
+# whoever signs in here can run commands on every machine below.
+listen: 0.0.0.0
+port: 8796
+
+# Names and addresses under which you open it. They go into the certificate.
+names:
+  - console.example.com
+  - 192.0.2.10
+
+# Who may sign in: a user of this Mac. Leave out for the user that runs Pandemonium.
+# user: you
+
+# How long a computer stays signed in.
+days: 30
+
+# The machines. `ssh` is what you would type after "ssh": a name from ~/.ssh/config, or user@host.
+# Leave `ssh` out for this Mac itself. The machines need Python 3.9 or newer and, for Claude Code, tmux.
+machines:
+  - id: studio
+    name: Studio
+  - id: build
+    name: Build server
+    ssh: you@build.example.com
+    # options: ["-i", "~/.ssh/id_build"]
+
+# Projects group sessions. A session belongs to the first project with a matching repository or folder.
+# Everything else is grouped by its repository name.
+projects:
+  - name: Shop
+    match: [shop, shop-api, ~/work/shop]
+  - name: Phone apps
+    match: ["*-ios", "*-android"]
+
+# Shown first in the start dialog, for each machine id.
+folders:
+  studio: [~/git/shop]

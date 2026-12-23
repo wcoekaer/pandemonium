@@ -1,0 +1,542 @@
+"""One machine: finds its sessions, says what each is doing, and carries out what you ask for."""
+
+import asyncio
+import glob
+import os
+import re
+import shlex
+import signal
+import subprocess
+import tempfile
+import time
+import uuid
+
+from . import screen
+from . import text as T
+from .claude import Sessions
+from .codex import Codex
+from .mux import Mux, Refused
+
+MODES = {"ask": "manual", "edits": "acceptEdits", "plan": "plan", "auto": "auto"}      # "all" needs its own switch
+KNOWN = ("manual", "acceptEdits", "plan", "auto", "dontAsk")
+SPINNER = re.compile(r"^\s*[^\w\s❯⎿⏺│─>]\s+(\S.*…\s*(?:\(.*\))?)\s*$")
+SIGN_IN = "sign-in"
+
+
+def flag(args, name):
+    m = re.search(r"--%s[ =](\S+)" % name, args)
+    return m.group(1) if m else ""
+
+
+class Machine:
+    def __init__(self, mux=None, claude=None, codex=None):
+        self.mux, self.claude = mux or Mux(), claude or Sessions()
+        self.wake = asyncio.Event()
+        self.codex = codex or Codex(changed=self.wake.set)
+        self.procs, self.panes, self.watched = {}, [], set()
+        self.sessions = {}                  # id -> what the hub is told
+        self.started = {}                   # id -> how it was started, until Claude lists it
+        self.first = {}                     # id -> the first message, sent as soon as there is a composer
+        self.sending = {}                   # id -> a lock: one thing at a time for each session
+        self.since, self.asking, self.live = {}, {}, {}
+        self.tools = {}
+
+    # ---- looking ----
+
+    def processes(self):
+        out = subprocess.run(["ps", "-axo", "pid=,ppid=,tty=,args="], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=10).stdout.decode("utf-8", "replace")
+        self.procs = {}
+        for row in out.splitlines():
+            v = row.split(None, 3)
+            if len(v) == 4 and re.search(r"claude|codex", v[3][:400]):
+                self.procs[int(v[0])] = {"ppid": int(v[1]), "tty": v[2].replace("/dev/", ""), "args": v[3]}
+
+    def is_claude(self, pid):
+        p = self.procs.get(pid)
+        return bool(p) and "claude" in p["args"][:400]
+
+    def pane(self, sid):
+        """The tmux window a session is in, or None."""
+        s = self.sessions.get(sid) or {}
+        p = self.procs.get(s.get("pid"))
+        for x in self.panes:
+            if p and x["tty"] == p["tty"] or x["own"] and x["name"] == s.get("window"):
+                return x
+        return None
+
+    async def look(self):
+        """Finds out how everything stands now."""
+        self.processes()
+        self.panes = await self.mux.panes()
+        now, out = time.time(), {}
+        registry = self.claude.registry(self.is_claude)
+        for sid, d in registry.items():
+            out[sid] = await self.claude_state(sid, d, now)
+        for sid, how in list(self.started.items()):
+            pane = next((x for x in self.panes if x["own"] and x["name"] == how["window"]), None)
+            if sid in registry or not pane:
+                if sid in registry or now - how["at"] > 20:
+                    del self.started[sid]
+                continue
+            out[sid] = await self.starting(sid, how, pane, now)
+        for tid, t in self.codex.threads.items():
+            if not t.helper:
+                out[tid] = self.codex_state(tid, t)
+        for s in out.values():
+            old = self.since.get(s["id"])
+            if not old or old[0] != s["state"]:
+                self.since[s["id"]] = old = (s["state"], now if old else s.get("since") or now)
+            s["since"] = old[1]
+        self.sessions = out
+        self.claude.forget(set(registry) | {h["id"] for s in out.values() for h in s["helpers"]} | self.watched)
+        for sid in list(self.first):
+            if sid in out:
+                asyncio.ensure_future(self.deliver(sid))
+        return out
+
+    async def claude_state(self, sid, d, now):
+        t = self.claude.transcript(sid)
+        if t:
+            t.follow()
+        r = t.reader if t else None
+        p = self.procs[d["pid"]]
+        pane = next((x for x in self.panes if x["tty"] == p["tty"]), None)
+        cwd = d.get("cwd") or (r and r.cwd) or ""
+        status = d.get("status")
+        doing = list(r.pending.values())[-1][0] if r and r.pending else ""
+        s = {"id": sid, "tool": "claude", "pid": d["pid"], "title": d.get("name") or (r and r.title) or "New session", "cwd": cwd, "folder": T.short(cwd), "repo": T.repo(cwd),
+             "branch": r.branch if r else "", "model": r.model if r else "", "context": r.context if r else 0, "say": T.line(r.said, 220) if r else "", "doing": doing,
+             "last": max(T.ms(d.get("statusUpdatedAt")), r.last_at if r else 0), "since": T.ms(d.get("statusUpdatedAt")), "ask": None, "live": "",
+             "state": {"busy": "working", "shell": "command", "waiting": "asks"}.get(status, "turn"),
+             "where": "tmux" if pane else "terminal", "write": bool(pane), "window": pane["name"] if pane and pane["own"] else "", "asks_you": bool(r) and T.asks(r.said),
+             "attach": self.attach(pane), "helpers": self.claude.helpers(sid, now), "account": r.account if r else ""}
+        if pane and (status == "waiting" or sid in self.watched):
+            text = await self.mux.capture(pane)
+            s["ask"] = screen.parse(text)
+            if status == "busy":
+                s["live"] = next((m.group(1) for m in (SPINNER.match(x) for x in reversed(text.splitlines()[-25:])) if m), "")
+            if s["ask"]:
+                s["state"] = "asks"
+        if status == "waiting" and not s["ask"]:
+            what = str(d.get("waitingFor") or "")
+            s["ask"] = {"id": "", "title": "", "body": "", "options": [], "at": None, "ready": False,
+                        "question": "It needs your permission." if "permission" in what else "It asks you something." if "input" in what else "A screen is open in its terminal.",
+                        "hint": "" if pane else "This session runs in a plain terminal. Answer there, or take it over."}
+        return s
+
+    async def starting(self, sid, how, pane, now):
+        text = await self.mux.capture(pane)
+        ask = screen.parse(text)
+        s = {"id": sid, "tool": "claude", "pid": 0, "title": how["title"], "cwd": how["cwd"], "folder": T.short(how["cwd"]), "repo": T.repo(how["cwd"]), "branch": "",
+             "model": "", "context": 0, "say": "", "doing": "Starting", "last": how["at"], "since": how["at"], "ask": ask, "live": "", "state": "asks" if ask else "working",
+             "where": "tmux", "write": True, "window": pane["name"], "asks_you": False, "attach": self.attach(pane), "helpers": [], "account": ""}
+        if pane["dead"]:
+            said = [x.strip() for x in screen.plain(text).splitlines() if x.strip() and not x.startswith("Pane is dead")]
+            s.update(state="failed", doing="", say=T.line(" ".join(said[-4:]), 300) or "It ended right after the start.")
+        return s
+
+    def codex_state(self, tid, t):
+        i, asked = t.info, self.codex.question(t)
+        flags = t.status.get("activeFlags") or []
+        state = "asks" if asked or flags else "working" if t.status.get("type") == "active" or t.turn else "failed" if t.error or t.status.get("type") == "systemError" else "turn"
+        last = [t.entries[x] for x in t.order[-30:]]
+        said = next((e["text"] for e in reversed(last) if e["kind"] == "say"), "")
+        running = next((e for e in reversed(last) if e.get("state") == "running"), None)
+        ask = {k: v for k, v in asked[0].items() if k != "choices"} if asked else None
+        window = next((x for x in self.panes if x["own"] and x["name"] == "codex-" + tid[-12:]), None)
+        helpers = [{"id": h, "name": x.info.get("agentNickname") or "Helper", "doing": T.line(next((x.entries[e].get("title") or "" for e in reversed(x.order) if x.entries[e]["kind"] == "tool"), "Thinking"), 80), "at": x.last}
+                   for h, x in self.codex.threads.items() if x.helper and x.status.get("type") == "active" and tid in (x.info.get("parentThreadId"), x.info.get("sessionId"))]
+        return {"id": tid, "tool": "codex", "pid": 0, "title": T.line(i.get("name") or i.get("preview"), 90) or "New session", "cwd": i["cwd"], "folder": T.short(i["cwd"]), "repo": T.repo(i["cwd"]),
+                "branch": (i.get("gitInfo") or {}).get("branch") or "", "model": i.get("model") or "", "effort": i.get("reasoningEffort") or "", "context": t.context, "window_size": t.window,
+                "say": T.line(said or t.error, 220), "doing": running["title"] if running and state == "working" else "", "last": t.last, "since": t.last, "ask": ask, "live": "", "state": state,
+                "where": "codex", "write": True, "window": window["name"] if window else "", "asks_you": T.asks(said), "attach": "codex resume " + tid, "helpers": helpers, "account": ""}
+
+    def attach(self, pane):
+        """What to type in a shell on this machine to open the same session."""
+        if not pane:
+            return ""
+        return "tmux %sattach -t %s" % ("-L %s " % self.mux.server if pane["own"] else "", shlex.quote("=" + pane["name"]))
+
+    def links(self):
+        """Who wrote to whom, between sessions of this machine and their helpers."""
+        by_pid = {s["pid"]: s["id"] for s in self.sessions.values() if s["pid"]}
+        by_name = {s["title"].lower(): s["id"] for s in self.sessions.values()}
+        out = []
+        for sid, s in self.sessions.items():
+            t = self.claude.held.get(sid) if s["tool"] == "claude" else None
+            for talk in (t.reader.talks[-30:] if t else []):
+                if talk.get("helper"):
+                    continue
+                if "to" in talk:
+                    to = str(talk["to"])
+                    other = by_name.get(to.lower()) or (to if to in self.sessions else None) or by_pid.get(int((re.search(r"/(\d+)\.sock$", to) or [0, 0])[1]))
+                    if other and other != sid:
+                        out.append({"from": sid, "to": other, "at": talk["at"], "text": talk["text"]})
+                else:
+                    other = by_pid.get(talk.get("pid")) or by_name.get(str(talk["from"]).lower())
+                    if other and other != sid:
+                        out.append({"from": other, "to": sid, "at": talk["at"], "text": talk["text"]})
+        seen = {}
+        for x in sorted(out, key=lambda x: x["at"]):                # the sender and the receiver both have it
+            seen[x["from"], x["to"], x["text"][:40]] = x
+        return list(seen.values())[-60:]
+
+    def state(self):
+        accounts = [self.claude.account()] + [a for a in [self.codex.state()] if a]
+        up = 0
+        try:
+            load = os.getloadavg()[0] / (os.cpu_count() or 1)
+        except OSError:
+            load = 0
+        return {"sessions": list(self.sessions.values()), "links": self.links(), "accounts": accounts, "load": round(load, 2), "up": up, "home": T.HOME,
+                "tmux": bool(self.mux.tmux), "codex": self.codex.on, "claude": bool(self.which("claude")), "models": self.codex.models}
+
+    def which(self, name):
+        if name not in self.tools:
+            path = self.mux.env["PATH"]
+            self.tools[name] = next((os.path.join(d, name) for d in path.split(":") if os.access(os.path.join(d, name), os.X_OK)), "") \
+                or next((p for p in self.found_by_shell(name) if os.path.exists(p)), "")
+        return self.tools[name]
+
+    def found_by_shell(self, name):
+        try:
+            out = subprocess.run([self.mux.env.get("SHELL") or "/bin/bash", "-ilc", "command -v " + name], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                 timeout=10, env=self.mux.env).stdout.decode("utf-8", "replace")
+            return [x.strip() for x in out.splitlines() if x.startswith("/")]
+        except (OSError, subprocess.TimeoutExpired):
+            return []
+
+    # ---- conversations ----
+
+    def kind(self, sid):
+        """'claude' or 'codex', for an open or a closed session."""
+        if sid in self.codex.threads:
+            return "codex"
+        return "claude" if sid in self.sessions or self.claude.path(sid) else "codex"
+
+    async def watch(self, sid):
+        """The latest entries of a session; from now on changes to it are reported."""
+        self.watched.add(sid)
+        if self.kind(sid) == "codex":
+            t = self.codex.threads.get(sid)
+            if not t:
+                if not self.codex.on:
+                    raise Refused("Codex is not running on this machine.")
+                got = await self.codex.ask("thread/turns/list", {"threadId": sid, "limit": 12, "sortDirection": "desc", "itemsView": "full"}, 60)
+                from .codex import entry
+                found = [entry(i, turn.get("startedAt") or 0) for turn in reversed(got.get("data") or []) for i in turn.get("items") or []]
+                return {"entries": [e for e in found if e][-200:], "more": False, "closed": True}
+            t.dirty = set()
+            return {"entries": [t.entries[i] for i in t.order[-200:]], "more": len(t.order) > 200 or bool(t.cursor)}
+        t = self.claude.transcript(sid)
+        if not t:
+            return {"entries": [], "more": False}               # just started: nothing is written yet
+        t.follow()
+        return {"entries": t.recent(), "more": bool(t.start) or len(t.reader.order) > 200}
+
+    async def older(self, sid, before, start=None):
+        if self.kind(sid) == "codex":
+            found, more = await self.codex.older(sid, before)
+            return {"entries": found, "more": more, "start": None}
+        t = self.claude.transcript(sid)
+        if not t:
+            return {"entries": [], "more": False, "start": None}
+        found, start, more = t.older(before, start)
+        return {"entries": found, "start": start, "more": more}
+
+    def news(self):
+        """What changed in the watched conversations: [(id, entries)]."""
+        out = []
+        for sid in list(self.watched):
+            t = self.codex.threads.get(sid)
+            if t:
+                if t.dirty:
+                    out.append((sid, [t.entries[i] for i in t.order if i in t.dirty]))
+                    t.dirty = set()
+                continue
+            if sid not in self.claude.held and not self.claude.path(sid):
+                continue
+            t = self.claude.transcript(sid)
+            changed = t.follow() if t else []
+            if changed:
+                out.append((sid, changed))
+        return out
+
+    # ---- doing ----
+
+    def lock(self, sid):
+        return self.sending.setdefault(sid, asyncio.Lock())
+
+    def mine(self, sid):
+        """The tmux window of a Claude session, for writing to it."""
+        s = self.sessions.get(sid)
+        if not s:
+            raise Refused("This session is closed. Open it again to continue.")
+        pane = self.pane(sid)
+        if not pane:
+            raise Refused("This session runs in a plain terminal. Take it over to write to it from here.")
+        return pane
+
+    async def send(self, sid, words):
+        async with self.lock(sid):
+            if self.kind(sid) == "codex":
+                await self.codex.send(sid, words)
+            else:
+                await self.mux.send(self.mine(sid), words)
+        self.wake.set()
+
+    async def deliver(self, sid):
+        """Sends the first message of a new session as soon as it can take one."""
+        s = self.sessions.get(sid)
+        if self.lock(sid).locked() or not s or s["state"] == "failed":
+            return
+        async with self.lock(sid):
+            pane = self.pane(sid)
+            if pane and sid in self.first and screen.composer(await self.mux.capture(pane, True)) == "empty":
+                words = self.first.pop(sid)
+                try:
+                    await self.mux.send(pane, words)
+                except Refused:
+                    self.first.setdefault(sid, words)
+
+    async def answer(self, sid, ident, index, words=""):
+        async with self.lock(sid):
+            if self.kind(sid) == "codex":
+                await self.codex.answer(sid, ident, index, words)
+            else:
+                await self.mux.answer(self.mine(sid), ident, index)
+                self.sessions[sid]["ask"] = None
+        self.wake.set()
+
+    async def key(self, sid, key):
+        if self.kind(sid) == "codex":
+            if key != "escape":
+                raise Refused("That key cannot be sent to Codex.")
+            await self.codex.interrupt(sid)
+        else:
+            await self.mux.press(self.mine(sid), key)
+        self.wake.set()
+
+    async def start(self, tool, cwd, words="", model="", mode="", title="", resume="", extra=()):
+        """Starts a session, or opens a closed one again. Returns its id."""
+        cwd = os.path.expanduser(cwd or "~")
+        if tool == "codex":
+            if resume:
+                await self.codex.open(resume)
+                return resume
+            sid = await self.codex.start(cwd, model, mode)
+            if title:
+                await self.codex.ask("thread/name/set", {"threadId": sid, "name": title})
+            if words.strip():
+                await self.codex.send(sid, words)
+            return sid
+        program = self.which("claude")
+        if not program:
+            raise Refused("Claude Code is not installed on this machine.")
+        sid = resume or str(uuid.uuid4())
+        if resume and resume in self.sessions:
+            raise Refused("This session is open already.")
+        command = [program] + (["--resume", resume] if resume else ["--session-id", sid])
+        if title and not resume:
+            command += ["--name", title]
+        if model:
+            command += ["--model", model]
+        if mode == "all":
+            command += ["--dangerously-skip-permissions"]
+        elif mode:
+            command += ["--permission-mode", MODES.get(mode, mode)]
+        window = "claude-" + sid[:8]
+        for p in self.panes:
+            if p["own"] and p["name"] == window:        # left over from a start that failed
+                await self.mux.kill(p)
+        await self.mux.start(window, cwd, command + list(extra))
+        self.started[sid] = {"window": window, "cwd": cwd, "at": time.time(), "title": title or T.line(words, 60) or "New session"}
+        if words.strip():
+            self.first[sid] = words
+        self.wake.set()
+        return sid
+
+    async def reopen(self, sid, model="", mode="", words=""):
+        if self.kind(sid) == "codex":
+            await self.codex.open(sid)
+            if words.strip():
+                await self.codex.send(sid, words)
+            return sid
+        t = self.claude.transcript(sid)
+        if not t:
+            raise Refused("This conversation is not on this machine anymore.")
+        t.follow()
+        return await self.start("claude", t.reader.cwd, words=words, model=model, mode=mode, resume=sid, title=t.reader.title)
+
+    async def end(self, pid):
+        """Ends a Claude process the polite way and waits until it is gone."""
+        self.processes()
+        if not self.is_claude(pid):
+            raise Refused("The process is not there anymore.")
+        os.kill(pid, signal.SIGTERM)
+        for _ in range(100):
+            try:
+                os.kill(pid, 0)
+            except OSError:
+                return
+            await asyncio.sleep(.1)
+        raise Refused("It did not end. It is still open where it was.")
+
+    async def takeover(self, sid, sure=False):
+        """Moves a session from a plain terminal into tmux: ends the process there, continues the conversation here."""
+        s = self.sessions.get(sid)
+        if not s or s["tool"] != "claude":
+            raise Refused("This session is not open.")
+        if self.pane(sid):
+            raise Refused("This session can be written to already.")
+        if s["state"] in ("working", "command") and not sure:
+            raise Refused("It is working. Taking it over stops what it is doing now.")
+        if not self.mux.tmux:
+            raise Refused("tmux is not installed on this machine.")
+        async with self.lock(sid):
+            args = self.procs.get(s["pid"], {}).get("args", "")
+            mode = "all" if "--dangerously-skip-permissions" in args else flag(args, "permission-mode")
+            mode = mode if mode == "all" or mode in KNOWN else ""
+            cwd = s["cwd"]
+            await self.end(s["pid"])
+            self.sessions.pop(sid, None)
+            return await self.start("claude", cwd, model=flag(args, "model"), mode=mode, resume=sid, title=s["title"])
+
+    async def stop(self, sid):
+        """Closes a session. The conversation stays and can be opened again."""
+        s = self.sessions.get(sid)
+        if not s:
+            raise Refused("This session is closed already.")
+        self.first.pop(sid, None)
+        if s["tool"] == "codex":
+            await self.codex.close(sid)
+        else:
+            pane = self.pane(sid)
+            if s["pid"]:
+                await self.end(s["pid"])
+            if pane and pane["own"]:
+                try:
+                    await self.mux.kill(pane)
+                except Refused:
+                    pass                                # it ended together with Claude
+            self.started.pop(sid, None)
+        self.wake.set()
+
+    async def rename(self, sid, title):
+        title = T.line(title, 80)
+        if self.kind(sid) == "codex":
+            await self.codex.ask("thread/name/set", {"threadId": sid, "name": title})
+        else:
+            await self.send(sid, "/rename " + title)
+
+    async def terminal(self, sid):
+        """The tmux command that shows this session's terminal, as a list for the hub to run."""
+        s = self.sessions.get(sid)
+        if not s:
+            raise Refused("This session is closed.")
+        if s["tool"] == "codex":
+            window = "codex-" + sid[-12:]
+            if not any(x["own"] and x["name"] == window for x in await self.mux.panes()):
+                program = self.which("codex")
+                if not program:
+                    raise Refused("Codex is not installed on this machine.")
+                await self.mux.start(window, s["cwd"], [program, "resume", sid])
+            return [self.mux.tmux, "-L", self.mux.server, "attach", "-t", "=" + window]
+        pane = self.pane(sid)
+        if not pane:
+            raise Refused("This session runs in a plain terminal, which cannot be shown here. Take it over first.")
+        return [self.mux.tmux] + (["-L", self.mux.server] if pane["own"] else []) + ["attach", "-t", "=" + pane["name"]]
+
+    async def closed(self):
+        live = set(self.sessions)
+        found = await asyncio.get_running_loop().run_in_executor(None, self.claude.closed, live)
+        try:
+            found += await self.codex.closed()
+        except Refused:
+            pass
+        return sorted(found, key=lambda x: -x["last"])
+
+    def folders(self, start):
+        """Folders that begin with what was typed, for the start dialog."""
+        path = os.path.expanduser(start or "~/")
+        found = []
+        for p in sorted(glob.glob(glob.escape(path) + "*")):
+            if os.path.isdir(p) and not os.path.basename(p).startswith("."):
+                found.append({"path": T.short(p), "git": os.path.exists(os.path.join(p, ".git"))})
+            if len(found) == 40:
+                break
+        return found
+
+    # ---- accounts ----
+
+    async def sign_in(self, tool):
+        """Starts the tool's own sign-in. Returns the address to open, and for Codex the code to type there."""
+        if tool == "codex":
+            return await self.codex.sign_in()
+        program = self.which("claude")
+        if not program:
+            raise Refused("Claude Code is not installed on this machine.")
+        await self.cancel_sign_in(tool)
+        # It would open a browser on this machine, which may be a server. The page belongs on the computer you sit at.
+        shim = tempfile.mkdtemp(prefix="pandemonium-")
+        for name in ("open", "xdg-open", "www-browser", "sensible-browser"):
+            path = os.path.join(shim, name)
+            with open(path, "w") as f:
+                f.write("#!/bin/sh\nexit 0\n")
+            os.chmod(path, 0o755)
+        await self.mux.start(SIGN_IN, "~", ["env", "BROWSER=" + os.path.join(shim, "open"), "PATH=%s:%s" % (shim, self.mux.env["PATH"]), program, "auth", "login"])
+        for _ in range(150):
+            pane = await self.signing_in()
+            if not pane:
+                break
+            text = await self.mux.run("capture-pane", "-p", "-J", "-t", pane["id"])
+            m = re.search(r"https://\S*oauth\S*", text)
+            if m and re.search(r"paste|code", text[m.end():], re.I):
+                return {"url": m.group(0), "code": "", "paste": True}
+            if pane["dead"]:
+                raise Refused(T.line(text, 300) or "The sign-in did not start.")
+            await asyncio.sleep(.1)
+        raise Refused("The sign-in did not start.")
+
+    async def signing_in(self):
+        return next((p for p in await self.mux.panes() if p["own"] and p["name"] == SIGN_IN), None)
+
+    async def sign_in_code(self, code):
+        pane = await self.signing_in()
+        if not pane or pane["dead"]:
+            raise Refused("The sign-in is not open anymore. Start it again.")
+        code = "".join(code.split())
+        if not re.match(r"^[\w#.~/+=-]{6,2000}$", code):
+            raise Refused("That does not look like the code from the sign-in page.")
+        before = self.claude.account()
+        await self.mux.run("load-buffer", "-b", "pandemonium", "-", given=code)
+        await self.mux.run("paste-buffer", "-d", "-b", "pandemonium", "-t", pane["id"])
+        await asyncio.sleep(.2)
+        await self.mux.keys(pane, "Enter")
+        for _ in range(250):
+            await asyncio.sleep(.1)
+            pane = await self.signing_in()
+            if not pane:                                        # it ended without an error
+                return {"account": self.claude.account(), "before": before}
+            if pane["dead"]:
+                said = T.line(await self.mux.capture(pane), 300)
+                await self.cancel_sign_in("claude")
+                raise Refused(said or "The sign-in failed.")
+        raise Refused("No answer to the code yet.")
+
+    async def cancel_sign_in(self, tool):
+        if tool == "claude":
+            pane = await self.signing_in()
+            if pane:
+                await self.mux.kill(pane)
+
+    async def sign_out(self, tool):
+        if tool == "codex":
+            await self.codex.sign_out()
+            return
+        p = await asyncio.create_subprocess_exec(self.which("claude") or "claude", "auth", "logout", env=self.mux.env, stdin=asyncio.subprocess.DEVNULL,
+                                                 stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
+        out, _ = await asyncio.wait_for(p.communicate(), 30)
+        if p.returncode:
+            raise Refused(T.line(out.decode("utf-8", "replace"), 300) or "Signing out failed.")
+        self.wake.set()

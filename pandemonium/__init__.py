@@ -1,0 +1,3 @@
+"""Pandemonium: one console for every Claude Code and Codex session, on every machine."""
+
+__version__ = "0.1.0"

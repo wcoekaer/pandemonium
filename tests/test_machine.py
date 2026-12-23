@@ -1,0 +1,151 @@
+import asyncio
+import os
+import pty
+import shutil
+import subprocess
+import sys
+import threading
+import time
+import uuid
+from pathlib import Path
+
+import pytest
+
+from pandemonium.agent.claude import Sessions
+from pandemonium.agent.codex import Codex
+from pandemonium.agent.machine import Machine
+from pandemonium.agent.mux import Mux, Refused
+
+pytestmark = pytest.mark.skipif(not shutil.which("tmux") and not os.path.exists("/opt/homebrew/bin/tmux"), reason="tmux is not installed")
+
+
+def machine(tmp_path, mode, work):
+    async def main():
+        home = tmp_path / "home"
+        (home / "shop").mkdir(parents=True)
+        (home / "mode").write_text(mode)
+        fake = tmp_path / "claude"
+        fake.write_text("#!/bin/sh\nexec %s %s \"$@\"\n" % (sys.executable, Path(__file__).with_name("fakeclaude.py")))
+        fake.chmod(0o755)
+        mux = Mux("pandtest-" + uuid.uuid4().hex[:8])
+        mux.env.update(HOME=str(home), SHELL="/bin/sh")
+        m = Machine(mux, Sessions(str(home)), Codex(str(tmp_path / "none")))
+        m.tools["claude"] = str(fake)
+        try:
+            return await work(m, str(home / "shop"))
+        finally:
+            try:
+                await mux.run("kill-server")
+            except Refused:
+                pass
+    return asyncio.run(main())
+
+
+async def until(m, check, seconds=10):
+    end = time.monotonic() + seconds
+    while True:
+        await m.look()
+        got = check()
+        if got:
+            return got
+        assert time.monotonic() < end, "it did not happen in time: %r" % list(m.sessions.values())
+        await asyncio.sleep(.1)
+
+
+def said(m, sid):
+    t = m.claude.transcript(sid)
+    if t:
+        t.follow()
+    return [e["text"] for e in t.recent()] if t else []
+
+
+def test_start_trust_first_message_question_and_stop(tmp_path):
+    async def work(m, shop):
+        sid = await m.start("claude", shop, words="Hello\nthere", mode="plan", title="Shop work")
+        s = await until(m, lambda: m.sessions.get(sid, {}).get("ask") and m.sessions[sid])
+        assert s["title"] == "Shop work" and s["ask"]["question"].endswith("shop") and sid in m.first
+        with pytest.raises(Refused, match="asking you"):
+            await m.send(sid, "too early")
+        await m.answer(sid, s["ask"]["id"], 1)
+        await until(m, lambda: len(said(m, sid)) == 2)
+        assert said(m, sid)[0] == "Hello\nthere" and "--session-id" in said(m, sid)[1] and "plan" in said(m, sid)[1]
+        assert m.sessions[sid]["where"] == "tmux" and not m.first
+        await until(m, lambda: m.sessions[sid]["state"] == "turn")
+        await m.send(sid, "ask permission")
+        s = await until(m, lambda: m.sessions[sid]["ask"] and m.sessions[sid])
+        assert s["state"] == "asks" and [o["label"] for o in s["ask"]["options"]] == ["Yes", "No"]
+        await m.answer(sid, s["ask"]["id"], 1)
+        await until(m, lambda: "You chose 1." in said(m, sid))
+        await m.stop(sid)
+        await until(m, lambda: not m.sessions and not [p for p in m.panes if p["own"]])
+        assert [x["say"][:5] for x in m.claude.closed(set())] == ["You c"]
+        assert await m.reopen(sid, words="Back again") == sid
+        await until(m, lambda: "Back again" in said(m, sid))
+        assert "--resume" in said(m, sid)[-1]
+    machine(tmp_path, "trust", work)
+
+
+def test_a_plain_terminal_is_read_only_until_taken_over(tmp_path):
+    async def work(m, shop):
+        sid = str(uuid.uuid4())
+        master, slave = pty.openpty()
+        env = dict(m.mux.env)
+        p = subprocess.Popen([m.tools["claude"], "--session-id", sid, "--permission-mode", "plan"], cwd=shop, env=env, stdin=slave, stdout=slave, stderr=slave, start_new_session=True, preexec_fn=control)
+        threading.Thread(target=drain, args=(master,), daemon=True).start()
+        threading.Thread(target=p.wait, daemon=True).start()            # as a shell would: collect it when it ends
+        try:
+            await until(m, lambda: sid in m.sessions)
+            os.write(master, b"\x1b[200~in the terminal\x1b[201~")
+            await asyncio.sleep(.2)
+            os.write(master, b"\r")
+            await until(m, lambda: len(said(m, sid)) == 2)
+            assert m.sessions[sid]["where"] == "terminal" and not m.sessions[sid]["write"]
+            with pytest.raises(Refused, match="plain terminal"):
+                await m.send(sid, "hello")
+            with pytest.raises(Refused, match="plain terminal"):
+                await m.terminal(sid)
+            await until(m, lambda: m.sessions[sid]["state"] == "turn")
+            assert await m.takeover(sid) == sid
+            assert p.wait(5) == 0
+            await until(m, lambda: m.sessions.get(sid, {}).get("pid"))
+            await m.send(sid, "now from here")
+            await until(m, lambda: "now from here" in said(m, sid))
+            assert "--resume" in said(m, sid)[-1] and "plan" in said(m, sid)[-1] and (await m.terminal(sid))[-1].startswith("=claude-")
+        finally:
+            p.kill()
+            os.close(master)
+            os.close(slave)
+    machine(tmp_path, "", work)
+
+
+def drain(master):
+    try:
+        while os.read(master, 65536):
+            pass
+    except OSError:
+        pass
+
+
+def control():
+    import fcntl
+    import termios
+    fcntl.ioctl(0, termios.TIOCSCTTY, 0)
+
+
+def test_a_start_that_fails_says_why(tmp_path):
+    async def work(m, shop):
+        sid = await m.start("claude", shop)
+        s = await until(m, lambda: m.sessions.get(sid, {}).get("state") == "failed" and m.sessions[sid])
+        assert "no access" in s["say"]
+        await m.stop(sid)
+        await until(m, lambda: not m.sessions)
+        with pytest.raises(Refused, match="does not exist"):
+            await m.start("claude", shop + "/nowhere")
+    machine(tmp_path, "--bad", work)
+
+
+def test_folders(tmp_path):
+    for d in ("one/.git", "other", ".hidden", "x"):
+        (tmp_path / d).mkdir(parents=True)
+    got = Machine.folders(None, str(tmp_path) + "/o")
+    assert [(os.path.basename(f["path"]), f["git"]) for f in got] == [("one", True), ("other", False)]

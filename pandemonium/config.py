@@ -1,0 +1,59 @@
+"""Reads config.yaml and fills in what is left out."""
+
+import fnmatch
+import getpass
+import os
+import re
+from pathlib import Path
+
+import yaml
+
+DATA = Path(os.path.expanduser("~/Library/Application Support/Pandemonium" if os.uname().sysname == "Darwin" else "~/.local/share/pandemonium"))
+
+
+class Problem(Exception):
+    pass
+
+
+def load(path):
+    try:
+        with open(path) as f:
+            c = yaml.safe_load(f) or {}
+    except FileNotFoundError:
+        raise Problem("%s does not exist. Copy config.example.yaml and edit it." % path)
+    except yaml.YAMLError as e:
+        raise Problem("%s cannot be read: %s" % (path, e))
+    return complete(c)
+
+
+def complete(c):
+    if not isinstance(c, dict):
+        raise Problem("The configuration must be a list of settings.")
+    c = dict({"listen": "0.0.0.0", "port": 8796, "names": [], "days": 30, "machines": [{"id": "here", "name": "This Mac"}], "projects": [], "folders": {}}, **c)
+    c["user"] = c.get("user") or getpass.getuser()
+    c["data"] = Path(os.path.expanduser(str(c.get("data") or DATA)))
+    seen = set()
+    for m in c["machines"]:
+        if not isinstance(m, dict) or not re.match(r"^[a-z0-9][a-z0-9-]*$", str(m.get("id") or "")):
+            raise Problem("Every machine needs an id of small letters, digits and dashes.")
+        if m["id"] in seen:
+            raise Problem("The machine id %s is used twice." % m["id"])
+        seen.add(m["id"])
+        m.setdefault("name", m["id"])
+        if str(m.get("ssh") or "").startswith("-"):
+            raise Problem("The ssh name of %s must not start with a dash." % m["id"])
+        m["options"] = [os.path.expanduser(str(o)) for o in m.get("options") or []]
+    return c
+
+
+def project(projects, repo, folder):
+    """The project a session belongs to."""
+    for p in projects:
+        for want in p.get("match") or []:
+            want = str(want)
+            if want.startswith(("~", "/")):
+                if folder == want.rstrip("/") or folder.startswith(want.rstrip("/") + "/"):
+                    return p["name"]
+            elif fnmatch.fnmatch(repo.lower(), want.lower()):
+                return p["name"]
+    return repo or "Other"

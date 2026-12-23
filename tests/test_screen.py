@@ -1,0 +1,88 @@
+from pandemonium.agent import screen
+
+RULE = "─" * 80
+PERMISSION = """  Creating hello.txt
+%s
+ Bash command
+ Create hello.txt in the working directory
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ touch hello.txt
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. Yes, and always allow access to /home/demo/shop from this
+      project
+   3. No
+ tab to amend · esc to cancel
+""" % RULE
+BLOCKED = PERMISSION.replace("❯ 1", "  1").replace(" tab to amend · esc to cancel", "  Send or clear your message to answer · ctrl+s to stash\n%s\n❯ hello\n%s\n  manual mode on" % (RULE, RULE))
+QUESTION = """%s
+  Ask · Drink
+  Do you prefer tea or coffee?
+  ❯ 1. Tea
+       You prefer tea.
+    2. Coffee
+       You prefer coffee.
+    3. Type something else
+  ↑/↓ to navigate · enter to select · esc to cancel""" % RULE
+TRUST = """%s
+ Trust this folder?
+ /home/demo/shop
+ Files here can run code without asking. Learn more
+ ❯ No, exit
+   Yes, I trust this folder
+ enter to confirm · esc to cancel""" % RULE
+
+
+def test_permission():
+    p = screen.parse(PERMISSION)
+    assert p["title"] == "Bash command" and p["question"] == "Do you want to proceed?"
+    assert "touch hello.txt" in p["body"] and "╌" not in p["body"]
+    assert [o["label"] for o in p["options"]] == ["Yes", "Yes, and always allow access to /home/demo/shop from this", "No"]
+    assert p["options"][1]["detail"] == "project" and p["at"] == 0 and p["ready"]
+
+
+def test_text_in_the_composer_blocks_an_answer():
+    p = screen.parse(BLOCKED)
+    assert p and not p["ready"] and p["at"] is None and "clear your message" in p["hint"]
+
+
+def test_question_with_details():
+    p = screen.parse(QUESTION)
+    assert p["question"] == "Do you prefer tea or coffee?" and p["title"] == "Ask · Drink"
+    assert [(o["label"], o["detail"]) for o in p["options"]][:2] == [("Tea", "You prefer tea."), ("Coffee", "You prefer coffee.")]
+
+
+def test_moving_the_selector_keeps_the_question():
+    moved = QUESTION.replace("❯ 1.", "  1.").replace("  2. Coffee", "❯ 2. Coffee")
+    assert screen.parse(moved)["id"] == screen.parse(QUESTION)["id"] and screen.parse(moved)["at"] == 1
+
+
+def test_another_command_is_another_question():
+    assert screen.parse(PERMISSION)["id"] != screen.parse(PERMISSION.replace("touch hello.txt", "rm -r build"))["id"]
+
+
+def test_menu_without_numbers():
+    p = screen.parse(TRUST)
+    assert [o["label"] for o in p["options"]] == ["No, exit", "Yes, I trust this folder"] and p["at"] == 0
+
+
+def test_checkboxes():
+    p = screen.parse(QUESTION.replace("1. Tea", "1. [ ] Tea").replace("2. Coffee", "2. [✓] Coffee"))
+    assert [o["checked"] for o in p["options"]] == [False, True, None] and p["options"][0]["label"] == "Tea"
+
+
+def test_a_list_in_the_conversation_is_not_a_question():
+    said = "❯ 1. fix the login\n  2. run the tests\n\n⏺ Both are done.\n%s\n❯ \n%s\n  ? for shortcuts" % (RULE, RULE)
+    assert screen.parse(said) is None
+    assert screen.parse("⏺ Next steps:\n  1. Deploy\n  2. Watch the logs\n%s\n❯ \n%s\n  esc to interrupt" % (RULE, RULE)) is None
+
+
+def test_composer():
+    box = RULE + "\n%s\n" + RULE + "\n  ? for shortcuts"
+    assert screen.composer(box % "❯ ") == "empty"
+    assert screen.composer(box % "❯ hello") == "text"
+    assert screen.composer(box % "\x1b[39m❯ \x1b[7mT\x1b[0;2mry \"fix lint errors\"\x1b[0m") == "empty"
+    assert screen.composer(box % "❯ \x1b[38;5;2mgreen but typed\x1b[0m") == "text"
+    assert screen.composer(box % "❯ first line\n  second line") == "text"
+    assert screen.composer("nothing here") is None

@@ -1,0 +1,458 @@
+"""Talks to Codex's own background service: threads, turns, approvals, questions, accounts.
+
+Codex terminals use the same service, so a session that is open in a terminal can be read and written here at the same time.
+"""
+
+import asyncio
+import json
+import os
+import re
+import shlex
+import time
+
+from . import text as T
+from .mux import Refused
+from .wire import Closed, Socket
+
+SOCKET = "~/.codex/app-server-control/app-server-control.sock"
+QUIET = ["item/reasoning/summaryTextDelta", "item/reasoning/summaryPartAdded", "item/reasoning/textDelta", "item/fileChange/outputDelta",
+         "item/plan/delta", "turn/diff/updated", "thread/sample/textDelta"]
+STATES = {"inProgress": "running", "completed": "done", "failed": "failed", "declined": "failed"}
+KEEP, OUTPUT = 600, 6000
+
+
+def bare(command):
+    """The command itself, without the shell that Codex wraps around it."""
+    try:
+        words = shlex.split(command)
+        if len(words) == 3 and words[1] in ("-lc", "-c") and os.path.basename(words[0]) in ("bash", "zsh", "sh"):
+            return words[2]
+    except ValueError:
+        pass
+    return command
+
+
+def entry(item, at):
+    """A Codex item as an entry (docs/entries.md), or None when there is nothing to show."""
+    kind, e = item.get("type"), {"id": item.get("id"), "at": at}
+    state = STATES.get(item.get("status"), "done")
+    if kind == "userMessage":
+        said = "\n".join(c.get("text") or "[%s]" % c.get("type", "attachment") for c in item.get("content") or [] if isinstance(c, dict)).strip()
+        return dict(e, kind="you", text=said) if said else None
+    if kind in ("agentMessage", "plan"):
+        return dict(e, kind="say", text=item["text"]) if str(item.get("text") or "").strip() else None
+    if kind == "commandExecution":
+        command = bare(str(item.get("command") or ""))
+        e.update(kind="tool", name="Command", title=T.line(command.strip().split("\n")[0], 140), detail=T.cut(command, OUTPUT), state=state)
+        if item.get("aggregatedOutput"):
+            e["output"] = T.cut(item["aggregatedOutput"], OUTPUT)
+        return e
+    if kind == "fileChange":
+        changes = [c for c in item.get("changes") or [] if isinstance(c, dict)]
+        names = [os.path.basename(str(c.get("path"))) for c in changes]
+        title = "Edited " + (", ".join(names[:3]) + (" and %d more" % (len(names) - 3) if len(names) > 3 else "") or "files")
+        return dict(e, kind="tool", name="Edit", title=title, detail="", state=state,
+                    diff=[{"file": T.short(str(c.get("path"))), "lines": diff_lines(c)} for c in changes[:12]])
+    if kind == "mcpToolCall":
+        given, error = item.get("arguments"), item.get("error") or {}
+        out = error.get("message") or "\n".join(c.get("text") or "" for c in (item.get("result") or {}).get("content") or [] if isinstance(c, dict))
+        return dict(e, kind="tool", name="Tool", title="%s: %s" % (item.get("server"), item.get("tool")), state=state, output=T.cut(out, OUTPUT),
+                    detail=json.dumps(given, ensure_ascii=False, indent=1)[:2000] if given else "")
+    if kind == "webSearch":
+        return dict(e, kind="tool", name="WebSearch", title="Searched the web for " + T.line(item.get("query"), 120), detail="", state="done")
+    if kind == "collabAgentToolCall":
+        if item.get("tool") in ("sendInput", "sendMessage", "followupTask"):
+            return dict(e, kind="to", who="Helper", text=str(item.get("prompt") or ""))
+        if item.get("tool") == "spawnAgent":
+            return dict(e, kind="helper", title=T.line(item.get("prompt") or "Helper", 100), detail=T.cut(item.get("prompt"), OUTPUT), state=state)
+        return None
+    if kind == "contextCompaction":
+        return dict(e, kind="note", text="Codex summarized the conversation up to here.")
+    if kind in ("enteredReviewMode", "exitedReviewMode"):
+        return dict(e, kind="note", text=T.line(item.get("review"), 400) or "Review")
+    return None
+
+
+def diff_lines(change):
+    text, kind = str(change.get("diff") or ""), (change.get("kind") or {}).get("type")
+    lines = text.split("\n")[:400]
+    if kind in ("add", "delete") and not text.startswith("@@"):         # the whole file, not a diff
+        return [("+" if kind == "add" else "-") + x for x in lines]
+    return [x for x in lines if not x.startswith(("--- ", "+++ "))]
+
+
+class Thread:
+    def __init__(self, info):
+        self.entries, self.order, self.dirty = {}, [], set()
+        self.turn = self.cursor = None
+        self.joined = self.filled = False
+        self.asks = {}                              # request id -> [method, params, answers so far]
+        self.context = self.window = 0
+        self.error = ""
+        self.update(info)
+
+    def update(self, info):
+        self.info = info
+        self.status = info.get("status") or {}
+        self.last = info.get("updatedAt") or 0
+
+    def put(self, e, first=False):
+        if e["id"] not in self.entries:
+            if first:
+                self.order.insert(0, e["id"])
+            else:
+                self.order.append(e["id"])
+                if len(self.order) > KEEP:
+                    self.entries.pop(self.order.pop(0), None)
+        self.entries[e["id"]] = e
+        self.dirty.add(e["id"])
+
+    @property
+    def helper(self):
+        return bool(self.info.get("parentThreadId")) or isinstance(self.info.get("source"), dict) and "subAgent" in self.info["source"]
+
+
+class Codex:
+    def __init__(self, path=SOCKET, changed=lambda: None):
+        self.path, self.changed = os.path.expanduser(path), changed
+        self.socket, self.waiting, self.count = None, {}, 0
+        self.threads, self.left = {}, set()         # left: closed here by you, not opened again until it works again
+        self.who, self.limits, self.limits_at, self.login = {}, {}, 0, None
+        self.models = []
+
+    @property
+    def on(self):
+        return self.socket is not None
+
+    async def run(self):
+        """Stays connected for as long as the service is there."""
+        while True:
+            if os.path.exists(self.path):
+                try:
+                    await self.session()
+                except (Closed, OSError, asyncio.TimeoutError, Refused):
+                    pass
+                finally:
+                    self.lost()
+            await asyncio.sleep(5)
+
+    def lost(self):
+        if self.socket:
+            self.socket.close()
+        self.socket, self.threads = None, {}
+        for f in self.waiting.values():
+            if not f.done():
+                f.set_exception(Refused("The connection to Codex was lost."))
+        self.waiting = {}
+        self.changed()
+
+    async def session(self):
+        self.socket = await Socket.connect(self.path)
+        reader = asyncio.ensure_future(self.read())
+        try:
+            await self.ask("initialize", {"clientInfo": {"name": "pandemonium", "title": "Pandemonium", "version": "0.1"},
+                                          "capabilities": {"experimentalApi": True, "optOutNotificationMethods": QUIET}})
+            await self.socket.send('{"method":"initialized"}')
+            await self.account()
+            self.models = [{"id": m.get("id"), "name": m.get("displayName") or m.get("id"), "default": bool(m.get("isDefault"))}
+                           for m in (await self.ask("model/list", {})).get("data") or [] if not m.get("hidden")]
+            while not reader.done():
+                await self.sync()
+                await asyncio.wait([reader], timeout=4)
+        finally:
+            reader.cancel()
+            await asyncio.gather(reader, return_exceptions=True)
+
+    async def read(self):
+        while True:
+            d = json.loads(await self.socket.receive())
+            if "method" not in d:
+                f = self.waiting.pop(d.get("id"), None)
+                if f and not f.done():
+                    if d.get("error"):
+                        f.set_exception(Refused("Codex: " + str(d["error"].get("message") or "error")))
+                    else:
+                        f.set_result(d.get("result") or {})
+            else:
+                try:
+                    self.take(d["method"], d.get("params") or {}, d.get("id"))
+                except (KeyError, TypeError, AttributeError, ValueError):
+                    pass                            # a message of a kind this version does not know
+
+    async def ask(self, method, params, seconds=30):
+        if not self.socket:
+            raise Refused("Codex is not running on this machine.")
+        self.count += 1
+        f = self.waiting[self.count] = asyncio.get_running_loop().create_future()
+        await self.socket.send(json.dumps({"id": self.count, "method": method, "params": params}))
+        try:
+            return await asyncio.wait_for(f, seconds)
+        except asyncio.TimeoutError:
+            raise Refused("Codex does not answer.")
+
+    async def sync(self):
+        """Joins every thread that is open in the service."""
+        loaded = (await self.ask("thread/loaded/list", {})).get("data") or []
+        for tid in loaded:
+            t = self.threads.get(tid)
+            if t and t.joined or tid in self.left and not t:
+                continue
+            try:
+                if not t:
+                    t = self.threads[tid] = Thread((await self.ask("thread/read", {"threadId": tid, "includeTurns": False}))["thread"])
+                # Joining changes nothing about the thread: no settings are passed.
+                got = await self.ask("thread/resume", {"threadId": tid, "excludeTurns": True})
+                t.info.update({k: got[k] for k in ("model", "reasoningEffort") if got.get(k)})
+                t.joined = True
+                await self.fill(t)
+            except Refused:
+                continue
+        for tid in [x for x in self.threads if x not in loaded and self.threads[x].joined]:
+            del self.threads[tid]
+        if time.time() - self.limits_at > 300:
+            await self.account()
+        self.changed()
+
+    async def fill(self, t, limit=12):
+        """The last turns of a thread, or the ones before what we have."""
+        got = await self.ask("thread/turns/list", dict({"threadId": t.info["id"], "limit": limit, "sortDirection": "desc", "itemsView": "full"},
+                                                       **({"cursor": t.cursor} if t.cursor else {})), 60)
+        t.cursor = got.get("nextCursor")
+        out = []
+        for turn in got.get("data") or []:                          # the newest first
+            for item in reversed(turn.get("items") or []):
+                e = entry(item, turn.get("startedAt") or 0)
+                if e and e["id"] not in t.entries:
+                    t.put(e, True)
+                    out.insert(0, e)
+            if turn.get("status") == "inProgress":
+                t.turn = turn["id"]
+            if (turn.get("error") or {}).get("message") and not t.filled and turn is got["data"][0]:
+                t.error = turn["error"]["message"]
+        t.filled = True
+        return out
+
+    def take(self, method, p, rid):
+        if method == "account/rateLimits/updated":
+            self.rates(p)
+        elif method == "account/login/completed":
+            self.login = {"done": bool(p.get("success")), "error": p.get("error") or ""}
+            self.limits_at = 0
+        elif method == "account/updated":
+            self.limits_at = 0
+        t = self.threads.get(p.get("threadId"))
+        if method == "thread/status/changed" and not t and p["status"].get("type") == "active":
+            self.left.discard(p["threadId"])                        # work has started again in a terminal
+        if not t:
+            return
+        now = time.time()
+        if rid is not None:
+            t.asks[rid] = [method, p, {}]
+        elif method == "serverRequest/resolved":
+            t.asks.pop(p.get("requestId"), None)
+        elif method == "thread/status/changed":
+            t.status = p["status"]
+        elif method == "thread/name/updated":
+            t.info["name"] = p.get("threadName") or p.get("name")
+        elif method == "thread/settings/updated":
+            s = p.get("threadSettings") or p.get("settings") or p
+            t.info.update({k: s[k] for k in ("model", "reasoningEffort") if s.get(k)})
+        elif method == "thread/closed":
+            t.joined = False
+        elif method == "turn/started":
+            t.turn, t.error = p["turn"]["id"], ""
+        elif method == "turn/completed":
+            t.turn, t.asks = None, {}
+            t.error = (p["turn"].get("error") or {}).get("message") or ""
+            if t.error:
+                t.put({"id": p["turn"]["id"] + ":error", "at": now, "kind": "note", "text": T.line(t.error, 400)})
+            elif p["turn"].get("status") == "interrupted":
+                t.put({"id": p["turn"]["id"] + ":stop", "at": now, "kind": "note", "text": "Interrupted."})
+        elif method in ("item/started", "item/completed"):
+            e = entry(p["item"], (p.get("startedAtMs") or p.get("completedAtMs") or now * 1000) / 1000)
+            if e:
+                old = t.entries.get(e["id"])
+                t.put(dict(e, at=old["at"]) if old else e)
+        elif method == "item/agentMessage/delta":
+            old = t.entries.get(p["itemId"]) or {"id": p["itemId"], "at": now, "kind": "say", "text": ""}
+            t.put(dict(old, text=old["text"] + p["delta"], partial=True))
+        elif method == "item/commandExecution/outputDelta":
+            old = t.entries.get(p["itemId"])
+            if old:
+                t.put(dict(old, output=T.cut((old.get("output") or "") + str(p.get("delta") or ""), OUTPUT)))
+        elif method == "thread/tokenUsage/updated":
+            u = p["tokenUsage"]
+            t.context, t.window = (u.get("last") or {}).get("totalTokens") or t.context, u.get("modelContextWindow") or t.window
+        if not method.startswith("thread/tokenUsage"):
+            t.last = now
+        self.changed()
+
+    def question(self, t):
+        """What the thread wants to know, in the shape that screen.parse uses."""
+        for rid, (method, p, answers) in t.asks.items():
+            q = {"id": "x%s" % rid, "title": "", "body": str(p.get("reason") or ""), "question": "", "at": 0, "ready": True, "hint": "", "options": []}
+            if method == "item/commandExecution/requestApproval":
+                body = "\n".join(x for x in (bare(str(p.get("command") or "")), q["body"]) if x)
+                network = p.get("networkApprovalContext") or {}
+                q.update(title="Network access" if network else "Command", body=body, question="Allow the connection to %s?" % network["host"] if network.get("host") else "Run this command?")
+                q["choices"] = [(CHOICES[d], {"decision": d}) for d in p.get("availableDecisions") or ("accept", "acceptForSession", "decline") if isinstance(d, str) and d in CHOICES]
+            elif method == "item/fileChange/requestApproval":
+                e = t.entries.get(p.get("itemId")) or {}
+                q.update(title=e.get("title") or "Edit files", question="Make these changes?", choices=[(CHOICES[d], {"decision": d}) for d in ("accept", "acceptForSession", "decline")])
+            elif method == "item/permissions/requestApproval":
+                want = {k: v for k, v in (p.get("permissions") or {}).items() if v}
+                q.update(title="More permissions", body="\n".join(x for x in (q["body"], json.dumps(want, indent=1)) if x), question="Give these permissions?",
+                         choices=[("Yes, this time", {"permissions": want, "scope": "turn"}), ("Yes, for this session", {"permissions": want, "scope": "session"}), ("No", {"permissions": {}})])
+            elif method == "item/tool/requestUserInput":
+                open_ = [x for x in p.get("questions") or [] if x["id"] not in answers]
+                if not open_:
+                    continue
+                x = open_[0]
+                q.update(id="x%s:%s" % (rid, x["id"]), title=x.get("header") or "", question=x.get("question") or "", free=bool(x.get("isOther") or not x.get("options")))
+                q["options"] = [{"label": o.get("label"), "detail": o.get("description") or "", "checked": None} for o in x.get("options") or []]
+                return q, rid, x["id"]
+            elif method == "mcpServer/elicitation/request":
+                form = ((p.get("requestedSchema") or {}).get("properties") or {}) if isinstance(p.get("requestedSchema"), dict) else {}
+                q.update(title="A tool asks", question=str(p.get("message") or ""), body=str(p.get("url") or ""))
+                q["choices"] = ([] if form else [("Yes", {"action": "accept", "content": {}})]) + [("No", {"action": "decline"})]
+                q["hint"] = "It wants a form filled in. Open the terminal for that." if form else ""
+            else:
+                continue
+            q["options"] = [{"label": label, "detail": "", "checked": None} for label, _ in q["choices"]]
+            return q, rid, None
+        return None
+
+    async def answer(self, tid, ident, index, words=""):
+        t = self.threads.get(tid)
+        found = self.question(t) if t else None
+        if not found or found[0]["id"] != ident:
+            raise Refused("The question has changed. Nothing was answered.")
+        q, rid, part = found
+        if not (words and part) and not 0 <= index < len(q["options"]):
+            raise Refused("There is no such answer.")
+        if part:
+            method, p, answers = t.asks[rid]
+            answers[part] = {"answers": [words or q["options"][index]["label"]]}
+            if len(answers) < len(p["questions"]):
+                self.changed()
+                return
+            result = {"answers": answers}
+        else:
+            result = q["choices"][index][1]
+        t.asks.pop(rid, None)
+        await self.socket.send(json.dumps({"id": rid, "result": result}))
+        self.changed()
+
+    async def send(self, tid, words):
+        t = await self.open(tid)
+        given = [{"type": "text", "text": words}]
+        if t.turn:
+            try:
+                await self.ask("turn/steer", {"threadId": tid, "expectedTurnId": t.turn, "input": given})
+                return
+            except Refused:
+                if t.turn:
+                    raise
+        t.turn = (await self.ask("turn/start", {"threadId": tid, "input": given}))["turn"]["id"]
+
+    async def open(self, tid):
+        """Makes sure a thread is open in the service, also when it was closed before."""
+        self.left.discard(tid)
+        if tid not in self.threads:
+            got = await self.ask("thread/resume", {"threadId": tid, "excludeTurns": True}, 60)
+            t = Thread(got["thread"])
+            t.info.update({k: got[k] for k in ("model", "reasoningEffort") if got.get(k)})
+            t.joined = True
+            self.threads[tid] = t
+            await self.fill(t)
+        return self.threads[tid]
+
+    async def start(self, cwd, model=None, mode=None):
+        cwd = os.path.expanduser(cwd)
+        if not os.path.isdir(cwd):
+            raise Refused("The folder %s does not exist." % cwd)
+        p = dict({"cwd": cwd}, **MODES.get(mode or "", {}))
+        if model:
+            p["model"] = model
+        got = await self.ask("thread/start", p, 60)
+        t = Thread(got["thread"])
+        t.info.update({k: got[k] for k in ("model", "reasoningEffort") if got.get(k)})
+        t.joined = t.filled = True
+        self.threads[t.info["id"]] = t
+        self.changed()
+        return t.info["id"]
+
+    async def interrupt(self, tid):
+        t = self.threads.get(tid)
+        if not t or not t.turn:
+            raise Refused("It is not working on anything.")
+        await self.ask("turn/interrupt", {"threadId": tid, "turnId": t.turn})
+
+    async def close(self, tid):
+        t = self.threads.get(tid)
+        if t and t.turn:
+            await self.interrupt(tid)
+        await self.ask("thread/unsubscribe", {"threadId": tid})
+        self.left.add(tid)
+        self.threads.pop(tid, None)
+        self.changed()
+
+    async def older(self, tid, before):
+        """Returns (entries before the one named, whether there is more)."""
+        t = await self.open(tid)
+        while t.cursor and (before not in t.entries or t.order.index(before) == 0):
+            if not await self.fill(t) and not t.cursor:
+                break
+        at = t.order.index(before) if before in t.entries else 0
+        return [t.entries[i] for i in t.order[max(0, at - 200):at]], at > 200 or bool(t.cursor)
+
+    async def closed(self, limit=60):
+        if not self.on:
+            return []
+        got = await self.ask("thread/list", {"limit": limit, "sortKey": "updated_at", "archived": False})
+        return [{"id": x["id"], "tool": "codex", "title": T.line(x.get("name") or x.get("preview"), 90) or "Untitled", "cwd": x["cwd"], "folder": T.short(x["cwd"]),
+                 "repo": T.repo(x["cwd"]), "say": T.line(x.get("preview"), 200) if x.get("name") else "", "last": x.get("updatedAt") or 0, "branch": (x.get("gitInfo") or {}).get("branch") or ""}
+                for x in got.get("data") or [] if x["id"] not in self.threads and not x.get("ephemeral")]
+
+    async def account(self):
+        me = (await self.ask("account/read", {})).get("account") or {}
+        if me != self.who:
+            self.limits = {}
+        self.who, self.limits_at = me, time.time()
+        if me:
+            try:
+                self.rates(await self.ask("account/rateLimits/read", {}))
+            except Refused:
+                pass
+
+    def rates(self, p):
+        r = p.get("rateLimits") or {}
+        if r.get("limitId") in (None, "codex"):
+            self.limits = dict(self.limits, **{k: v for k, v in r.items() if v is not None})
+
+    def state(self):
+        if not self.on:
+            return None
+        windows = []
+        for w in (self.limits.get("primary"), self.limits.get("secondary")):
+            if isinstance(w, dict) and w.get("usedPercent") is not None:
+                minutes = w.get("windowDurationMins") or 0
+                windows.append({"used": w["usedPercent"], "resets": w.get("resetsAt") or 0,
+                                "label": "week" if minutes == 10080 else "%d hours" % round(minutes / 60) if minutes < 2880 else "%d days" % round(minutes / 1440)})
+        name = self.who.get("email") or self.who.get("type") or ""
+        return {"tool": "codex", "id": name, "name": name, "plan": self.who.get("planType") or "", "windows": windows, "at": self.limits_at}
+
+    async def sign_in(self):
+        self.login = None
+        got = await self.ask("account/login/start", {"type": "chatgptDeviceCode"})
+        return {"url": got["verificationUrl"], "code": got["userCode"], "login": got["loginId"]}
+
+    async def sign_out(self):
+        await self.ask("account/logout", {})
+        await self.account()
+        self.changed()
+
+
+CHOICES = {"accept": "Yes", "acceptForSession": "Yes, for this session", "decline": "No", "cancel": "No, and stop"}
+MODES = {"ask": {"approvalPolicy": "untrusted", "sandbox": "read-only"}, "edits": {"approvalPolicy": "on-request", "sandbox": "workspace-write"},
+         "all": {"approvalPolicy": "never", "sandbox": "danger-full-access"}}

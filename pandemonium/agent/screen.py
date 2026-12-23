@@ -1,0 +1,145 @@
+"""Reads a terminal screen of Claude Code: is there a question on it, and is the composer empty?
+
+Both tools' questions can be answered from the outside, but Claude's only on its screen. So the reading is strict: what does
+not look exactly like a question is not one, and an answer is given only to the question that was shown (see mux.answer).
+"""
+
+import hashlib
+import re
+
+RULE = re.compile(r"^\s*[─━]{20,}\s*$")
+DASHES = re.compile(r"^\s*[╌┄┈]{10,}\s*$")
+NUMBERED = re.compile(r"^(\s*)(❯\s*)?(\d{1,2})\.\s+(\S.*?)\s*$")
+POINTED = re.compile(r"^(\s*)❯\s+(\S.*?)\s*$")
+BOX = re.compile(r"^\[( |x|X|✓|✔)\]\s*")
+HINT = re.compile(r"\b(esc|enter|tab|clear your message|answer in a moment)\b", re.I)
+SGR = re.compile(r"\x1b\[([\d;:]*)m")
+ESCAPES = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-Z\\-_]")
+
+
+def plain(text):
+    return ESCAPES.sub("", text)
+
+
+def option(label):
+    m = BOX.match(label)
+    return {"label": BOX.sub("", label), "detail": "", "checked": None if not m else m.group(1) != " "}
+
+
+def numbered(lines):
+    """The last list 1. 2. 3. … on the screen: (first line, last line, options, where the selector stands)."""
+    found, want = [], None
+    for i in range(len(lines) - 1, -1, -1):
+        m = NUMBERED.match(lines[i])
+        if not m:
+            if want == 0 or found and RULE.match(lines[i]):
+                break
+            continue
+        n = int(m.group(3))
+        if want is None or n == want:
+            found.append((i, m))
+            want = n - 1
+        elif n > 1 and want > 0:        # a number that does not fit: a list inside a detail, not ours
+            return None
+        if want == 0:
+            break
+    if want != 0 or len(found) < 2:
+        return None
+    found.reverse()
+    options, at = [], None
+    for k, (i, m) in enumerate(found):
+        o = option(m.group(4))
+        end = found[k + 1][0] if k + 1 < len(found) else len(lines)
+        rest, indent = [], len(m.group(1)) + len(m.group(2) or "") + len(m.group(3)) + 2
+        for line in lines[i + 1:end]:
+            if not line.strip() or RULE.match(line) or len(line) - len(line.lstrip()) < indent:
+                break
+            rest.append(line.strip())
+        o["detail"] = " ".join(rest)
+        if m.group(2):
+            at = k if at is None else -1
+        options.append(o)
+    return found[0][0], found[-1][0], options, at
+
+
+def menu(lines):
+    """A list without numbers, such as the question whether you trust a folder."""
+    marks = [i for i, line in enumerate(lines) if POINTED.match(line)]
+    if len(marks) != 1:
+        return None
+    i = marks[0]
+    m = POINTED.match(lines[i])
+    column = lines[i].index(m.group(2), len(m.group(1)) + 1)
+
+    def same(k):
+        return 0 <= k < len(lines) and lines[k].strip() and not RULE.match(lines[k]) and len(lines[k]) - len(lines[k].lstrip()) == column
+    first = last = i
+    while same(first - 1):
+        first -= 1
+    while same(last + 1):
+        last += 1
+    if first == last:
+        return None
+    return first, last, [option(re.sub(r"^\s*❯\s+", "", lines[k]).strip()) for k in range(first, last + 1)], i - first
+
+
+def parse(text):
+    """The question on the screen, or None.
+
+    ready is False while Claude does not take an answer yet, for example because there is text in the composer."""
+    lines = [x.rstrip() for x in plain(text).splitlines()]
+    while lines and not lines[-1]:
+        lines.pop()
+    found = numbered(lines)
+    after = "\n".join(lines[found[1] + 1:]) if found else ""
+    if not found or found[3] == -1 or not HINT.search(after) or found[3] is None and "answer" not in after:
+        found = menu(lines)
+        if not found or not re.search(r"enter to|esc to", "\n".join(lines[found[1] + 1:]), re.I):
+            return None
+    first, last, options, at = found
+    top = max([i for i in range(first) if RULE.match(lines[i])] or [max(-1, first - 25)])
+    above = [x.strip() for x in lines[top + 1:first] if x.strip() and not DASHES.match(x)]
+    question = above[-1] if above else ""
+    body = above[:-1]
+    title = body.pop(0) if body else ""
+    name = "\n".join([title, "\n".join(body), question] + [o["label"] for o in options])
+    hint = [x.strip() for x in lines[last + 1:] if HINT.search(x)]
+    return {"id": hashlib.sha1(name.encode()).hexdigest()[:12], "title": title, "body": "\n".join(body), "question": question,
+            "options": options, "at": at, "ready": at is not None, "hint": hint[0] if hint else ""}
+
+
+def composer(text):
+    """'empty', 'text' or None (no composer on the screen). Needs the screen with its colors: a hint in the composer is dim."""
+    lines = text.splitlines()
+    bare = [plain(x).rstrip() for x in lines]
+    rules = [i for i, x in enumerate(bare) if RULE.match(x)]
+    for low in reversed(rules):
+        high = max([i for i in rules if i < low] or [-1])
+        if high < 0 or not bare[high + 1:low] or not re.match(r"^\s*[❯>!#]", bare[high + 1]):
+            continue
+        if low - high > 2 and any(x.strip() for x in bare[high + 2:low]):
+            return "text"
+        bright, dim, pos, row = "", False, 0, lines[high + 1]
+        faint = False
+        for m in list(SGR.finditer(row)) + [None]:
+            piece = plain(row[pos:m.start() if m else len(row)])
+            if dim:
+                faint = faint or bool(piece.strip())
+            else:
+                bright += piece
+            if m:
+                pos = m.end()
+                codes = [c.split(":")[0] or "0" for c in m.group(1).split(";")]
+                skip = 0
+                for k, c in enumerate(codes):
+                    if skip:
+                        skip -= 1
+                    elif c in ("38", "48"):         # a color: the numbers after it are not codes of their own
+                        skip = 2 if codes[k + 1:k + 2] == ["5"] else 4 if codes[k + 1:k + 2] == ["2"] else 0
+                    elif c in ("0", "22"):
+                        dim = False
+                    elif c == "2":
+                        dim = True
+        typed = re.sub(r"^\s*[❯>]\s?", "", bright).strip()
+        return "empty" if not typed or faint and len(typed) <= 1 else "text"      # the cursor covers the hint's first letter
+    return None
