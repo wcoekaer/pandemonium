@@ -69,3 +69,16 @@ Claude, blue is Codex. "Calm" turns the effects down, and the system's reduced-m
 - The interface is plain JavaScript modules without a build step. xterm.js draws the terminal. Fonts are served locally.
 - Shortcuts that browsers do not reserve: Command-K jumps, Command-J flips to the terminal, Option-N starts a session.
 - The place where you were (view, session, unsent text) is kept on the hub, so another computer continues there.
+
+## Profiles
+
+A second account on a machine is a folder, not a second home: `CLAUDE_CONFIG_DIR` and `CODEX_HOME` are the tools' own way to do this,
+and a different `$HOME` would take git, SSH keys and the shell's settings away from the session.
+
+- A profile is found by its folder's name (`~/.claude-NAME`, `~/.codex-NAME`), so there is no list to keep.
+- The sign-in is never copied. The rest is linked or copied, as the README says.
+- `ANTHROPIC_CONFIG_DIR` is set too. Otherwise a Claude profile that is not signed in uses the sign-in of Anthropic's command line tool,
+  if there is one, and the work is paid by an account nobody chose.
+- Claude's conversations are linked, so any account can go on with them. Codex keeps an index of its threads in a database that belongs
+  to one service, so its threads stay with their profile, and each profile has a service of its own.
+- Moving a session to another account ends Claude and resumes the conversation, the same way as taking over a plain terminal.

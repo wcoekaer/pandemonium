@@ -5,7 +5,7 @@ import { Talks } from './talks.js';
 import { View, gate, counts } from './view.js';
 import { sky } from './sky.js';
 import { Holo, wave } from './holo.js';
-import { launch, accounts, settings, jump, sure } from './panels.js';
+import { launch, accounts, settings, jump, sure, whoIs } from './panels.js';
 
 const B = document.body, link = new Link(), talks = new Talks(link), native = window.webkit?.messageHandlers?.pandemonium;
 export const A = {
@@ -176,8 +176,8 @@ const desk = {
     for (const e of this.talk.list) for (const d of e.diff || []) { const [a, b] = counts([d]), o = files.get(d.file) || [0, 0]; files.set(d.file, [o[0] + a, o[1] + b]); }
     const chats = new Map();
     for (const l of A.links) if (l.machine === s.machine && (l.from === s.id || l.to === s.id)) { const o = l.from === s.id ? l.to : l.from, was = chats.get(o); if (!was || was.at < l.at) chats.set(o, l); }
-    const a = A.machine(s.machine).accounts.find(x => x.tool === s.tool), m = A.machine(s.machine), full = s.window_size || (s.context > 200000 || /fable|opus-5|sonnet-5/.test(s.model) ? 1000000 : 200000);
-    const facts = [['Model', model(s.model) + (s.effort ? ', ' + s.effort : '')], ['Context used', s.context ? Math.min(100, Math.round(100 * s.context / full)) + '%' : ''], ['Account', a?.name], ['Folder', s.folder], ['Helpers', s.helpers?.length || ''], ['Last activity', s.last ? clock(s.last) : '']].filter(x => x[1]);
+    const a = A.machine(s.machine).accounts.find(x => x.tool === s.tool && (x.profile || '') === (s.profile || '')), m = A.machine(s.machine), full = s.window_size || (s.context > 200000 || /fable|opus-5|sonnet-5/.test(s.model) ? 1000000 : 200000);
+    const facts = [['Model', model(s.model) + (s.effort ? ', ' + s.effort : '')], ['Context used', s.context ? Math.min(100, Math.round(100 * s.context / full)) + '%' : ''], ['Account', a?.name], ['Profile', s.profile], ['Folder', s.folder], ['Helpers', s.helpers?.length || ''], ['Last activity', s.last ? clock(s.last) : '']].filter(x => x[1]);
     const changed = [...files].reverse().slice(0, 12);
     put($('#side'), JSON.stringify([s.key, s.state === 'closed', s.write, facts, s.helpers, [...chats], changed, s.attach]), () => [
       s.helpers?.length ? h('div', { class: 'p' }, h('h2', null, 'Helpers'), s.helpers.slice(0, 10).map(x => h('div', { class: 'net' }, h('b', null, x.name), h('small', null, x.doing)))) : null,
@@ -185,7 +185,7 @@ const desk = {
       changed.length ? h('div', { class: 'p' }, h('h2', null, 'Changed files'), changed.map(([f, [x, y]]) => h('div', { class: 'kv', title: f }, h('span', null, f.split('/').pop()), h('b', null, `+${x} −${y}`)))) : null,
       h('div', { class: 'p' }, h('h2', null, 'Runs on ' + m.name), facts.map(([k, v]) => h('div', { class: 'kv' }, h('span', null, k), h('b', null, String(v)))),
         s.attach && h('button', { class: 'copyline', title: `Opens the same session from any shell on ${m.name}. Click to copy.`, onclick: () => navigator.clipboard.writeText(s.attach).then(() => toast('Copied. Run it in any shell on ' + m.name + '.')) }, s.attach),
-        s.state !== 'closed' && h('div', { class: 'btns' }, s.write && h('button', { class: 'b', onclick: () => rename(s) }, 'Rename'), h('button', { class: 'b', onclick: () => stop(s) }, 'Close it'))),
+        s.state !== 'closed' && h('div', { class: 'btns' }, s.write && h('button', { class: 'b', onclick: () => rename(s) }, 'Rename'), s.tool === 'claude' && others(s).length > 0 && h('button', { class: 'b', onclick: () => move(s) }, 'Use another account'), h('button', { class: 'b', onclick: () => stop(s) }, 'Close it'))),
     ]);
   },
 };
@@ -201,6 +201,14 @@ async function stop(s) {
   if (!await sure({ title: `Close ${s.title}?`, text: (busy ? 'It is working, and that stops now. ' : '') + (s.where === 'terminal' ? 'It also ends in the terminal where it runs. ' : '') + 'The conversation is kept, and you can open it again.', yes: 'Close it' })) return;
   A.past.set(s.key, { ...s, state: 'closed', helpers: [], ask: null });
   A.call('stop', s).then(() => toast('Closed. You can open it again from New session.')).catch(trouble);
+}
+const others = s => A.machine(s.machine).accounts.filter(a => a.tool === s.tool && a.id && (a.profile || '') !== (s.profile || ''));
+async function move(s) {
+  const list = others(s), busy = s.state === 'working' || s.state === 'command';
+  const profile = await sure({ title: 'Go on with another account', text: `${busy ? 'It is working, and that stops now. ' : ''}Claude ends and starts again with the account you choose. The conversation stays the same.`, options: list.map(a => [a.profile || '', whoIs(a)]), yes: 'Go on with it' });
+  if (profile === null) return;
+  toast('Changing the account…');
+  A.call('takeover', s, { sure: true, profile }).then(() => toast('It goes on with the other account.')).catch(trouble);
 }
 async function takeover(s) {
   const busy = s.state === 'working' || s.state === 'command';
@@ -226,7 +234,7 @@ function composer(key, view) {
     const x = { text: words, at: Date.now() };
     me.sending.push(x); view.stick = true; desk.update();
     try {
-      if (s.state === 'closed') { await A.call('reopen', s, { text: words }); A.past.set(key, { ...s, state: 'working', doing: 'Opening it again', since: A.now() }); }
+      if (s.state === 'closed') { await A.call('reopen', s, { text: words, profile: s.profile || '' }); A.past.set(key, { ...s, state: 'working', doing: 'Opening it again', since: A.now() }); }
       else await A.call('send', s, { text: words });
       save();
     } catch (e) {

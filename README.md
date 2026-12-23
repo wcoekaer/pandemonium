@@ -9,7 +9,8 @@ where you were.
   Command-J flips to the real terminal of the same session.
 - **Side by side**: four sessions at once.
 - **Launch**: start Claude Code or Codex on any machine, or open a closed session again.
-- **Accounts**: who is signed in where, how much budget is left, and switching through the tools' own sign-in.
+- **Accounts**: who is signed in where, how much budget is left, switching through the tools' own sign-in, and several accounts
+  side by side on one machine.
 
 Sessions never depend on the console. Close it, restart it or lose the network, and they go on.
 
@@ -64,6 +65,28 @@ because that work stops.
 
 When an agent asks something, the console looks at the question again right before it answers, and presses nothing if it has
 changed. It also never sends a message while there is unsent text in the session's terminal.
+
+## Two accounts on one machine
+
+Under Accounts, "Add a second account" makes a profile, such as `work`: another sign-in with its own budget, usable at the same time as
+the first. When you launch a session you choose the account, and a Claude session can go on with another one ("Use another account")
+when a budget runs out. The conversation stays the same.
+
+| | Claude Code | Codex |
+|---|---|---|
+| Folder of the profile `work` | `~/.claude-work` | `~/.codex-work` |
+| Of its own | sign-in, budget, a copy of your settings | sign-in, budget, history, a copy of your settings |
+| Shared with the first | history, memory, skills, plugins, rules | `AGENTS.md`, skills, rules, prompts |
+
+The home folder stays the same, so git, SSH and your shell work as always. In a plain shell on that machine, use the same profile with
+
+```bash
+CLAUDE_CONFIG_DIR=~/.claude-work ANTHROPIC_CONFIG_DIR=~/.claude-work/anthropic claude
+CODEX_HOME=~/.codex-work codex
+```
+
+Folders you made by these names yourself show up as well. To remove a profile, sign it out, close its sessions and delete its folder.
+Then your history is safe for Claude, because the folder only links to it, but gone for Codex.
 
 ## Keys
 

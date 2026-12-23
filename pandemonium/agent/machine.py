@@ -11,7 +11,7 @@ import tempfile
 import time
 import uuid
 
-from . import screen
+from . import profiles, screen
 from . import text as T
 from .claude import Sessions
 from .codex import Codex
@@ -32,7 +32,10 @@ class Machine:
     def __init__(self, mux=None, claude=None, codex=None):
         self.mux, self.claude = mux or Mux(), claude or Sessions()
         self.wake = asyncio.Event()
+        self.home = self.claude.home
         self.codex = codex or Codex(changed=self.wake.set)
+        self.codexes = {"": self.codex}     # profile -> its service
+        self.jobs = {}                      # profile -> what keeps us connected to it
         self.procs, self.panes, self.watched = {}, [], set()
         self.sessions = {}                  # id -> what the hub is told
         self.started = {}                   # id -> how it was started, until Claude lists it
@@ -70,8 +73,80 @@ class Machine:
         pane = self.pane(sid)
         return await self.mux.capture(pane, True) if pane else ""
 
+    # ---- profiles ----
+
+    def service(self, sid):
+        """The Codex service that has a thread open; otherwise the usual one."""
+        return next((c for c in self.codexes.values() if sid in c.threads), self.codex)
+
+    def named(self, tool, name):
+        name = str(name or "")
+        if name not in profiles.found(self.home, tool):
+            raise Refused("There is no profile named %s on this machine." % name)
+        return name
+
+    def refresh(self):
+        """Notices profiles that were added, also by hand."""
+        self.claude.profiles()
+        for name in profiles.found(self.home, "codex"):
+            if name not in self.codexes:
+                path = os.path.join(profiles.folder(self.home, "codex", name), "app-server-control", "app-server-control.sock")
+                c = self.codexes[name] = Codex(path, self.wake.set, name)
+                self.jobs[name] = asyncio.ensure_future(self.serve(c))
+
+    async def serve(self, c):
+        # The usual service is yours to start. A profile's only purpose is to be used from here, so its service is started for it.
+        if os.path.exists(os.path.join(profiles.folder(self.home, "codex", c.profile), "auth.json")):
+            try:
+                await self.serving(c)
+            except Refused:
+                pass
+        await c.run()
+
+    async def serving(self, c):
+        """Makes sure that a profile's Codex service runs."""
+        if c.on or not c.profile:
+            return c
+        program = self.which("codex")
+        if not program:
+            raise Refused("Codex is not installed on this machine.")
+        p = await asyncio.create_subprocess_exec(program, "app-server", "daemon", "start", env=dict(self.mux.env, **profiles.variables(self.home, "codex", c.profile)),
+                                                 stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
+        try:
+            await asyncio.wait_for(p.wait(), 60)
+        except asyncio.TimeoutError:
+            p.kill()
+        return c
+
+    async def ready(self, name):
+        """The service of a profile, connected."""
+        c = await self.serving(self.codexes[self.named("codex", name)])
+        for i in range(200):
+            if c.settled or c.on and not c.profile:
+                return c
+            if not c.profile:
+                break
+            if i % 10 == 0 and not c.on:
+                c.poke.set()
+            await asyncio.sleep(.1)
+        raise Refused("Codex is not running on this machine." if not c.profile else "Codex did not start for the profile %s." % c.profile)
+
+    async def add_profile(self, tool, name):
+        if tool not in ("claude", "codex"):
+            raise Refused("Choose Claude or Codex.")
+        if not self.which(tool):
+            raise Refused("%s is not installed on this machine." % ("Claude Code" if tool == "claude" else "Codex"))
+        name = str(name or "").strip().lower()
+        profiles.create(self.home, tool, name)
+        self.refresh()
+        if tool == "codex":
+            await self.ready(name)
+        self.wake.set()
+        return {"profile": name, "shell": profiles.shell(self.home, tool, name)}
+
     async def look(self):
         """Finds out how everything stands now."""
+        self.refresh()
         self.processes()
         self.panes = await self.mux.panes()
         now, out = time.time(), {}
@@ -85,9 +160,9 @@ class Machine:
                     del self.started[sid]
                 continue
             out[sid] = await self.starting(sid, how, pane, now)
-        for tid, t in self.codex.threads.items():
+        for c, tid, t in [(c, tid, t) for c in self.codexes.values() for tid, t in c.threads.items()]:
             if not t.helper:
-                out[tid] = self.codex_state(tid, t)
+                out[tid] = self.codex_state(tid, t, c)
         for s in out.values():
             old = self.since.get(s["id"])
             if not old or old[0] != s["state"]:
@@ -122,7 +197,7 @@ class Machine:
              "last": max(T.ms(d.get("statusUpdatedAt")), r.last_at if r else 0), "since": T.ms(d.get("statusUpdatedAt")), "ask": None, "live": "",
              "state": {"busy": "working", "shell": "command", "waiting": "asks"}.get(status, "turn"),
              "where": "tmux" if pane else "terminal", "write": bool(pane), "window": pane["name"] if pane and pane["own"] else "", "asks_you": bool(r) and T.asks(r.said),
-             "attach": self.attach(pane), "helpers": self.claude.helpers(sid, now), "account": r.account if r else ""}
+             "attach": self.attach(pane), "helpers": self.claude.helpers(sid, now), "account": r.account if r else "", "profile": d.get("profile", "")}
         if pane and (status == "waiting" or sid in self.watched):
             text = await self.mux.capture(pane)
             s["ask"] = screen.parse(text)
@@ -142,14 +217,14 @@ class Machine:
         ask = screen.parse(text)
         s = {"id": sid, "tool": "claude", "pid": 0, "title": how["title"], "cwd": how["cwd"], "folder": T.short(how["cwd"]), "repo": T.repo(how["cwd"]), "branch": "",
              "model": "", "context": 0, "say": "", "doing": "Starting", "last": how["at"], "since": how["at"], "ask": ask, "live": "", "state": "asks" if ask else "working",
-             "where": "tmux", "write": True, "window": pane["name"], "asks_you": False, "attach": self.attach(pane), "helpers": [], "account": ""}
+             "where": "tmux", "write": True, "window": pane["name"], "asks_you": False, "attach": self.attach(pane), "helpers": [], "account": "", "profile": how["profile"]}
         if pane["dead"]:
             said = [x.strip() for x in screen.plain(text).splitlines() if x.strip() and not x.startswith("Pane is dead")]
             s.update(state="failed", doing="", say=T.line(" ".join(said[-4:]), 300) or "It ended right after the start.")
         return s
 
-    def codex_state(self, tid, t):
-        i, asked = t.info, self.codex.question(t)
+    def codex_state(self, tid, t, c):
+        i, asked = t.info, c.question(t)
         flags = t.status.get("activeFlags") or []
         state = "asks" if asked or flags else "working" if t.status.get("type") == "active" or t.turn else "failed" if t.error or t.status.get("type") == "systemError" else "turn"
         last = [t.entries[x] for x in t.order[-30:]]
@@ -158,11 +233,11 @@ class Machine:
         ask = {k: v for k, v in asked[0].items() if k != "choices"} if asked else None
         window = next((x for x in self.panes if x["own"] and x["name"] == "codex-" + tid[-12:]), None)
         helpers = [{"id": h, "name": x.info.get("agentNickname") or "Helper", "doing": T.line(next((x.entries[e].get("title") or "" for e in reversed(x.order) if x.entries[e]["kind"] == "tool"), "Thinking"), 80), "at": x.last}
-                   for h, x in self.codex.threads.items() if x.helper and x.status.get("type") == "active" and tid in (x.info.get("parentThreadId"), x.info.get("sessionId"))]
+                   for h, x in c.threads.items() if x.helper and x.status.get("type") == "active" and tid in (x.info.get("parentThreadId"), x.info.get("sessionId"))]
         return {"id": tid, "tool": "codex", "pid": 0, "title": T.line(i.get("name") or i.get("preview"), 90) or "New session", "cwd": i["cwd"], "folder": T.short(i["cwd"]), "repo": T.repo(i["cwd"]),
                 "branch": (i.get("gitInfo") or {}).get("branch") or "", "model": i.get("model") or "", "effort": i.get("reasoningEffort") or "", "context": t.context, "window_size": t.window,
                 "say": T.line(said or t.error, 220), "doing": running["title"] if running and state == "working" else "", "last": t.last, "since": t.last, "ask": ask, "live": "", "state": state,
-                "where": "codex", "write": True, "window": window["name"] if window else "", "asks_you": T.asks(said), "attach": "codex resume " + tid, "helpers": helpers, "account": ""}
+                "where": "codex", "write": True, "window": window["name"] if window else "", "asks_you": T.asks(said), "attach": profiles.shell(self.home, "codex", c.profile, "resume " + tid), "helpers": helpers, "account": "", "profile": c.profile}
 
     def attach(self, pane):
         """What to type in a shell on this machine to open the same session."""
@@ -199,7 +274,11 @@ class Machine:
         return list(seen.values())[-60:]
 
     def state(self):
-        accounts = [self.claude.account()] + [a for a in [self.codex.state()] if a]
+        accounts = [self.claude.account(n) for n in self.claude.roots]
+        for name, c in self.codexes.items():
+            a = c.state()
+            if a or name:
+                accounts.append(a or {"tool": "codex", "id": "", "name": "", "windows": [], "profile": name})
         up = 0
         try:
             load = os.getloadavg()[0] / (os.cpu_count() or 1)
@@ -227,20 +306,18 @@ class Machine:
 
     def kind(self, sid):
         """'claude' or 'codex', for an open or a closed session."""
-        if sid in self.codex.threads:
+        if any(sid in c.threads for c in self.codexes.values()):
             return "codex"
-        return "claude" if sid in self.sessions or self.claude.path(sid) else "codex"
+        return "claude" if sid in self.started or sid in self.sessions or self.claude.path(sid) else "codex"
 
     async def watch(self, sid):
         """The latest entries of a session; from now on changes to it are reported."""
         new = sid not in self.watched           # somebody else who watches must still get what has not been sent yet
         self.watched.add(sid)
         if self.kind(sid) == "codex":
-            t = self.codex.threads.get(sid)
+            t = self.service(sid).threads.get(sid)
             if not t:
-                if not self.codex.on:
-                    raise Refused("Codex is not running on this machine.")
-                found, cursor = await self.codex.page(sid)
+                found, cursor = await (await self.keeper(sid)).page(sid)
                 return {"entries": found, "more": bool(cursor), "closed": True}
             if new:
                 t.dirty = set()
@@ -256,7 +333,7 @@ class Machine:
 
     async def older(self, sid, before, start=None):
         if self.kind(sid) == "codex":
-            found, more = await self.codex.older(sid, before)
+            found, more = await (await self.keeper(sid)).older(sid, before)
             return {"entries": found, "more": more, "start": None}
         t = self.claude.transcript(sid)
         if not t:
@@ -268,7 +345,7 @@ class Machine:
         """What changed in the watched conversations: [(id, entries)]."""
         out = []
         for sid in list(self.watched):
-            t = self.codex.threads.get(sid)
+            t = self.service(sid).threads.get(sid)
             if t:
                 if t.dirty:
                     out.append((sid, [t.entries[i] for i in t.order if i in t.dirty]))
@@ -300,7 +377,7 @@ class Machine:
     async def send(self, sid, words):
         async with self.lock(sid):
             if self.kind(sid) == "codex":
-                await self.codex.send(sid, words)
+                await (await self.keeper(sid)).send(sid, words)
             else:
                 await self.mux.send(self.mine(sid), words)
         self.wake.set()
@@ -324,7 +401,7 @@ class Machine:
     async def answer(self, sid, ident, index, words=""):
         async with self.lock(sid):
             if self.kind(sid) == "codex":
-                await self.codex.answer(sid, ident, index, words)
+                await self.service(sid).answer(sid, ident, index, words)
             else:
                 await self.mux.answer(self.mine(sid), ident, index)
                 self.sessions[sid]["ask"] = None
@@ -334,24 +411,23 @@ class Machine:
         if self.kind(sid) == "codex":
             if key != "escape":
                 raise Refused("That key cannot be sent to Codex.")
-            await self.codex.interrupt(sid)
+            await self.service(sid).interrupt(sid)
         else:
             await self.mux.press(self.mine(sid), key)
         self.wake.set()
 
-    async def start(self, tool, cwd, words="", model="", mode="", title="", resume="", extra=()):
+    async def start(self, tool, cwd, words="", model="", mode="", title="", resume="", extra=(), profile=""):
         """Starts a session, or opens a closed one again. Returns its id."""
         cwd = os.path.expanduser(cwd or "~")
         if tool == "codex":
-            if resume:
-                await self.codex.open(resume)
-                return resume
-            sid = await self.codex.start(cwd, model, mode)
+            c = await self.ready(profile)
+            sid = await c.start(cwd, model, mode)
             if title:
-                await self.codex.ask("thread/name/set", {"threadId": sid, "name": title})
+                await c.ask("thread/name/set", {"threadId": sid, "name": title})
             if words.strip():
-                await self.codex.send(sid, words)
+                await c.send(sid, words)
             return sid
+        profile = self.named("claude", profile)
         program = self.which("claude")
         if not program:
             raise Refused("Claude Code is not installed on this machine.")
@@ -371,14 +447,24 @@ class Machine:
         for p in await self.mux.panes():
             if p["own"] and p["name"] == window:        # left over from a start that failed
                 await self.close_window(p)
-        await self.mux.start(window, cwd, command + list(extra))
-        self.started[sid] = {"window": window, "cwd": cwd, "at": time.time(), "title": title or T.line(words, 60) or "New session"}
+        await self.mux.start(window, cwd, profiles.command(self.home, "claude", profile, command + list(extra)))
+        self.started[sid] = {"window": window, "profile": profile, "cwd": cwd, "at": time.time(), "title": title or T.line(words, 60) or "New session"}
         if words.strip():
             self.first[sid] = words
         self.wake.set()
         return sid
 
-    async def reopen(self, sid, model="", mode="", words=""):
+    async def keeper(self, sid):
+        """The Codex service to ask about a thread, open or closed. Threads stay with the profile they were started in."""
+        for c in self.codexes.values():
+            if sid in c.threads:
+                return c
+        for name in self.codexes:
+            if name and glob.glob(os.path.join(profiles.folder(self.home, "codex", name), "sessions", "**", "*%s*" % glob.escape(sid)), recursive=True):
+                return await self.ready(name)
+        return await self.ready("")
+
+    async def reopen(self, sid, model="", mode="", words="", profile=""):
         async with self.opening:
             if self.kind(sid) == "claude":
                 running = self.sessions.get(sid, {}).get("pid")
@@ -392,19 +478,25 @@ class Machine:
                     if words.strip():                   # opened a moment ago: this comes after what is waiting already
                         self.first[sid] = "\n\n".join(x for x in (self.first.get(sid), words) if x)
                     return sid
-            return await self.open_again(sid, model, mode, words)
+            return await self.open_again(sid, model, mode, words, profile)
 
-    async def open_again(self, sid, model, mode, words):
+    async def open_again(self, sid, model, mode, words, profile):
         if self.kind(sid) == "codex":
-            await self.codex.open(sid)
+            c = await self.keeper(sid)
+            await c.open(sid)
             if words.strip():
-                await self.codex.send(sid, words)
+                await c.send(sid, words)
             return sid
         t = self.claude.transcript(sid)
         if not t:
             raise Refused("This conversation is not on this machine anymore.")
         t.follow()
-        return await self.start("claude", t.reader.cwd, words=words, model=model, mode=mode, resume=sid, title=t.reader.title)
+        self.shared(self.named("claude", profile), sid)
+        return await self.start("claude", t.reader.cwd, words=words, model=model, mode=mode, resume=sid, title=t.reader.title, profile=profile)
+
+    def shared(self, profile, sid):
+        if not self.claude.has(profile, sid):
+            raise Refused("That account keeps conversations of its own, so it cannot open this one.")
 
     async def end(self, pid):
         """Ends a Claude process the polite way and waits until it is gone."""
@@ -420,15 +512,20 @@ class Machine:
             await asyncio.sleep(.1)
         raise Refused("It did not end. It is still open where it was.")
 
-    async def takeover(self, sid, sure=False):
-        """Moves a session from a plain terminal into tmux: ends the process there, continues the conversation here."""
+    async def takeover(self, sid, sure=False, profile=None):
+        """Moves a session from a plain terminal into tmux, or to another account: ends the process, continues the conversation."""
         s = self.sessions.get(sid)
         if not s or s["tool"] != "claude":
-            raise Refused("This session is not open.")
-        if self.pane(sid):
+            raise Refused("This session is not open." if not s else "Codex keeps a conversation with the account it was started with.")
+        move = profile is not None and profile != s["profile"]
+        if move:
+            self.shared(self.named("claude", profile), sid)
+        elif self.pane(sid):
             raise Refused("This session can be written to already.")
+        if not s["pid"]:
+            raise Refused("It is still starting. Try again in a moment.")
         if s["state"] in ("working", "command") and not sure:
-            raise Refused("It is working. Taking it over stops what it is doing now.")
+            raise Refused("It is working. This stops what it is doing now.")
         if not self.mux.tmux:
             raise Refused("tmux is not installed on this machine.")
         async with self.lock(sid):
@@ -438,7 +535,7 @@ class Machine:
             cwd = s["cwd"]
             await self.end(s["pid"])
             self.sessions.pop(sid, None)
-            return await self.start("claude", cwd, model=flag(args, "model"), mode=mode, resume=sid, title=s["title"])
+            return await self.start("claude", cwd, model=flag(args, "model"), mode=mode, resume=sid, title=s["title"], profile=profile if move else s["profile"])
 
     async def stop(self, sid):
         """Closes a session. The conversation stays and can be opened again."""
@@ -447,7 +544,7 @@ class Machine:
             raise Refused("This session is closed already.")
         self.first.pop(sid, None)
         if s["tool"] == "codex":
-            await self.codex.close(sid)
+            await self.service(sid).close(sid)
         else:
             pane = self.pane(sid)
             if s["pid"]:
@@ -466,7 +563,7 @@ class Machine:
     async def rename(self, sid, title):
         title = T.line(title, 80)
         if self.kind(sid) == "codex":
-            await self.codex.ask("thread/name/set", {"threadId": sid, "name": title})
+            await (await self.keeper(sid)).ask("thread/name/set", {"threadId": sid, "name": title})
         else:
             await self.send(sid, "/rename " + title)
 
@@ -481,7 +578,7 @@ class Machine:
                 program = self.which("codex")
                 if not program:
                     raise Refused("Codex is not installed on this machine.")
-                await self.mux.start(window, s["cwd"], [program, "resume", sid])
+                await self.mux.start(window, s["cwd"], profiles.command(self.home, "codex", s["profile"], [program, "resume", sid]))
             return [self.mux.tmux, "-L", self.mux.server, "attach", "-t", "=" + window]
         pane = self.pane(sid)
         if not pane:
@@ -491,10 +588,11 @@ class Machine:
     async def closed(self):
         live = set(self.sessions)
         found = await asyncio.get_running_loop().run_in_executor(None, self.claude.closed, live)
-        try:
-            found += await self.codex.closed()
-        except Refused:
-            pass
+        for c in self.codexes.values():
+            try:
+                found += await c.closed()
+            except Refused:
+                pass
         return sorted(found, key=lambda x: -x["last"])
 
     def folders(self, start):
@@ -510,10 +608,11 @@ class Machine:
 
     # ---- accounts ----
 
-    async def sign_in(self, tool):
+    async def sign_in(self, tool, profile=""):
         """Starts the tool's own sign-in. Returns the address to open, and for Codex the code to type there."""
         if tool == "codex":
-            return await self.codex.sign_in()
+            return await (await self.ready(profile)).sign_in()
+        profile = self.named("claude", profile)
         program = self.which("claude")
         if not program:
             raise Refused("Claude Code is not installed on this machine.")
@@ -525,7 +624,7 @@ class Machine:
             with open(path, "w") as f:
                 f.write("#!/bin/sh\nexit 0\n")
             os.chmod(path, 0o755)
-        await self.mux.start(SIGN_IN, "~", ["env", "BROWSER=" + os.path.join(shim, "open"), "PATH=%s:%s" % (shim, self.mux.env["PATH"]), program, "auth", "login"])
+        await self.mux.start(SIGN_IN, "~", ["env"] + ["%s=%s" % x for x in profiles.variables(self.home, "claude", profile).items()] + ["BROWSER=" + os.path.join(shim, "open"), "PATH=%s:%s" % (shim, self.mux.env["PATH"]), program, "auth", "login"])
         for _ in range(150):
             pane = await self.signing_in()
             if not pane:
@@ -542,14 +641,15 @@ class Machine:
     async def signing_in(self):
         return next((p for p in await self.mux.panes() if p["own"] and p["name"] == SIGN_IN), None)
 
-    async def sign_in_code(self, code):
+    async def sign_in_code(self, code, profile=""):
+        profile = self.named("claude", profile)
         pane = await self.signing_in()
         if not pane or pane["dead"]:
             raise Refused("The sign-in is not open anymore. Start it again.")
         code = "".join(code.split())
         if not re.match(r"^[\w#.~/+=-]{6,2000}$", code):
             raise Refused("That does not look like the code from the sign-in page.")
-        before = self.claude.account()
+        before = self.claude.account(profile)
         await self.mux.paste(pane, code)
         await asyncio.sleep(.2)
         await self.mux.keys(pane, "Enter")
@@ -557,7 +657,8 @@ class Machine:
             await asyncio.sleep(.1)
             pane = await self.signing_in()
             if not pane:                                        # it ended without an error
-                return {"account": self.claude.account(), "before": before}
+                self.wake.set()
+                return {"account": self.claude.account(profile), "before": before}
             if pane["dead"]:
                 rows = [x.strip() for x in screen.plain(await self.mux.capture(pane)).splitlines() if x.strip()]
                 said = T.line(" ".join(x for x in rows[-4:] if not re.search(r"^Pane is dead|https://|^Paste code", x)), 300)
@@ -571,11 +672,12 @@ class Machine:
             if pane:
                 await self.mux.kill(pane)
 
-    async def sign_out(self, tool):
+    async def sign_out(self, tool, profile=""):
         if tool == "codex":
-            await self.codex.sign_out()
+            await (await self.ready(profile)).sign_out()
             return
-        p = await asyncio.create_subprocess_exec(self.which("claude") or "claude", "auth", "logout", env=self.mux.env, stdin=asyncio.subprocess.DEVNULL,
+        more = profiles.variables(self.home, "claude", self.named("claude", profile))
+        p = await asyncio.create_subprocess_exec(self.which("claude") or "claude", "auth", "logout", env=dict(self.mux.env, **more), stdin=asyncio.subprocess.DEVNULL,
                                                  stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
         out, _ = await asyncio.wait_for(p.communicate(), 30)
         if p.returncode:

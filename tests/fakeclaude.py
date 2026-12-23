@@ -15,8 +15,9 @@ if "--bad" in open(os.path.join(HOME, "mode")).read():
     print("error: this account has no access")
     sys.exit(1)
 sid = args[args.index("--resume" if "--resume" in args else "--session-id") + 1]
-folder = os.path.join(HOME, ".claude", "projects", os.getcwd().replace("/", "-"))
-registry = os.path.join(HOME, ".claude", "sessions", "%d.json" % os.getpid())
+ROOT = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(HOME, ".claude")
+folder = os.path.join(ROOT, "projects", os.getcwd().replace("/", "-"))
+registry = os.path.join(ROOT, "sessions", "%d.json" % os.getpid())
 os.makedirs(folder, exist_ok=True)
 os.makedirs(os.path.dirname(registry), exist_ok=True)
 name = args[args.index("--name") + 1] if "--name" in args else None

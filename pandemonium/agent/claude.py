@@ -10,6 +10,7 @@ import os
 import re
 import time
 
+from . import profiles
 from . import text as T
 
 TAIL = 1500000              # bytes read from the end when a session is first looked at
@@ -324,10 +325,23 @@ class Sessions:
     """The Claude Code sessions of this machine."""
 
     def __init__(self, home=T.HOME):
-        self.home, self.root = home, os.path.join(home, ".claude")
+        self.home = home
+        self.roots, self.projects = {}, {}      # profile -> its folder; folder with conversations -> the profile it belongs to
+        self.profiles()
         self.files = {}                         # session id -> path
         self.held = {}                          # session id -> Transcript
-        self.plan, self.plan_at = {}, 0.0
+        self.plans = {}                         # profile -> (when the file changed, what it says)
+
+    def profiles(self):
+        self.roots = {n: profiles.folder(self.home, "claude", n) for n in profiles.found(self.home, "claude")}
+        self.projects = {}
+        for name, root in self.roots.items():
+            self.projects.setdefault(os.path.realpath(os.path.join(root, "projects")), name)
+
+    def has(self, name, sid):
+        """Can this profile open that conversation? They usually share them."""
+        path = self.path(sid)
+        return bool(path) and name in self.roots and os.path.realpath(path).startswith(os.path.realpath(os.path.join(self.roots[name], "projects")) + os.sep)
 
     def path(self, sid):
         """A session's transcript. An id with a slash is a helper: 'session/agent-…'."""
@@ -337,8 +351,9 @@ class Sessions:
         if known and os.path.exists(known):
             return known
         main, _, helper = sid.partition("/")
-        found = glob.glob(os.path.join(self.root, "projects", "*", main, "subagents", "**", helper + ".jsonl"), recursive=True) if helper \
-            else glob.glob(os.path.join(self.root, "projects", "*", main + ".jsonl"))
+        found = []
+        for root in self.projects:
+            found += glob.glob(os.path.join(root, "*", main, "subagents", "**", helper + ".jsonl"), recursive=True) if helper else glob.glob(os.path.join(root, "*", main + ".jsonl"))
         if found:
             self.files[sid] = max(found, key=os.path.getmtime)
         return self.files.get(sid)
@@ -358,8 +373,8 @@ class Sessions:
     def registry(self, alive):
         """The open sessions as Claude Code lists them: id -> record. `alive(pid)` says whether a process is a Claude."""
         out = {}
-        for path in glob.glob(os.path.join(self.root, "sessions", "*.json")):
-            d = T.load(path)
+        for name, path in [(n, p) for n, root in self.roots.items() for p in glob.glob(os.path.join(root, "sessions", "*.json"))]:
+            d = dict(T.load(path), profile=name)
             if d.get("sessionId") and isinstance(d.get("pid"), int) and alive(d["pid"]):
                 old = out.get(d["sessionId"])
                 if not old or (d.get("updatedAt") or 0) > (old.get("updatedAt") or 0):
@@ -393,39 +408,40 @@ class Sessions:
     def closed(self, live, limit=60, days=30):
         """Sessions that can be opened again, the newest first."""
         found = []
-        for p in glob.glob(os.path.join(self.root, "projects", "*", "*.jsonl")):
+        for name, p in [(n, p) for root, n in self.projects.items() for p in glob.glob(os.path.join(root, "*", "*.jsonl"))]:
             sid = os.path.basename(p)[:-6]
             if sid not in live:
                 try:
-                    found.append((os.path.getmtime(p), sid, p))
+                    found.append((os.path.getmtime(p), sid, p, name))
                 except OSError:
                     pass
         out = []
-        for mtime, sid, p in sorted(found, reverse=True):
+        for mtime, sid, p, name in sorted(found, reverse=True):
             if len(out) >= limit or time.time() - mtime > days * 86400:
                 break
             d = glance(p)
             if d:
                 self.files[sid] = p
-                out.append(dict(d, id=sid, tool="claude", last=mtime))
+                out.append(dict(d, id=sid, tool="claude", last=mtime, profile=name))
         return out
 
-    def account(self):
+    def account(self, name=""):
         """Who is signed in, and how much of the budget is used, as Claude Code last wrote it down."""
-        path = os.path.join(self.home, ".claude.json")
+        path = os.path.join(self.roots[name] if name else self.home, ".claude.json")
         try:
             at = os.stat(path).st_mtime
-            if at != self.plan_at:
-                self.plan, self.plan_at = T.load(path), at
+            if at != self.plans.get(name, (0,))[0]:
+                self.plans[name] = at, T.load(path)
         except OSError:
             pass
-        me, used = self.plan.get("oauthAccount") or {}, self.plan.get("cachedUsageUtilization") or {}
+        plan = self.plans.get(name, (0, {}))[1]
+        me, used = plan.get("oauthAccount") or {}, plan.get("cachedUsageUtilization") or {}
         if not me.get("accountUuid"):
-            return {"tool": "claude", "id": "", "name": "", "windows": []}
+            return {"tool": "claude", "id": "", "name": "", "windows": [], "profile": name}
         limits = (used.get("utilization") or {}) if used.get("accountUuid") == me["accountUuid"] else {}
         windows = [{"used": w.get("utilization"), "resets": T.stamp(w.get("resets_at")), "label": label}
                    for w, label in ((limits.get("five_hour"), "5 hours"), (limits.get("seven_day"), "week")) if isinstance(w, dict) and w.get("utilization") is not None]
-        return {"tool": "claude", "id": me["accountUuid"], "name": me.get("emailAddress") or "", "plan": me.get("planDisplayName") or "",
+        return {"tool": "claude", "profile": name, "id": me["accountUuid"], "name": me.get("emailAddress") or "", "plan": me.get("planDisplayName") or "",
                 "windows": windows, "at": T.ms(used.get("fetchedAtMs")) if limits else 0}
 
 

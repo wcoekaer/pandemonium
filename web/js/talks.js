@@ -13,8 +13,11 @@ export class Talk extends EventTarget {
     try {
       const got = await this.link.ask('watch', { machine: this.machine, session: this.id });
       this.fresh(got);
-      this.error = '';
-    } catch (e) { this.error = e.message; }
+      this.error = ''; this.tries = 0;
+    } catch (e) {
+      this.error = e.message;
+      if ((this.tries = (this.tries || 0) + 1) < 5) setTimeout(() => { if (this.users && this.error) this.watch(); }, 1500);
+    }
     this.loaded = true;
     this.changed('all');
   }

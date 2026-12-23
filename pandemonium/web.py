@@ -25,7 +25,7 @@ HEADERS = {
 }
 # What a browser may ask of a machine, and how long that may take.
 MACHINE = {"older": 45, "send": 45, "answer": 30, "key": 20, "start": 90, "reopen": 90, "takeover": 90, "stop": 45, "rename": 30, "folders": 20,
-           "sign_in": 45, "sign_in_code": 60, "sign_in_state": 20, "sign_in_cancel": 20, "sign_out": 60}
+           "sign_in": 45, "sign_in_code": 60, "sign_in_state": 20, "sign_in_cancel": 20, "sign_out": 60, "add_profile": 90}
 
 
 class Memory:

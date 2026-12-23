@@ -42,11 +42,13 @@ class Agent:
         if what == "key":
             return await m.key(sid, str(d["key"]))
         if what == "start":
-            return {"session": await m.start(d.get("tool"), str(d.get("cwd") or ""), str(d.get("text") or ""), str(d.get("model") or ""), str(d.get("mode") or ""), str(d.get("title") or ""))}
+            return {"session": await m.start(d.get("tool"), str(d.get("cwd") or ""), str(d.get("text") or ""), str(d.get("model") or ""), str(d.get("mode") or ""), str(d.get("title") or ""), profile=str(d.get("profile") or ""))}
         if what == "reopen":
-            return {"session": await m.reopen(sid, str(d.get("model") or ""), str(d.get("mode") or ""), str(d.get("text") or ""))}
+            return {"session": await m.reopen(sid, str(d.get("model") or ""), str(d.get("mode") or ""), str(d.get("text") or ""), str(d.get("profile") or ""))}
         if what == "takeover":
-            return {"session": await m.takeover(sid, bool(d.get("sure")))}
+            return {"session": await m.takeover(sid, bool(d.get("sure")), None if d.get("profile") is None else str(d["profile"]))}
+        if what == "add_profile":
+            return await m.add_profile(d.get("tool"), d.get("name"))
         if what == "stop":
             return await m.stop(sid)
         if what == "rename":
@@ -58,15 +60,15 @@ class Agent:
         if what == "folders":
             return {"folders": m.folders(str(d.get("path") or ""))}
         if what == "sign_in":
-            return await m.sign_in(d.get("tool"))
+            return await m.sign_in(d.get("tool"), str(d.get("profile") or ""))
         if what == "sign_in_code":
-            return await m.sign_in_code(str(d["code"]))
+            return await m.sign_in_code(str(d["code"]), str(d.get("profile") or ""))
         if what == "sign_in_state":
-            return {"login": m.codex.login}
+            return {"login": m.codexes[m.named("codex", d.get("profile"))].login}
         if what == "sign_in_cancel":
             return await m.cancel_sign_in(d.get("tool"))
         if what == "sign_out":
-            return await m.sign_out(d.get("tool"))
+            return await m.sign_out(d.get("tool"), str(d.get("profile") or ""))
         raise Refused("This version does not know how to do that.")
 
     async def handle(self, line):

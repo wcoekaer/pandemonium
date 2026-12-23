@@ -23,13 +23,13 @@ const shut = () => h('button', { class: 'x', onclick: close }, 'Close');
 
 // ---- a short question; resolves to true, a text, or null ----
 
-export function sure({ title, text, input, yes = 'Yes' }) {
+export function sure({ title, text, input, options, yes = 'Yes' }) {
   return new Promise(done => {
-    const field = input !== undefined && h('input', { type: 'text', value: input, 'aria-label': title, style: 'margin-top:14px' }), ok = h('button', { class: 'b holo' }, yes);
+    const field = options ? h('select', { 'aria-label': title, style: 'margin-top:14px;width:100%;background:#000;border:1px solid var(--edge);padding:11px 14px' }, options.map(([v, n]) => h('option', { value: v }, n))) : input !== undefined && h('input', { type: 'text', value: input, 'aria-label': title, style: 'margin-top:14px' }), ok = h('button', { class: 'b holo' }, yes);
     let result = null;
     const form = h('form', { class: 'p', style: 'width:min(520px,94vw)', onsubmit: e => { e.preventDefault(); result = field ? field.value.trim() : true; close(); } }, h('h1', { style: 'font-size:22px' }, title), text && h('p', { style: 'margin-top:10px;color:#c9dadb' }, text), field, h('div', { class: 'btns', style: 'margin-top:20px' }, ok, h('button', { class: 'b', type: 'button', onclick: close }, 'Cancel')));
     open(form, { closed: () => done(result), focus: field || ok });
-    field && field.select();
+    field && field.select?.();
   });
 }
 
@@ -81,7 +81,7 @@ export function launch({ text = '' } = {}) {
   let last = {};
   try { last = JSON.parse(store.get('launch')) || {}; } catch { /* first time */ }
   const here = A.by.get(A.cur), up = A.machines.filter(m => m.up);
-  const pick = { machine: up.some(m => m.id === last.machine) ? last.machine : here && A.machine(here.machine).up ? here.machine : up[0]?.id, tool: last.tool || 'claude', mode: last.mode && last.mode !== 'all' ? last.mode : '', model: '', cwd: '' };
+  const pick = { machine: up.some(m => m.id === last.machine) ? last.machine : here && A.machine(here.machine).up ? here.machine : up[0]?.id, tool: last.tool || 'claude', mode: last.mode && last.mode !== 'all' ? last.mode : '', model: '', cwd: '', profile: last.profile || '' };
   if (last.cwd && last.machine === pick.machine) pick.cwd = last.cwd;
   let old = [], tab = 'new';
   const words = h('textarea', { 'aria-label': 'First message', placeholder: 'What should it do? You can also leave this empty and start talking later.', value: text });
@@ -104,12 +104,15 @@ export function launch({ text = '' } = {}) {
     if (!can[pick.tool] && (can.claude || can.codex)) { pick.tool = can.claude ? 'claude' : 'codex'; pick.model = ''; }
     if (!RULES[pick.tool].some(([id]) => id === pick.mode)) pick.mode = '';
     if (!folder.value && !pick.cwd) pick.cwd = here?.machine === pick.machine ? here.folder : list[0]?.[0] || '~';
+    const whose = m.accounts.filter(a => a.tool === pick.tool);
+    if (!whose.some(a => (a.profile || '') === pick.profile)) pick.profile = '';
     const models = pick.tool === 'claude' ? CLAUDE : [['', 'Its default model'], ...m.models.map(x => [x.id, x.name])];
     body.replaceChildren(h('div', { class: 'pick' },
       h('div', null, h('h2', null, 'Machine'), A.machines.map(x => option(x.id === pick.machine, x.name, x.up ? `load ${Math.round(100 * x.load)}%, ${A.sessions.filter(s => s.machine === x.id).length} open` : 'not connected', () => { folder.value = ''; set({ machine: x.id, cwd: '' }); }, { disabled: !x.up }))),
       h('div', null, h('h2', null, 'Folder'), h('div', { class: 'many' }, list.map(([cwd, [project]]) => option(!folder.value && cwd === pick.cwd, project, cwd, () => { folder.value = ''; set({ cwd }); }))), folder, known),
       h('div', null, h('h2', null, 'Agent'), [['claude', 'Claude', can.claude ? 'Claude Code, in tmux' : m.claude ? 'tmux is not installed there' : 'not installed there'], ['codex', 'Codex', can.codex ? 'in its own service' : 'its service does not run there']].map(([id, n, d]) => option(pick.tool === id, n, d, () => set({ tool: id, model: '' }), { disabled: !can[id] })),
-        h('select', { 'aria-label': 'Model', onchange: e => { pick.model = e.target.value; } }, models.map(([id, n]) => h('option', { value: id, selected: id === pick.model }, n)))),
+        h('select', { 'aria-label': 'Model', onchange: e => { pick.model = e.target.value; } }, models.map(([id, n]) => h('option', { value: id, selected: id === pick.model }, n))),
+        whose.length > 1 && h('select', { 'aria-label': 'Account', style: 'margin-top:8px', onchange: e => { pick.profile = e.target.value; } }, whose.map(a => h('option', { value: a.profile || '', selected: (a.profile || '') === pick.profile, disabled: !a.id }, whoIs(a))))),
       h('div', null, h('h2', null, 'Rules'), RULES[pick.tool].map(([id, n, d]) => option(pick.mode === id, n, d, () => set({ mode: id }))))),
     words, h('div', { class: 'fire' }, h('span', null, 'It keeps running when you close the laptop.', wrong), fire));
   };
@@ -129,7 +132,7 @@ export function launch({ text = '' } = {}) {
     const cwd = folder.value.trim() || pick.cwd, first = words.value.trim();
     fire.disabled = true; fire.textContent = 'Launching…'; wrong.textContent = '';
     try {
-      const got = await A.link.ask('start', { machine: pick.machine, tool: pick.tool, cwd, model: pick.model, mode: pick.mode, text: first });
+      const got = await A.link.ask('start', { machine: pick.machine, tool: pick.tool, cwd, model: pick.model, mode: pick.mode, profile: pick.profile, text: first });
       store.set('launch', JSON.stringify({ ...pick, cwd, model: '' }));
       const key = pick.machine + '/' + got.session, repo = cwd.split('/').filter(Boolean).pop() || cwd;
       close();
@@ -143,6 +146,8 @@ export function launch({ text = '' } = {}) {
 }
 
 // ---- accounts ----
+
+export const whoIs = a => (a.name || 'Not signed in') + (a.profile ? `, ${a.profile}` : '') + (a.id && a.windows.length ? `, ${Math.round(left(a))}% left` : '');
 
 function core(a, i, where) {
   const v = left(a) / 100, c = a.tool === 'claude' ? '#ff7a3d' : '#7f8cff', top = 190 - 150 * v, id = 'core' + i;
@@ -162,27 +167,47 @@ export function accounts() {
     for (const m of A.machines) for (const a of m.accounts) if (a.id) use.set(a.tool + ':' + a.id, [...(use.get(a.tool + ':' + a.id) || []), m.name]);
     const list = [...A.accounts].sort((a, b) => use.has(b.tool + ':' + b.id) - use.has(a.tool + ':' + a.id) || a.tool.localeCompare(b.tool));
     root.replaceChildren(shut(), h('h1', null, 'Accounts and budget'), h('div', { class: 'cores' }, list.map((a, i) => core(a, i, use.get(a.tool + ':' + a.id)?.join(', ')))),
-      h('div', { class: 'hosts' }, A.machines.flatMap(m => ['claude', 'codex'].filter(t => m[t] || m.accounts.some(a => a.tool === t && a.id)).map(t => {
-        const a = m.accounts.find(x => x.tool === t && x.id), name = t === 'claude' ? 'Claude' : 'Codex';
-        return h('div', { class: 'host' }, h('b', null, `${name} on ${m.name}`), h('span', null, a ? a.name : 'Nobody is signed in'), h('div', { class: 'btns' }, h('button', { class: a ? 'b' : 'b holo', disabled: !m.up, onclick: () => signIn(m, t, a) }, a ? 'Switch account' : 'Sign in'), a && h('button', { class: 'b', disabled: !m.up, onclick: () => signOut(m, t, a) }, 'Sign out')));
-      }))), h('p', { class: 'none', style: 'margin-top:14px' }, 'The figures are the last ones each tool wrote down. Switching signs that one machine in to another account.'));
+      h('div', { class: 'hosts' }, A.machines.flatMap(m => ['claude', 'codex'].filter(t => m[t] || m.accounts.some(a => a.tool === t && a.id)).flatMap(t => {
+        const mine = m.accounts.filter(x => x.tool === t), name = t === 'claude' ? 'Claude' : 'Codex';
+        return (mine.length ? mine : [{ profile: '' }]).map(x => { const p = x.profile || '', a = x.id ? x : null; return h('div', { class: 'host' }, h('b', null, `${name} on ${m.name}`, p && h('i', { class: 'tag' }, p)), h('span', null, a ? a.name : 'Nobody is signed in'), h('div', { class: 'btns' }, h('button', { class: a ? 'b' : 'b holo', disabled: !m.up, onclick: () => signIn(m, t, a, p) }, a ? 'Switch account' : 'Sign in'), a && h('button', { class: 'b', disabled: !m.up, onclick: () => signOut(m, t, a, p) }, 'Sign out'))); });
+      }))), h('div', { class: 'fire' }, h('span', null, 'The figures are the last ones each tool wrote down. Switching changes that one account; a second one next to it leaves the first alone.'), h('button', { class: 'b holo', style: 'font-size:16px', onclick: () => another() }, 'Add a second account')));
   };
   draw(); open(root);
 }
 
-async function signOut(m, tool, a) {
-  if (!await sure({ title: `Sign ${tool === 'claude' ? 'Claude' : 'Codex'} out on ${m.name}?`, text: `${a.name} is signed out there. Sessions on ${m.name} cannot go on until you sign in again.`, yes: 'Sign out' })) return accounts();
-  toast('Signing out…');
-  A.link.ask('sign_out', { machine: m.id, tool }).then(() => { toast('Signed out.'); accounts(); }).catch(trouble);
+// A profile: another account next to the first one, both usable at the same time.
+function another() {
+  const up = A.machines.filter(m => m.up && (m.claude || m.codex)), pick = { machine: A.by.get(A.cur)?.machine || up[0]?.id, tool: 'claude' };
+  if (!up.some(m => m.id === pick.machine)) pick.machine = up[0]?.id;
+  const name = h('input', { type: 'text', value: 'work', maxlength: 24, 'aria-label': 'Name', autocomplete: 'off', spellcheck: false }), ok = h('button', { class: 'b holo' }, 'Add it'), wrong = h('p', { class: 'bad', role: 'alert' }), body = h('div', { class: 'pick', style: 'grid-template-columns:repeat(auto-fit,minmax(170px,1fr))' });
+  const draw = () => {
+    const m = A.machine(pick.machine), option = (on, label, small, onclick, off) => h('button', { type: 'button', 'aria-pressed': String(on), disabled: off, onclick }, label, h('small', null, small));
+    if (!m[pick.tool]) pick.tool = m.claude ? 'claude' : 'codex';
+    body.replaceChildren(h('div', null, h('h2', null, 'Machine'), up.map(x => option(x.id === pick.machine, x.name, '', () => { pick.machine = x.id; draw(); }))),
+      h('div', null, h('h2', null, 'Agent'), option(pick.tool === 'claude', 'Claude', 'Shares history and settings with the first', () => { pick.tool = 'claude'; draw(); }, !m.claude), option(pick.tool === 'codex', 'Codex', 'Has a history of its own', () => { pick.tool = 'codex'; draw(); }, !m.codex)),
+      h('div', null, h('h2', null, 'Name'), name));
+  };
+  draw();
+  open(h('form', { class: 'p', style: 'width:min(760px,94vw)', onsubmit: async e => {
+    e.preventDefault(); ok.disabled = true; ok.textContent = 'Setting it up…'; wrong.textContent = '';
+    try { const r = await A.link.ask('add_profile', { machine: pick.machine, tool: pick.tool, name: name.value.trim().toLowerCase() }); signIn(A.machine(pick.machine), pick.tool, null, r.profile); } catch (x) { wrong.textContent = x.message; ok.disabled = false; ok.textContent = 'Add it'; }
+  } }, shut(), h('h1', null, 'Add a second account'), h('p', { style: 'margin-top:8px;color:#c9dadb' }, 'It gets a sign-in and a budget of its own, and works at the same time as the first. Everything else on the machine stays the same.'), body, wrong, h('div', { class: 'fire' }, h('span', null, 'Next you sign in to it.'), ok)), { focus: name });
+  name.select();
 }
 
-async function signIn(m, tool, before) {
-  const name = tool === 'claude' ? 'Claude' : 'Codex', wrong = h('p', { class: 'bad', role: 'alert' }), body = h('div', null, h('p', { class: 'none', style: 'margin:18px 0' }, `Asking ${name} on ${m.name} for a sign-in page…`));
+async function signOut(m, tool, a, profile) {
+  if (!await sure({ title: `Sign ${tool === 'claude' ? 'Claude' : 'Codex'} out on ${m.name}?`, text: `${a.name} is signed out there. Its sessions on ${m.name} cannot go on until you sign in again.`, yes: 'Sign out' })) return accounts();
+  toast('Signing out…');
+  A.link.ask('sign_out', { machine: m.id, tool, profile }).then(() => { toast('Signed out.'); accounts(); }).catch(trouble);
+}
+
+async function signIn(m, tool, before, profile = '') {
+  const name = (tool === 'claude' ? 'Claude' : 'Codex') + (profile && ` (${profile})`), wrong = h('p', { class: 'bad', role: 'alert' }), body = h('div', null, h('p', { class: 'none', style: 'margin:18px 0' }, `Asking ${name} on ${m.name} for a sign-in page…`));
   let on = true, timer;
   open(h('div', { class: 'p', style: 'width:min(640px,94vw)' }, shut(), h('h1', null, before ? 'Switch account' : 'Sign in'), h('p', { style: 'margin-top:8px;color:#c9dadb' }, `This signs ${name} in on ${m.name}${before ? `, in place of ${before.name}` : ''}. Nothing changes until you finish.`), body, wrong), { closed: () => { on = false; clearTimeout(timer); A.link.ask('sign_in_cancel', { machine: m.id, tool }).catch(() => {}); } });
   const done = who => { on = false; toast(who ? `${name} on ${m.name} now uses ${who}.` : `${name} on ${m.name} is signed in.`); setTimeout(accounts, 900); };
   try {
-    const got = await A.link.ask('sign_in', { machine: m.id, tool });
+    const got = await A.link.ask('sign_in', { machine: m.id, tool, profile });
     if (!on) return;
     if (!/^https:\/\//.test(got.url)) throw new Error('The sign-in page has an odd address.');
     const page = h('a', { class: 'b holo', href: got.url, target: '_blank', rel: 'noopener noreferrer' }, 'Open the sign-in page');
@@ -190,13 +215,13 @@ async function signIn(m, tool, before) {
       const field = h('input', { type: 'text', 'aria-label': 'Code from the page', autocomplete: 'off', spellcheck: false }), ok = h('button', { class: 'b holo' }, 'Finish');
       body.replaceChildren(h('form', { onsubmit: async e => {
         e.preventDefault(); ok.disabled = true; ok.textContent = 'Checking…'; wrong.textContent = '';
-        try { const r = await A.link.ask('sign_in_code', { machine: m.id, tool, code: field.value }); done(r.account?.name); } catch (x) { wrong.textContent = x.message; ok.disabled = false; ok.textContent = 'Finish'; }
+        try { const r = await A.link.ask('sign_in_code', { machine: m.id, tool, profile, code: field.value }); done(r.account?.name); } catch (x) { wrong.textContent = x.message; ok.disabled = false; ok.textContent = 'Finish'; }
       } }, h('ol', { class: 'stepn' }, h('li', null, 'Sign in with the account you want to use, on this computer.', page), h('li', null, 'Copy the code the page gives you and paste it here.', field), h('li', null, ok))));
     } else {
       body.replaceChildren(h('ol', { class: 'stepn' }, h('li', null, 'Copy this code.', h('span', { class: 'bigcode' }, got.code)), h('li', null, 'Open the page, sign in with the account you want to use, and type the code.', page), h('li', null, 'Wait here. This closes by itself.')));
       const poll = async () => {
         if (!on) return;
-        try { const r = await A.link.ask('sign_in_state', { machine: m.id, tool }); if (r.login?.done) return done(); if (r.login?.error) { wrong.textContent = r.login.error; return; } } catch (x) { wrong.textContent = x.message; }
+        try { const r = await A.link.ask('sign_in_state', { machine: m.id, tool, profile }); if (r.login?.done) return done(); if (r.login?.error) { wrong.textContent = r.login.error; return; } } catch (x) { wrong.textContent = x.message; }
         timer = setTimeout(poll, 2000);
       };
       poll();

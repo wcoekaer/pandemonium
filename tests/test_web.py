@@ -172,7 +172,7 @@ def test_an_open_connection_ends_with_the_sign_in(tmp_path):
                 m = await asyncio.wait_for(ws.receive(), 6)
                 if m.type != WSMsgType.TEXT:
                     break
-            assert ws.close_code == 4401
+            assert (m.type, m.data) == (WSMsgType.CLOSE, 4401)       # ws.close_code may say 1006 when the line closes before our reply
     site(tmp_path, work)
 
 

@@ -111,12 +111,15 @@ class Thread:
 
 
 class Codex:
-    def __init__(self, path=SOCKET, changed=lambda: None):
+    def __init__(self, path=SOCKET, changed=lambda: None, profile=""):
+        self.profile = profile
         self.path, self.changed = os.path.expanduser(path), changed
         self.socket, self.waiting, self.count = None, {}, 0
         self.threads, self.left = {}, set()         # left: closed here by you, not opened again until it works again
         self.who, self.limits, self.limits_at, self.login = {}, {}, 0, None
         self.models = []
+        self.settled = False                        # connected, and we know who is signed in
+        self.poke = asyncio.Event()                 # its service was just started: do not wait
 
     @property
     def on(self):
@@ -132,12 +135,16 @@ class Codex:
                     pass
                 finally:
                     self.lost()
-            await asyncio.sleep(5)
+            try:
+                await asyncio.wait_for(self.poke.wait(), 5)
+                self.poke.clear()
+            except asyncio.TimeoutError:
+                pass
 
     def lost(self):
         if self.socket:
             self.socket.close()
-        self.socket, self.threads = None, {}
+        self.socket, self.threads, self.settled = None, {}, False
         for f in self.waiting.values():
             if not f.done():
                 f.set_exception(Refused("The connection to Codex was lost."))
@@ -152,8 +159,12 @@ class Codex:
                                           "capabilities": {"experimentalApi": True, "optOutNotificationMethods": QUIET}})
             await self.socket.send('{"method":"initialized"}')
             await self.account()
-            self.models = [{"id": m.get("id"), "name": m.get("displayName") or m.get("id"), "default": bool(m.get("isDefault"))}
-                           for m in (await self.ask("model/list", {})).get("data") or [] if not m.get("hidden")]
+            try:
+                self.models = [{"id": m.get("id"), "name": m.get("displayName") or m.get("id"), "default": bool(m.get("isDefault"))}
+                               for m in (await self.ask("model/list", {})).get("data") or [] if not m.get("hidden")]
+            except Refused:
+                pass                                # nobody is signed in yet, for example
+            self.settled = True
             while not reader.done():
                 await self.sync()
                 await asyncio.wait([reader], timeout=4)
@@ -436,7 +447,7 @@ class Codex:
             return []
         got = await self.ask("thread/list", {"limit": limit, "sortKey": "updated_at", "archived": False})
         return [{"id": x["id"], "tool": "codex", "title": T.line(x.get("name") or x.get("preview"), 90) or "Untitled", "cwd": x["cwd"], "folder": T.short(x["cwd"]),
-                 "repo": T.repo(x["cwd"]), "say": T.line(x.get("preview"), 200) if x.get("name") else "", "last": x.get("updatedAt") or 0, "branch": (x.get("gitInfo") or {}).get("branch") or ""}
+                 "repo": T.repo(x["cwd"]), "profile": self.profile, "say": T.line(x.get("preview"), 200) if x.get("name") else "", "last": x.get("updatedAt") or 0, "branch": (x.get("gitInfo") or {}).get("branch") or ""}
                 for x in got.get("data") or [] if x["id"] not in self.threads and not x.get("ephemeral")]
 
     async def account(self):
@@ -465,7 +476,7 @@ class Codex:
                 windows.append({"used": w["usedPercent"], "resets": w.get("resetsAt") or 0,
                                 "label": "week" if minutes == 10080 else "%d hours" % round(minutes / 60) if minutes < 2880 else "%d days" % round(minutes / 1440)})
         name = self.who.get("email") or self.who.get("type") or ""
-        return {"tool": "codex", "id": name, "name": name, "plan": self.who.get("planType") or "", "windows": windows, "at": self.limits_at}
+        return {"tool": "codex", "profile": self.profile, "id": name, "name": name, "plan": self.who.get("planType") or "", "windows": windows, "at": self.limits_at}
 
     async def sign_in(self):
         self.login = None

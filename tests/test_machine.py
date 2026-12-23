@@ -164,6 +164,20 @@ def test_folders(tmp_path):
     assert [(os.path.basename(f["path"]), f["git"]) for f in got] == [("one", True), ("other", False)]
 
 
+def test_looking_at_a_session_the_moment_it_starts(tmp_path):
+    async def work(m, shop):
+        sid = await m.start("claude", shop, words="hello")
+        assert (await m.watch(sid)) == {"entries": [], "more": False}, "nothing is written yet, and it is not a Codex thread"
+        heard = []
+
+        def hello():
+            heard.extend(e["text"] for _, found in m.news() for e in found)
+            return any("Echo" in x for x in heard)
+        await until(m, hello)
+        await m.stop(sid)
+    machine(tmp_path, "plain", work)
+
+
 def test_opening_twice_keeps_both_messages(tmp_path):
     async def work(m, shop):
         sid = await m.start("claude", shop, words="one")
