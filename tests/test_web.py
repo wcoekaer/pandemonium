@@ -91,9 +91,11 @@ def test_sign_in_work_and_sign_out(tmp_path):
         assert json.loads((tmp_path / "state.json").read_text()) == {"draft:s1": "half a thought"}
         async with s.http.post(s.url + "/api/logout", headers=s.origin) as r:
             assert r.status == 200
-        while not ws.closed:
-            await ws.receive()
-        assert ws.close_code == 4401
+        while True:
+            m = await asyncio.wait_for(ws.receive(), 6)
+            if m.type != WSMsgType.TEXT:
+                break
+        assert (m.type, m.data) == (WSMsgType.CLOSE, 4401)
     site(tmp_path, work)
 
 

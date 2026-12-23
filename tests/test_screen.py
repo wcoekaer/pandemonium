@@ -107,3 +107,47 @@ def test_your_own_list_is_never_a_question():
             said = "❯ 1. fix the login\n  2. run the tests\n\n✻ Working…\n%s\n❯ %s\n%s\n  %s" % (RULE, typed, RULE, foot)
             assert screen.parse(said) is None, foot
             assert screen.parse("⏺ It showed:\n   Do you want to proceed?\n   ❯ 1. Yes\n     2. No\n   esc to cancel\n" + said) is None
+
+
+SEVERAL = """%s
+  Ask  Drink ✔   Extras ✔   Submit
+
+  Which extras?
+  ❯ 1. [✔] Milk
+           Milk
+    2. [ ] Sugar
+           Sugar
+    3. [ ] Type something else
+       Next
+
+  ↑/↓ to navigate · enter to confirm · esc to cancel""" % RULE
+PLAN = """  ⎿  /plan to preview
+%s
+   Ready to code?
+   Here is Claude's plan:
+  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+   Steps
+   1. Create planned.txt.
+   2. Write the word hi into it.
+  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+  %s
+   Would you like to proceed?
+   ❯ 1. Yes, and use auto mode
+     2. Yes, manually approve edits
+     3. Tell Claude what to change
+        shift+tab to approve with this feedback
+   ctrl+g to edit in Vim · ~/.claude/plans/demo.md""" % ("▔" * 80, "─" * 78)
+
+
+def test_the_way_on_from_a_list_with_boxes():
+    p = screen.parse(SEVERAL)
+    assert [(o["label"], o["checked"]) for o in p["options"]] == [("Milk", True), ("Sugar", False), ("Type something else", False), ("Next", None)]
+    assert p["at"] == 0 and p["ready"] and p["options"][0]["detail"] == "Milk" and not p["options"][2]["detail"]
+    on = screen.parse(SEVERAL.replace("❯ 1.", "  1.").replace("       Next", "  ❯    Next"))
+    assert on["at"] == 3 and on["ready"] and on["id"] == p["id"]
+
+
+def test_a_plan():
+    p = screen.parse(PLAN)
+    assert not p["cut"] and p["title"] == "Ready to code?" and p["question"] == "Would you like to proceed?" and p["at"] == 0
+    assert "Create planned.txt" in p["body"] and "preview" not in p["body"] and [o["label"] for o in p["options"]][2] == "Tell Claude what to change"

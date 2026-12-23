@@ -8,11 +8,12 @@ import hashlib
 import re
 
 RULE = re.compile(r"^\s*[─━]{20,}\s*$")
-EDGE = re.compile(r"^[─━]{20,}$")            # the edge of a dialog starts in the first column; what an agent wants to run is indented
+EDGE = re.compile(r"^[─━▔]{20,}$")           # the edge of a dialog starts in the first column; what an agent wants to run is indented
 DASHES = re.compile(r"^\s*[╌┄┈]{10,}\s*$")
 NUMBERED = re.compile(r"^(\s*)(❯\s*)?(\d{1,2})\.\s+(\S.*?)\s*$")
 POINTED = re.compile(r"^(\s*)❯\s+(\S.*?)\s*$")
 BOX = re.compile(r"^\[( |x|X|✓|✔)\]\s*")
+NEXT = re.compile(r"^(\s*)(❯\s+)?(Next|Submit|Done|Continue)$")      # below a list with boxes: on to the next question
 HINT = re.compile(r"\b(esc|enter|tab|clear your message|answer in a moment)\b", re.I)
 SGR = re.compile(r"\x1b\[([\d;:]*)m")
 ESCAPES = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-Z\\-_]")
@@ -47,12 +48,16 @@ def numbered(lines):
     if want != 0 or len(found) < 2:
         return None
     found.reverse()
-    options, at = [], None
+    options, at, on = [], None, None
     for k, (i, m) in enumerate(found):
         o = option(m.group(4))
         end = found[k + 1][0] if k + 1 < len(found) else len(lines)
         rest, indent = [], len(m.group(1)) + len(m.group(2) or "") + len(m.group(3)) + 2
         for line in lines[i + 1:end]:
+            if k == len(found) - 1 and o["checked"] is not None and NEXT.match(line):
+                on = option(NEXT.match(line).group(3))
+                on["row"] = lines.index(line, i + 1), bool(NEXT.match(line).group(2))
+                break
             if not line.strip() or RULE.match(line) or len(line) - len(line.lstrip()) < indent:
                 break
             rest.append(line.strip())
@@ -60,7 +65,13 @@ def numbered(lines):
         if m.group(2):
             at = k if at is None else -1
         options.append(o)
-    return found[0][0], found[-1][0], options, at
+    last = found[-1][0]
+    if on:
+        last, pointed = on.pop("row")
+        options.append(on)
+        if pointed:
+            at = len(options) - 1 if at is None else -1
+    return found[0][0], last, options, at
 
 
 def menu(lines):

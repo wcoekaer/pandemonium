@@ -150,7 +150,7 @@ export function launch({ text = '' } = {}) {
 export const whoIs = a => (a.name || 'Not signed in') + (a.profile ? `, ${a.profile}` : '') + (a.id && a.windows.length ? `, ${Math.round(left(a))}% left` : '');
 
 function core(a, i, where) {
-  const v = left(a) / 100, c = a.tool === 'claude' ? '#ff7a3d' : '#7f8cff', top = 190 - 150 * v, id = 'core' + i;
+  const v = a.windows.length ? left(a) / 100 : 0, c = a.tool === 'claude' ? '#ff7a3d' : '#7f8cff', top = 190 - 150 * v, id = 'core' + i;
   const tight = a.windows.filter(w => !w.resets || w.resets > A.now()).sort((x, y) => y.used - x.used)[0];
   const stop = (o, a_) => svg('stop', { offset: o, 'stop-color': c, 'stop-opacity': a_ }), ring = (y, r, ry, more) => svg('ellipse', { cx: 80, cy: y, rx: r, ry, ...more });
   const label = svg('text', { x: 80, y: v > .55 ? 166 : top - 22, 'text-anchor': 'middle', fill: '#fff', style: 'font:700 30px Saira,sans-serif;paint-order:stroke;stroke:#04060b;stroke-width:5px' }, a.windows.length ? Math.round(v * 100) + '%' : '?');
