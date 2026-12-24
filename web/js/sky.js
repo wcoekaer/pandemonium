@@ -1,15 +1,24 @@
-// By day: haze above, blue below, and rays from a sun that is where it is at this hour. It never gets dark.
+// By day: haze above, blue below, and rays from a sun that is where it is at this hour. At night the moon is out, and it still does not get dark.
 const DAY = [[0, '#b9bfee', '#a9b4ea', '#8c9fe0', '#fdf6e4'], [6, '#ffe0c4', '#ffc9cf', '#8cbdea', '#fff4e4'], [10, '#e6f6fb', '#9ed8f1', '#57b9e8', '#fffdf4'], [16, '#eaf7f8', '#a0d8ee', '#52b4e2', '#fffbea'], [19, '#ffd795', '#ffb8a6', '#8fa6e2', '#fff3d0'], [22, '#dcc4ee', '#c0b6ec', '#8a9fdf', '#fdf0e6'], [24, '#b9bfee', '#a9b4ea', '#8c9fe0', '#fdf6e4']];
 const rgb = s => [1, 3, 5].map(i => parseInt(s.slice(i, i + 2), 16));
 export function daylight(c, hour = new Date().getHours() + new Date().getMinutes() / 60) {
   [c.width, c.height] = [1600, 1000];
-  const g = c.getContext('2d'), W = c.width, H = c.height, i = DAY.findIndex(d => d[0] > hour), a = DAY[i - 1], b = DAY[i], u = (hour - a[0]) / (b[0] - a[0]);
+  const g = c.getContext('2d', { willReadFrequently: true }), W = c.width, H = c.height, i = DAY.findIndex(d => d[0] > hour), a = DAY[i - 1], b = DAY[i], u = (hour - a[0]) / (b[0] - a[0]);
   const at = (n, k = 1) => { const p = rgb(a[n]), q = rgb(b[n]); return `rgba(${p.map((v, j) => Math.round(v + (q[j] - v) * u))},${k})`; };
   let f = g.createLinearGradient(0, 0, 0, H);
   f.addColorStop(0, at(1)); f.addColorStop(.3, at(2)); f.addColorStop(.72, at(3)); f.addColorStop(1, at(3)); g.fillStyle = f; g.fillRect(0, 0, W, H);
+  const night = Math.max(0, Math.min(1, Math.max((6 - hour) / 1.5, (hour - 20.5) / 1.5)));                  // 1 from ten in the evening until half past four
+  if (night > 0) {
+    let seed = 11; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+    for (let i = 0; i < 150; i++) { const u = rnd() * W, v = rnd() ** 1.4 * H, r = .8 + 1.9 * rnd() ** 3; g.fillStyle = `rgba(255,255,255,${night * (.35 + .6 * rnd())})`; g.beginPath(); g.arc(u, v, r, 0, 7); g.fill(); }
+    const u = W * .71, v = H * .17; f = g.createRadialGradient(u, v, 0, u, v, 330); f.addColorStop(0, `rgba(255,252,238,${.62 * night})`); f.addColorStop(1, 'rgba(255,252,238,0)'); g.fillStyle = f; g.fillRect(0, 0, W, H);
+    g.fillStyle = `rgba(255,252,240,${night})`; g.beginPath(); g.arc(u, v, 54, 0, 7); g.fill();
+    for (const [a, b, r] of [[-18, -12, 13], [14, 10, 17], [-12, 24, 8], [22, -20, 7]]) { g.fillStyle = `rgba(214,212,226,${.6 * night})`; g.beginPath(); g.arc(u + a, v + b, r, 0, 7); g.fill(); }
+  }
+  g.globalAlpha = 1 - night;
   const day = Math.max(0, Math.min(1, (hour - 5) / 16)), x = W * (.24 + .52 * day), y = H * (.2 - .12 * Math.sin(Math.PI * day));
   for (let n = 0; n < 40; n += 2) { const w = (n + .5) * Math.PI / 20; g.beginPath(); g.moveTo(x, y); g.lineTo(x + 2200 * Math.cos(w), y + 2200 * Math.sin(w)); g.lineTo(x + 2200 * Math.cos(w + Math.PI / 20), y + 2200 * Math.sin(w + Math.PI / 20)); f = g.createRadialGradient(x, y, 60, x, y, 1500); f.addColorStop(0, at(4, .46)); f.addColorStop(1, at(4, .02)); g.fillStyle = f; g.fill(); }
-  f = g.createRadialGradient(x, y, 0, x, y, 430); f.addColorStop(0, at(4)); f.addColorStop(.16, at(4)); f.addColorStop(.17, at(4, .55)); f.addColorStop(1, at(4, 0)); g.fillStyle = f; g.fillRect(0, 0, W, H);
+  f = g.createRadialGradient(x, y, 0, x, y, 430); f.addColorStop(0, at(4)); f.addColorStop(.16, at(4)); f.addColorStop(.17, at(4, .55)); f.addColorStop(1, at(4, 0)); g.fillStyle = f; g.fillRect(0, 0, W, H); g.globalAlpha = 1;
 }
 
 // The nebula behind everything: painted once, moved by CSS.

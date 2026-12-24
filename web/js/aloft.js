@@ -13,25 +13,26 @@ const faces = (h, x, y, z) => y * h.sp - (x * h.sy + z * h.cy) * h.cp;
 const fill = (g, pts, c, a = 1) => { path(g, pts); g.fillStyle = rgba(c, a); g.fill(); };
 const solid = (g, pts, c) => { fill(g, pts, c); g.strokeStyle = rgba(c, 1); g.lineWidth = .8; g.stroke(); };        // its own edge, so that no gap shows between two sides
 
-// ---- clouds: cut from white paper once, and then only moved ----
+// ---- clouds: three sheets of white paper on each other ----
 
-const paper = new Map();
-function cloud(n, dark = false) {
-  const key = n + (dark ? 'd' : '');
-  if (paper.has(key)) return paper.get(key);
-  const c = document.createElement('canvas'), g = c.getContext('2d'), some = i => rnd('cloud' + n + ':' + i), W = c.width = 440, H = c.height = 200, base = 158, heaps = [];
-  for (let i = 0; i < 9; i++) { const u = (i + .5) / 9, r = (24 + 50 * Math.sin(Math.PI * u)) * (.72 + .5 * some(i)); heaps.push([52 + u * (W - 104), base - r * (.35 + .5 * some(i + 20)), r]); }
-  const shape = (dx, dy, k) => { g.beginPath(); for (const [x, y, r] of heaps) { g.moveTo(x + dx + r * k, y + dy); g.arc(x + dx, y + dy, r * k, 0, TAU); } g.roundRect(34 + dx, base - 34 + dy, W - 68, 34, 17); g.fill(); };
-  g.save(); g.beginPath(); g.rect(0, 0, W, base); g.clip();
-  g.fillStyle = dark ? '#55657d' : '#c3def0'; shape(0, 0, 1);
-  g.globalCompositeOperation = 'source-atop'; g.fillStyle = dark ? '#74859d' : '#e3f1fa'; shape(-8, -9, .97); g.fillStyle = dark ? '#8d9db3' : '#ffffff'; shape(-17, -21, .9);
-  g.restore(); paper.set(key, c);
-  return c;
-}
+// They are shapes and no pictures, because a browser that is short of memory leaves out what is copied from another canvas.
+const LIGHT = ['#c3def0', '#e3f1fa', '#ffffff'], DARK = ['#55657d', '#74859d', '#8d9db3'], WIDE = 440, FLOOR = 158;
+const paper = Array.from({ length: 5 }, (_, n) => {
+  const some = i => rnd('cloud' + n + ':' + i), heaps = [];
+  for (let i = 0; i < 9; i++) { const u = (i + .5) / 9, r = (24 + 50 * Math.sin(Math.PI * u)) * (.72 + .5 * some(i)); heaps.push([52 + u * (WIDE - 104), FLOOR - r * (.35 + .5 * some(i + 20)), r]); }
+  return [0, .13, .27].map((in_, j) => {                                              // each sheet is smaller, and touches the edge where the light comes from
+    const s = new Path2D();
+    for (const [x, y, r] of heaps) { const k = r * (1 - in_), a = x - .62 * r * in_, o = y - .78 * r * in_; s.moveTo(a + k, o); s.arc(a, o, k, 0, TAU); }
+    s.roundRect(34 + 5 * j, FLOOR - 34, WIDE - 68 - 18 * j, 34 - 7 * j, 17 - 3 * j);
+    return s;
+  });
+});
 function drift(h, n, x, y, z, wide, a = 1, dark = false) {
-  const e = h.pr(x, y, z), w = wide * e[2], c = cloud(n, dark);
-  if (e[2] <= 0 || e[0] + w < 0 || e[0] - w > innerWidth) return;
-  h.g.globalAlpha = a; h.g.drawImage(c, e[0] - w / 2, e[1] - w * .27, w, w * c.height / c.width); h.g.globalAlpha = 1;
+  const e = h.pr(x, y, z), k = wide * e[2] / WIDE, g = h.g, l = e[0] - WIDE / 2 * k, o = e[1] - 119 * k;
+  if (e[2] <= 0 || l + WIDE * k < 0 || l > innerWidth || o > innerHeight || o + FLOOR * k < 0) return;
+  g.save(); g.translate(l, o); g.scale(k, k); g.beginPath(); g.rect(0, -60, WIDE, 60 + FLOOR); g.clip(); g.globalAlpha = a;
+  paper[n].forEach((s, j) => { g.fillStyle = (dark ? DARK : LIGHT)[j]; g.fill(s); });
+  g.restore();
 }
 
 // ---- what flies ----
@@ -50,11 +51,14 @@ function balloon(h, x, y, z, r, spin, c, n, fire, t) {
   fill(g, [[b[0] + w * .1, b[1]], [b[0] + w, b[1]], [b[0] + w * .8, b[1] + d], [b[0] + w * .1, b[1] + d]], [128, 76, 44]);
   g.fillStyle = rgba([92, 54, 34], 1); g.fillRect(b[0] - w * 1.08, b[1] - .05 * k, 2.16 * w, .09 * k);
   const strips = Array.from({ length: n }, (_, i) => { const a = spin + (i + .5) * TAU / n; return { i, a, d: Math.cos(a) * h.sy + Math.sin(a) * h.cy }; }).sort((p, q) => q.d - p.d);
+  const cut = (i, a, from, to) => { const p = ENVELOPE.slice(from, to), side = o => p.map(q => at(o, q)); return [...side(a - Math.PI / n), ...side(a + Math.PI / n).reverse()]; }, cloth = i => i % 2 ? CLOTH : c;
   for (const { i, a } of strips) {
-    const a0 = a - Math.PI / n, a1 = a + Math.PI / n, l = ENVELOPE.map(p => at(a0, p)), m = ENVELOPE.map(p => at(a1, p)), col = i % 2 ? CLOTH : c;
-    solid(g, [...l, ...m.slice().reverse()], lit(col, Math.cos(a), .25, Math.sin(a)));
-    solid(g, [...l.slice(0, 4), ...m.slice(0, 4).reverse()], mix(lit(col, Math.cos(a), -.55, Math.sin(a)), [255, 214, 140], fire * .5));     // the lower half looks down, away from the sun
+    solid(g, cut(i, a, 0, 7), lit(cloth(i), Math.cos(a), .25, Math.sin(a)));
+    solid(g, cut(i, a, 0, 4), mix(lit(cloth(i), Math.cos(a), -.55, Math.sin(a)), [255, 214, 140], fire * .5));     // the lower half looks down, away from the sun
   }
+  // From above the whole crown is seen, also its far side.
+  for (const { i, a } of strips) solid(g, cut(i, a, 6, 9), lit(cloth(i), .5 * Math.cos(a), .85, .5 * Math.sin(a)));
+  fill(g, Array.from({ length: 13 }, (_, i) => at(i * TAU / 12, [.17, 1.03])), tone(c, .8));
   if (fire > .05) { const f = k * (.3 + .32 * fire) * (1 + .12 * Math.sin(t * 37)), y0 = mouth[1] + .52 * k; for (const [q, col] of [[1, [255, 142, 46]], [.55, [255, 240, 205]]]) { g.beginPath(); g.moveTo(mouth[0], y0 - f * 1.5 * q); g.quadraticCurveTo(mouth[0] + f * .52 * q, y0 - f * .3 * q, mouth[0], y0); g.quadraticCurveTo(mouth[0] - f * .52 * q, y0 - f * .3 * q, mouth[0], y0 - f * 1.5 * q); g.fillStyle = rgba(col, .95); g.fill(); } }
   return b[1] + d;
 }
