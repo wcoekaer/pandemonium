@@ -54,12 +54,14 @@ MACHINE = {"older": 45, "fork": 120, "send": 45, "answer": 30, "key": 20, "start
 
 
 # What a key may do. Not even one for everything can change who has access, or an account.
-LOOK = {"ping", "state", "closed", "older", "search", "brief", "history", "log", "read", "watch", "leave", "mission_get", "mission_patch", "place", "officer", "replay", "last_words", "night"}
+LOOK = {"ping", "state", "closed", "older", "search", "brief", "history", "log", "read", "watch", "leave", "mission_get", "mission_patch", "place", "officer", "replay", "last_words", "night", "services", "services_now", "effort", "evening"}
 WORK = LOOK | {"start", "send", "key", "reopen", "stop", "rename", "folders", "fork", "pass_on", "pass_stop"}
-YOURS = {"pass_list", "pass_invite", "pass_remove", "pass_open", "devices", "sign_off", "add_key", "sign_in", "sign_in_code", "sign_in_state", "sign_in_cancel", "sign_out", "add_profile", "remember", "officer_set", "night_set", "night_probe", "night_now", "night_thanks", "here", "push", "push_on", "push_off", "push_try"}
+YOURS = {"pass_list", "pass_invite", "pass_remove", "pass_open", "devices", "sign_off", "add_key", "sign_in", "sign_in_code", "sign_in_state", "sign_in_cancel", "sign_out", "add_profile", "remember", "officer_set", "night_set", "night_probe", "night_now", "night_thanks", "here", "push", "push_on", "push_off", "push_try",
+         "shell", "shell_set", "standing_new", "standing_end", "why_hide", "evening_make", "evening_thanks"}
 # What is written down, because it changes something.
 NOTED = {"pass_invite", "pass_remove", "pass_open", "answer", "send", "key", "start", "reopen", "takeover", "stop", "rename", "fork", "sign_in_code", "sign_out", "add_profile", "sign_off", "add_key", "officer_set", "pass_on", "night_set", "night_now", "push_on", "push_off",
-         "mission_new", "mission_approve", "mission_pick", "mission_tell", "mission_skip", "mission_deliver", "mission_change", "mission_retry", "mission_stop", "mission_discard"}
+         "mission_new", "mission_approve", "mission_pick", "mission_tell", "mission_skip", "mission_deliver", "mission_change", "mission_retry", "mission_stop", "mission_discard",
+         "shell_set", "standing_new", "standing_end"}
 
 
 # What needs you at home: a thief who has an open page outside must not get a way in that lasts.
@@ -115,6 +117,7 @@ class Console:
         self.hub, self.gate, self.memory, self.names, self.authority, self.app_zip = hub, gate, memory, {n.lower() for n in names}, authority, app
         self.open = {}                          # device id -> its open sockets
         self.missions = self.officer = self.team = self.relay = self.night = self.push = self.outside = None
+        self.standing = self.services = self.effort = self.why = self.evening = None
         self.warnings = set()
         self.byes = weakref.WeakKeyDictionary() # sockets that are being closed from here
         self.wires = weakref.WeakKeyDictionary()
@@ -306,6 +309,8 @@ class Console:
         what = str(d.get("do"))
         if not allowed(device, d):
             raise Trouble("This key may not do that.")
+        if any(d.get(k) is not None and (not isinstance(d[k], str) or len(d[k]) > 300) for k in ("machine", "session", "ask", "day", "mission")):
+            raise Trouble("There is no such thing.")
         if what not in NOTED:
             return await self.carry_out(d, device)
         if what == "pass_on" and isinstance(d.get("a"), dict) and isinstance(d.get("b"), dict):
@@ -313,7 +318,7 @@ class Console:
         else:
             s = self.hub.session(d.get("machine"), d.get("session")) or (self.missions.all.get(d.get("mission")) if self.missions and what.startswith("mission_") else None) or {}
         about = {"by": "key" if device["kind"] == "key" else "you", "who": device["name"], "do": what, "machine": d.get("machine") or s.get("machine"), "session": d.get("session") or s.get("id") if what == "pass_on" else d.get("session"),
-                 "title": s.get("title") or d.get("title") or d.get("name"), "note": self.detail(d, s)}
+                 "title": str(s.get("title") or d.get("title") or d.get("name") or "")[:200] or None, "note": self.detail(d, s)}
         try:
             got = await self.carry_out(d, device)
         except Trouble as e:
@@ -339,6 +344,10 @@ class Console:
             return ("on, " if d.get("on") else "off, ") + "%d rules" % len(d.get("rules") or [])
         if d["do"] == "pass_open":
             return "open" if d.get("on") is True else "closed"
+        if d["do"] == "shell_set":
+            return "on" if d.get("on") is True else "off"
+        if d["do"] == "standing_new":
+            return " ".join(str((s.get("ask") or {}).get("command") or "").split())[:300]
         if d["do"] == "officer_set":
             return "on" if d.get("on") else "off"
         return str(d.get("tool") or "") + (" " + str(d["profile"]) if d.get("profile") else "") if d["do"].startswith(("sign", "add")) else ""
@@ -405,6 +414,31 @@ class Console:
             return self.officer.set
         if what == "officer_set":
             return self.officer.change(d)
+        if what == "standing_new":
+            return self.standing.begin(d)
+        if what == "standing_end":
+            if not self.standing.end("%s/%s" % (d.get("machine"), d.get("session")))["gone"]:
+                raise Trouble("It has ended already.")
+            return {}
+        if what == "shell":
+            return await self.hub.link(d.get("machine")).ask("shell", 20)
+        if what == "shell_set":
+            return await self.hub.link(d.get("machine")).ask("shell", 20, on=d.get("on") is True)
+        if what == "why_hide":
+            return self.why.hide(str(d.get("advice")))
+        if what == "services":
+            return self.services.all()
+        if what == "services_now":
+            return await self.services.now()
+        if what == "effort":
+            return self.effort.get(d.get("days", 7))
+        if what == "evening":
+            return self.evening.get(d.get("day"))
+        if what == "evening_make":
+            await self.evening.make()
+            return self.evening.get()
+        if what == "evening_thanks":
+            return self.evening.thanks()
         if what == "place":
             return await self.hub.link(d.get("machine")).ask("code_look", 30, **{"with": [d.get("folder")]})
         if what == "devices":

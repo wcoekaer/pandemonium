@@ -58,7 +58,7 @@ class Desk:
         self.socket = os.path.join(self.folder, "desk-%s.sock" % self.hub)
         self.waiting_file = os.path.join(self.folder, "first-%s.json" % self.hub)
         self.closed_file = os.path.join(self.folder, "closed-codex.json")
-        self.waiting, self.count, self.server = {}, 0, None
+        self.waiting, self.count, self.server, self.read = {}, 0, None, {}
 
     def private(self, *more):
         path = os.path.join(self.folder, *more)
@@ -128,25 +128,34 @@ class Desk:
         hook = {"type": "command", "timeout": 5, "command": "umask 077; { cat; echo; } >> %s; exit 0" % shlex.quote(path)}
         return ["--settings", json.dumps({"hooks": {"PermissionRequest": [{"matcher": "Bash", "hooks": [hook]}], "PreToolUse": [{"matcher": "AskUserQuestion", "hooks": [hook]}]}})]
 
-    def asked(self, window, most=20):
-        """The last things a session asked permission for, the newest last: (tool, what it was given, where its note stands in the file, the folder it was in)."""
+    def asked(self, window, most=8 << 20):
+        """All that a session asked permission for, the newest last: (tool, what it was given, where its note stands in the file, the folder it was in).
+        None when a part of the file cannot be read, is being written, or is too much: then nobody can say what a question is about."""
+        path = os.path.join(self.folder, "asks", os.path.basename(window) + ".jsonl")
         try:
-            with open(os.path.join(self.folder, "asks", os.path.basename(window) + ".jsonl"), "rb") as f:
-                at = max(0, f.seek(0, 2) - 262144)
-                f.seek(at)
-                lines = f.read().split(b"\n")
+            st = os.stat(path)
+            old = self.read.get(path)
+            if old and old[0] == (st.st_ino, st.st_size, st.st_mtime_ns):
+                return old[1]
+            with open(path, "rb") as f:
+                text = f.read(most + 1).decode("utf-8", "replace")
         except OSError:
             return []
-        out = []
-        for x in lines:
-            try:
-                d = json.loads(x)
-                if isinstance(d.get("tool_input"), dict):
-                    out.append((d.get("tool_name"), d["tool_input"], at, str(d.get("cwd") or "")))
-            except (ValueError, AttributeError):        # half a line, or the first one of a long file
-                pass
-            at += len(x) + 1
-        return out[-most:]
+        out, at, one = [], 0, json.JSONDecoder()
+        while out is not None:
+            at = next((i for i in range(at, len(text)) if not text[i].isspace()), None)
+            if at is None:
+                break
+            try:                                            # two programs that write at once may leave two notes in one line
+                d, end = one.raw_decode(text, at)
+                out.append((d["tool_name"], d["tool_input"], at, str(d.get("cwd") or "")))
+                at = end
+            except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
+                out = None
+        if st.st_size > most:
+            out = None
+        self.read[path] = ((st.st_ino, st.st_size, st.st_mtime_ns), out)
+        return out
 
     def tidy(self, days=30):
         folder = os.path.join(self.folder, "asks")

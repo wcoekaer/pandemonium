@@ -4,4 +4,4 @@ Standard library only, Python 3.9 or newer.
 """
 
 # In this order: a module may import only the ones before it.
-MODULES = ("wire", "screen", "text", "mux", "profiles", "search", "code", "desk", "claude", "codex", "machine", "main")
+MODULES = ("wire", "screen", "text", "mux", "profiles", "search", "code", "desk", "shell", "service", "claude", "codex", "machine", "main")

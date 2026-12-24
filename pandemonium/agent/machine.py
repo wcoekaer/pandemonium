@@ -22,6 +22,7 @@ from .code import Code, picture
 from .codex import Codex
 from .desk import Desk
 from .mux import Mux, Pasted, Refused
+from .shell import Shell
 
 MODES = {"ask": "manual", "edits": "acceptEdits", "plan": "plan", "auto": "auto", "look": "dontAsk"}      # "all" needs its own switch
 KNOWN = ("manual", "acceptEdits", "plan", "auto", "dontAsk")
@@ -34,75 +35,104 @@ def flag(args, name):
     return m.group(1) if m else ""
 
 
-def exact(ask, asked, cwd=""):
+def tight(text):
+    return re.sub(r"\s+", "", str(text or ""))
+
+
+def fits(ask, parts, tool, given):
+    """Whether a note of our hook can be the question on the screen, as far as the screen shows. It wraps lines, so spaces and new lines do not count."""
+    if tool != "Bash" or not isinstance(given, dict) or not tight(given.get("command")):
+        return False
+    command, about = tight(given["command"]), tight(given.get("description"))
+    if ask["cut"]:                                                  # its beginning is not there: the end of the command, below the first dashed line or not
+        shown = [tight(x) for x in parts]
+        return len("".join(shown)) > 60 and shown[-1] == "" and (len(shown) == 2 and command.endswith(shown[0]) or len(shown) == 3 and command == shown[1] and about.endswith(shown[0]))
+    return bool(re.match(r"Bash command( · from the .+)?\Z", ask["title"])) and ask["question"].startswith("Do you want to proceed") and [tight(x) for x in parts] == [about, command, ""]
+
+
+def exact(ask, parts, asked, used=(), cwd=""):
     """What an agent really wants, as its program told our hook: the screen wraps a command, may cut it, and does not show everything.
 
-    `asked` are the notes that no question has used yet. A note fits when the whole question on the screen is its description and then its command, as
-    Claude draws them. When notes fit that differ, or one says more than the screen does (that it goes on in the background, or in another folder), it stays unknown.
-    "note" tells which one it was, so that two questions that look the same are still two."""
-    tight = lambda t: re.sub(r"\s+", "", str(t or ""))
-    shown, found, at = tight(ask["body"]), [], []
-    for name, given, place, folder in asked:
-        if name == "Bash" and tight(given.get("command")):
-            text = tight(given.get("description")) + tight(given["command"])
-            if not ask["cut"] and ask["title"] == "Bash command" and ask["question"].startswith("Do you want to proceed") and shown == text:
-                known = not set(given) - {"command", "description", "timeout"} and (not cwd or os.path.realpath(folder) == os.path.realpath(cwd))
-                found.append({"what": "command", "command": str(given["command"])} if known else {})
-                at.append(place)
-            elif ask["cut"] and len(shown) > 60 and text.endswith(shown):           # its beginning is not on the screen, but the program told us
-                found.append({"whole": True, "body": "\n".join(str(x) for x in (given.get("description"), given["command"]) if x)})
-                at.append(place)
-        if name == "AskUserQuestion":
-            for q in given.get("questions") or []:
-                if isinstance(q, dict) and tight(q.get("question")) and tight(q["question"]) in (tight(ask["question"]), shown, shown + tight(ask["question"])):
-                    found.append({"what": "question"})
-                    at.append(None)                                                 # one note has several questions, one after the other
-    return dict(found[0], note=at[0]) if found and all(f == found[0] for f in found) else {}
+    `asked` are all notes of the session, `used` those of earlier questions. All that fit must want the same, the old ones too: when two commands look
+    alike on the screen, nobody can say which one it is, and the question is yours. One that is not used yet must be among them, because a question can be on
+    the screen before its note is there. "note" gives each question a name of its own, "fits" is what it uses up."""
+    found = [n for n in asked if fits(ask, parts, n[0], n[1])]
+    if not found:
+        for tool, given, at, folder in asked:
+            for q in (given.get("questions") or [] if tool == "AskUserQuestion" and isinstance(given, dict) else []):
+                if isinstance(q, dict) and tight(q.get("question")) and tight(q["question"]) in (tight(ask["question"]), tight(ask["body"]), tight(ask["body"]) + tight(ask["question"])):
+                    return {"what": "question", "fits": []}
+        return {"fits": []}
+    out, new = {"fits": [n[2] for n in found]}, [n[2] for n in found if n[2] not in used]
+    if not new or any((n[1], n[3]) != (found[0][1], found[0][3]) for n in found):
+        return out
+    given, folder = found[0][1], found[0][3]
+    out["note"] = new[-1]
+    if ask["cut"]:
+        out.update(whole=True, body="\n".join(str(x) for x in (given.get("description"), given["command"]) if x))
+    elif not set(given) - {"command", "description", "timeout"}:         # it may go on in the background, or outside a sandbox: the screen does not say so
+        inside = os.path.relpath(os.path.realpath(folder), os.path.realpath(cwd)) if cwd and folder else ""
+        if not inside.startswith(".."):
+            out.update(what="command", command=str(given["command"]), into=os.path.normpath(os.path.join(cwd, inside)) if cwd else "")
+    return out
 
 
 class Notes:
-    """Which notes of our hook belong to the question on a screen. Each counts once: an old one must never speak for a new question that looks like it."""
+    """Which notes of our hook belong to the question on a screen."""
 
     def __init__(self, desk):
-        self.desk, self.used, self.now, self.quiet = desk, {}, {}, {}
+        self.desk, self.used, self.last, self.quiet = desk, {}, {}, {}
+
+    @staticmethod
+    def key(pane):
+        return pane["name"], pane["id"]                         # a session that is opened again has the same name
 
     def read(self, pane, ask, cwd):
         """Adds to a question what the notes say, and gives it a name of its own. Changes nothing else."""
-        if pane["own"]:
-            notes = self.desk.asked(pane["name"])
-            used = self.used.get(pane["name"])
-            if used is None:                                    # the first look since we started: only the newest can be about this question
-                used = self.used[pane["name"]] = {n[2] for n in notes[:-1]}
-            got = exact(ask, [n for n in notes if n[2] not in used], cwd)
-            if got.get("note") is not None:
-                got["id"] = "%s.%d" % (ask["end"], got["note"])
-            ask.update(got)
+        parts = ask.pop("parts")
+        notes = self.desk.asked(pane["name"]) if pane["own"] else None
+        ask["fits"] = []
+        if notes:
+            used = self.used.get(self.key(pane))
+            if used is None:                                    # the first look since we started: only the newest can be new
+                used = self.used[self.key(pane)] = {n[2] for n in notes[:-1]}
+            ask.update(exact(ask, parts, notes, used, cwd))
+            if "note" in ask:
+                ask["id"] = "%s.%d" % (ask["end"], ask.pop("note"))
         return ask
 
     def seen(self, pane, ask, now):
-        """After each look: a note is used up when its question is gone, or when it is there for some time and nothing is asked."""
-        window = pane["name"]
-        if window not in self.used:                             # the first look since we started, and nothing is asked
-            self.used[window] = {n[2] for n in self.desk.asked(window)}
-        used, note = self.used[window], ask.get("note") if ask else None
-        if self.now.get(window) not in (None, note):
-            used.add(self.now[window])
-        self.now[window] = note
+        """After each look: the notes of a question are used up when it is gone, and so are those that nobody asked about.
+        A screen that is being drawn may show nothing for a moment, so a question has to be away for a while."""
+        key, last = self.key(pane), self.last.get(self.key(pane))
+        if key not in self.used:                                # the first look since we started, and nothing is asked
+            self.used[key] = {n[2] for n in self.desk.asked(pane["name"]) or ()}
         if ask:
-            self.quiet.pop(window, None)
-        elif window not in self.quiet or now - self.quiet[window][0] >= 5:
-            used.update(self.quiet.get(window, (0, ()))[1])
-            self.quiet[window] = (now, [n[2] for n in self.desk.asked(window)])
+            mine = set(ask.pop("fits"))
+            if last:
+                if last["end"] != ask["end"]:
+                    self.used[key] |= last["fits"] - mine       # the same one can look different after the window changed its size
+                else:
+                    mine |= last["fits"]
+            self.last[key] = {"end": ask["end"], "fits": mine, "at": now}
+            self.quiet.pop(key, None)
+        elif last:
+            if now - last["at"] >= 2:
+                self.used[key] |= last["fits"]
+                del self.last[key]
+        elif key not in self.quiet or now - self.quiet[key][0] >= 5:
+            self.used[key].update(self.quiet.get(key, (0, ()))[1])
+            self.quiet[key] = (now, [n[2] for n in self.desk.asked(pane["name"]) or ()])
 
     def spend(self, pane, ask):
-        if ask.get("note") is not None:
-            self.used.setdefault(pane["name"], set()).add(ask["note"])
-            self.now[pane["name"]] = None
+        self.used.setdefault(self.key(pane), set()).update(ask["fits"])
+        self.last.pop(self.key(pane), None)
 
-    def keep(self, windows):
-        for d in (self.used, self.now, self.quiet):
-            for w in [w for w in d if w not in windows]:
-                del d[w]
+    def keep(self, panes):
+        there = {self.key(x) for x in panes}
+        for d in (self.used, self.last, self.quiet):
+            for k in [k for k in d if k not in there]:
+                del d[k]
 
 
 class Waiting(dict):
@@ -137,7 +167,7 @@ class Machine:
         self.wake = asyncio.Event()
         self.home = self.claude.home
         self.desk, self.code = Desk(self.home, hub, send), Code(self.mux.env)
-        self.notes = Notes(self.desk)
+        self.shell, self.notes = Shell(self.home), Notes(self.desk)
         self.codex = codex or Codex(changed=self.wake.set, left=self.desk.closed_file)
         self.codexes = {"": self.codex}     # profile -> its service
         self.codex.extra = self.extra
@@ -178,6 +208,18 @@ class Machine:
     async def capture(self, sid):
         pane = self.pane(sid)
         return await self.mux.capture(pane, True) if pane else ""
+
+    def codex_may(self):
+        """What the settings of Codex let its commands do: write in more folders, and reach the network."""
+        try:
+            with open(os.path.join(self.home, ".codex", "config.toml"), encoding="utf-8", errors="replace") as f:
+                text = re.sub(r"(?m)^\s*#.*$", "", f.read())
+        except OSError:
+            text = ""
+        part = re.search(r"(?ms)^\[sandbox_workspace_write\]\s*$(.*?)(?=^\[|\Z)", text)
+        part = part.group(1) if part else ""
+        roots = re.search(r"(?s)writable_roots\s*=\s*\[(.*?)\]", part)
+        return {"roots": re.findall(r"[\"']([^\"']+)[\"']", roots.group(1)) if roots else [], "network": bool(re.search(r"(?m)^\s*network_access\s*=\s*true", part))}
 
     # ---- profiles ----
 
@@ -265,7 +307,7 @@ class Machine:
                 await self.mux.roomy(x)
             except Refused:
                 pass                                    # it closed just now
-        self.notes.keep({x["name"] for x in self.panes})
+        self.notes.keep(self.panes)
         now, out = time.time(), {}
         registry = self.claude.registry(self.is_claude)
         for sid, d in registry.items():
@@ -326,6 +368,8 @@ class Machine:
                 self.notes.read(pane, s["ask"], cwd)
         if pane and pane["own"]:
             self.notes.seen(pane, s["ask"], now)
+        elif s["ask"]:
+            s["ask"].pop("fits")
         if status == "waiting" and not s["ask"]:
             what = str(d.get("waitingFor") or "")
             s["ask"] = {"id": "", "title": "", "body": "", "options": [], "at": None, "ready": False,
@@ -336,6 +380,8 @@ class Machine:
     async def starting(self, sid, how, pane, now):
         text = await self.mux.capture(pane)
         ask = screen.parse(text)
+        if ask:
+            ask.pop("parts")
         s = {"id": sid, "tool": "claude", "pid": 0, "title": how["title"], "cwd": how["cwd"], "folder": T.short(how["cwd"]), "repo": T.repo(how["cwd"]), "branch": "",
              "model": "", "context": 0, "say": "", "doing": "Starting", "last": how["at"], "since": how["at"], "ask": ask, "live": "", "state": "asks" if ask else "working",
              "where": "tmux", "write": True, "window": pane["name"], "asks_you": False, "attach": self.attach(pane), "helpers": [], "account": "", "profile": how["profile"]}
@@ -656,7 +702,7 @@ class Machine:
                 q = self.notes.read(pane, dict(seen), cwd) if seen else None
                 if not q or ident != q["id"] and (q["cut"] or ident != q["id"].split(".")[0]):      # its note may have come after you saw it
                     raise Refused("The question has changed. Nothing was answered.")
-                await self.mux.answer(pane, q["id"].split(".")[0], index, lambda: self.notes.read(pane, dict(seen), cwd)["id"] == q["id"])
+                await self.mux.answer(pane, q["id"].split(".")[0], index, lambda now: self.notes.read(pane, dict(now), cwd)["id"] == q["id"])
                 self.notes.spend(pane, q)
                 self.sessions[sid]["ask"] = None
         self.wake.set()

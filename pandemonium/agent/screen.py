@@ -119,17 +119,26 @@ def parse(text):
     if boxed(lines[last + 1:]) and "to answer" not in "\n".join(lines[last + 1:]):
         return None                                 # the composer is open below it: a list in the conversation, not a question
     top = max([i for i in range(first) if EDGE.match(lines[i])] or [-1])
-    above = [re.sub(r"^│\s?", "", x.strip()) for x in lines[top + 1:first] if x.strip() and not DASHES.match(x)]     # Claude draws a line beside a command
+    rows = [None if DASHES.match(x) else re.sub(r"^│\s?", "", x.strip()) for x in lines[top + 1:first] if x.strip()]      # Claude draws a line beside a command
+    above = [x for x in rows if x is not None]
     question = above[-1] if above else ""
     body = above[:-1]
     title = body.pop(0) if body and top >= 0 else ""
+    # On the right of it stand a hint and "1 of 2", which changes while the question waits.
+    title = re.sub(r"\s+(·\s*)?\d+ of \d+$", "", re.split(r"\s{3,}|\s+ctrl\+", title)[0]).strip()
+    # What stands between the dashed lines: the description, the command, and what comes after it. Nobody but Claude can say where one ends.
+    parts = [[]]
+    for x in rows[1 if title else 0:]:
+        parts.append([]) if x is None else parts[-1].append(x)
+    if question and parts[-1]:
+        parts[-1].pop()
     named = lambda *x: hashlib.sha1("\n".join(list(x) + [question] + [o["label"] for o in options]).encode()).hexdigest()[:12]
     whole = named(title, *body)
     hint = [x.strip() for x in lines[last + 1:] if HINT.search(x)]
     # When its beginning is not on the screen, only its end stands still: one line more below it moves all the others. Whoever uses "end" must know
     # from somewhere else that it is the same question.
     return {"id": whole, "end": named(*body[-3:]) if top < 0 else whole, "title": title, "body": "\n".join(body), "question": question,
-            "options": options, "at": at, "ready": at is not None, "hint": hint[0] if hint else "",
+            "parts": ["\n".join(x) for x in parts], "options": options, "at": at, "ready": at is not None, "hint": hint[0] if hint else "",
             "cut": top < 0}                         # its beginning is not on the screen, so there may be more to it
 
 

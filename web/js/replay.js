@@ -1,4 +1,5 @@
 // Plays back what happened. The hub says how a time span began and what changed; quiet times are shortened.
+import { today, effort, services } from './reports.js';
 import { $, h, clock, store } from './util.js';
 import { A, openSession, trouble } from './app.js';
 import { Tape } from './tape.js';
@@ -26,7 +27,7 @@ export const replay = {
   },
   close() { this.tape = null; this.playing = false; this.idle(); },
   idle() {
-    $('#maptools').replaceChildren(h('div', { class: 'tip' }, h('button', { class: 'b', type: 'button', onclick: () => this.open() }, 'Replay'), A.memory.dragged ? null : h('span', null, 'Drag one agent onto another to make them talk. Click a machine to start something there.')));
+    $('#maptools').replaceChildren(h('div', { class: 'tip' }, h('button', { class: 'b', type: 'button', onclick: () => this.open() }, 'Replay'), h('button', { class: 'b', type: 'button', onclick: () => today() }, 'The day'), h('button', { class: 'b', type: 'button', onclick: () => effort() }, 'Effort'), h('button', { class: 'b', type: 'button', hidden: !A.services, onclick: () => services() }, 'Services'), A.memory.dragged ? null : h('span', null, 'Drag one agent onto another to make them talk. Click a machine to start something there.')));
   },
 
   tick(ms) {

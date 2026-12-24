@@ -150,10 +150,45 @@ that lasts longer than this once, and it never touches trust questions, sign-ins
 - The exact command comes from the program, not from the screen, which wraps and cuts it. Codex sends it. Claude writes it into its transcript only after the
   answer, so sessions started here get a hook (`--settings`, next to your own hooks) that writes each request into a private file and answers nothing. The
   question on the screen must be exactly that command and its description; if two requests would look the same, it is yours.
-- Each note of that hook counts for one question, the first that fits, and never for a later one that only looks like it. Claude draws the description above the command, so a
-  description that reads like a command stands where a command never is. What the screen does not show (another folder, a command that goes on in the background) makes the question yours.
+- The screen shows a description, a dashed line and the command, and a note has to match both parts. Spaces and line ends do not count, because the screen wraps, so two
+  commands can look alike. Then nobody decides: when two notes of a session fit the same question but want different things, or a part of the notes cannot be read, the
+  question is yours. This matters because several helpers of one session may ask at once, and their notes are there before their questions are.
+- Each note counts for one question, never for a later one that looks like it, since a question can be on the screen before its note is written. What the screen does not
+  show (a folder outside that of the session, a command that goes on in the background) makes the question yours as well.
 - The question is checked again right before the answer. If it changed while the model was reading, nothing is sent.
 - What remains: a build or a test runs the code of the project, and that code can do anything. The README says so.
+
+### Yes to this kind
+
+`kinds.py` says what a kind is, `standing.py` who has one and when it ends. The first officer reads your rules with a model; here no model takes part, because you saw the
+command and the rest is comparing words.
+
+- A kind comes from the exact command of a question that waits, and is worked out in the hub. The page sends only which question it was, so it can show no other thing than
+  what will count.
+- Each simple command in the line you saw becomes a rule. When the list of the first officer knows it as harmless, the rule is what it starts (`go test`), and more of it has to
+  pass that list again. Otherwise the rule is the command itself, word for word, with gaps for numbers, files named like tests, and what a search option looks for. The next
+  command is turned into a rule in the same way, and the two must be equal: so nothing can be new, missing or in another place.
+- The folder that a `cd` at the beginning goes to is part of the rule, because `./check.sh` is another program there. Nothing may be piped into a command.
+- Scripts and tasks are known by their names only, so the name has to say something harmless (`check`, `e2e`) and nothing else (`flush`, `apply`). `sudo`, deleting, git, the
+  network, containers and databases are not on any list.
+- Kinds live in memory only, belong to one session in one folder, and end after an hour. The question is checked again right before the answer.
+- What remains is said in the dialog: a script can be changed by the agent that runs it.
+
+### Reports
+
+- *Live services*: the hub gives each machine its list, and the machine looks for itself. The commands come from `config.yaml` and nothing else; no request of a page can add
+  one. Nothing is fetched, so the age of the repository is shown beside the count. One failed look can be a restart and is looked at again after 20 seconds; two are news.
+  Three restarts within ten minutes count as not well, because such a service looks fine at any one moment.
+- *Where the effort goes*: time is added up every ten seconds. When an account has used some more, that share is divided over the projects that worked with it since.
+- *The day*: a model writes it from the last words of the agents, which are data to it. It has no tools. When it does not answer, the words themselves are shown.
+- *Why agents keep asking*: each question is kept for 30 days, its first 200 letters, and counts for the first cause that fits: a folder outside the sandbox, the network,
+  a harmless command, a long command line, the same program again. What is right to ask each time (`sudo`, a push) gets no advice.
+
+### Claude in every shell
+
+One line in the start file of your shell loads a function named `claude`. It starts a small Python program that decides: a conversation in a terminal goes into our tmux
+server, with the hook that tells us exact commands; everything else, and every kind of trouble, ends in the plain program. The start file is copied first, a link stays a
+link, and a `claude` of your own is never replaced.
 
 ### Agents that direct agents
 

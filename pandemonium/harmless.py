@@ -9,6 +9,8 @@ import re
 
 SECRET = re.compile(r"(?i)\.env\b|\.(pem|key|p12|pfx|jks|kdbx?|keystore|ppk|asc|gpg)\b|id_(rsa|dsa|ecdsa|ed25519)|credential|secret|passw|token|\.(ssh|aws|oci|gnupg|kube|docker|netrc|npmrc|pypirc|pgpass|claude|codex)\b|wallet|keychain|auth\.json|shadow|private")
 RISKY = re.compile(r"(?i)deploy|publi|releas|push|upload|install|clean|prod|reset|drop|migrat|delet|remov|seed|destroy|sign|notar|archive|exec|send|mail")
+# More of these, for the names of scripts and tasks: "test-and-flush" starts well.
+HEAVY = re.compile(r"(?i)sudo|force|overwrit|\bdrop|wipe|purge|erase|restart|shutdown|rollback|rollout|uninstall|nuke|flush|truncat|kill|apply|(?<![a-z])ship(?![a-z])|go-?live|(?<![a-z])live(?![a-z])|start|stop|(?<!a)sync|(?<!pre)(?<!suf)fix(?!ture)|write|update|upgrade|(?<!in)format|://")
 QUIET = re.compile(r"(?:[12]?>&[12]|&>\s*/dev/null|[12]?>\s*/dev/null)(?=$|[\s;|&])")
 TARGET = re.compile(r"^(test|tests|check|lint|build|all|compile|typecheck|type-check|unit|vet|verify|coverage)([-_:.][A-Za-z0-9]+)*\Z")
 PLAIN = re.compile(r"^-{0,2}[\w@%+=:,./\[\]*-]*\Z")
@@ -22,9 +24,13 @@ class Word(str):
     glob = False                        # an unquoted * or ?: the shell puts file names there
 
 
+class Words(list):
+    link = ""                           # what stands before it: && || | or ;
+
+
 def split(command):
     """The simple commands in a line, each a list of words. Raises No for everything that needs a real shell to understand."""
-    out, words, now, glob, i = [], [], None, False, 0
+    out, words, now, glob, i = [], Words(), None, False, 0
 
     def end():
         nonlocal now, glob
@@ -78,7 +84,8 @@ def split(command):
             elif c == "&" or two == "|&":
                 raise No("it goes on in the background")
             out.append(words)
-            words = []
+            words = Words()
+            words.link = two if two in ("&&", "||") else c
         elif c in "$`<>(){}\n\r#!~^=" and (c not in "#!~^=" or now is None) or ord(c) < 32:
             raise No("it does more than run a command")
         else:
@@ -202,7 +209,7 @@ def make(args):
         some = some or bool(TARGET.match(a))
         if a == "-C":
             next(it, None)
-        elif not re.match(r"^(-j\d*|-s|-k|-n|--no-print-directory|\d+)\Z", a) and (not TARGET.match(a) or RISKY.search(a)):
+        elif not re.match(r"^(-j\d*|-s|-k|-n|--no-print-directory|\d+)\Z", a) and (not TARGET.match(a) or RISKY.search(a) or HEAVY.search(a)):
             raise No("I do not know what %s does" % a)
     if not some:
         raise No("I do not know what that does")
@@ -218,7 +225,10 @@ def package(args):
     if not args or not (args[0] == "t" or TARGET.match(args[0])):
         raise No("I do not know what that script does")
     simple(args[:1])
-    program("--watch --watchAll --no-watch --ci --coverage --no-coverage --runInBand --run --verbose --bail --passWithNoTests --workspaces --if-present --workspace= -w= -t= --testNamePattern= --grep= --filter=")(args[1:])
+    if HEAVY.search(args[0]):
+        raise No("I do not know what that script does")
+    program("--watch --watchAll --no-watch --ci --coverage --no-coverage --runInBand --run --verbose --bail --passWithNoTests --workspaces --if-present --workspace= -w= -t= --testNamePattern= --grep= --filter=",
+            words=simple if re.match(r"lint|vet|type-?check|compile|build", args[0]) else tests)(args[1:])
 
 
 def python(args):
@@ -244,7 +254,7 @@ def maven(args):
 
 def gradle(args):
     def words(some):
-        if not some or any(not re.match(r"^:?([\w-]+:)*(test|build|check|lint|assemble|compile|bundle)(?![a-z])\w*\Z", a) or RISKY.search(a) for a in some):
+        if not some or any(not re.match(r"^:?([\w-]+:)*(test|build|check|lint|assemble|compile|bundle)(?![a-z])\w*\Z", a) or RISKY.search(a) or HEAVY.search(a) for a in some):
             raise No("I do not know what that does")
     program("-q --quiet --offline --stacktrace --no-daemon --info --continue --parallel --console= --tests= --warning-mode=", words=words)(args)
 
@@ -306,11 +316,33 @@ FORMAT = "[a-z]+(-[a-z]+)*"            # a name, not the path of a program to lo
 CARGO = program(COMMON + "--release --workspace --all --all-targets --all-features --no-default-features --lib --bins --tests --examples --locked --offline --frozen --no-run --no-fail-fast --nocapture --ignored --include-ignored --exact "
                 "--show-output --duplicates -d --features= -p= --package= --bin= --test= --example= --exclude= -j= --jobs= --test-threads= --message-format= --skip= --depth= -i= --invert= -D= -W= -A=",
                 first=("build", "test", "check", "clippy", "nextest", "tree"))
+TESTS = re.compile(r"(^|[/._-])(tests?|specs?|__tests__|e2e|conftest)([/._-]|$)|[a-z0-9](Tests?|Spec)(\.\w+)?$")
+
+
+def tests(args):
+    """Folders, and files that are named like tests: most of these programs run whatever file they are given."""
+    simple(args)
+    for a in args:
+        name = a.split("::")[0]
+        if "." in name.rstrip("/").split("/")[-1].strip(".") and not TESTS.search(name):
+            raise No("%s does not look like a test" % a)
+
+
+def modules(args):
+    """unittest takes names of modules, and imports each of them."""
+    simple(args)
+    if args[:1] == ["discover"]:
+        args = [a for a in args[1:] if "." in a.strip("./")]
+    for a in args:
+        if not TESTS.search(a):
+            raise No("%s does not look like a test" % a)
+
+
 PYTEST = program(COMMON + "-x -s -l --lf --last-failed --ff --failed-first --nf --exitfirst --showlocals --co --collect-only --no-header --no-summary --disable-warnings --no-cov --stepwise --sw --strict-markers --strict-config "
-                 "-ra -rA -rf -rs -rx -rfE -rN -k= -m= -n= -p= --maxfail= --tb= --durations= --durations-min= --timeout= --dist= --cov= --cov-report= --capture= --import-mode= --ignore= --deselect=", p="no:[a-z]+", cov_report="term|term-missing")
+                 "-ra -rA -rf -rs -rx -rfE -rN -k= -m= -n= -p= --maxfail= --tb= --durations= --durations-min= --timeout= --dist= --cov= --cov-report= --capture= --import-mode= --ignore= --deselect=", p="no:[a-z]+", cov_report="term|term-missing", words=tests)
 MODULE = {
     "pytest": PYTEST,
-    "unittest": program("-q -v -b -f -c --quiet --verbose --buffer --failfast --catch --locals -k= -s= -t= -p= --durations="),
+    "unittest": program("-q -v -b -f -c --quiet --verbose --buffer --failfast --catch --locals -k= -s= -t= -p= --durations=", words=modules, p=r"[\w*?]*(test|spec)[\w*?.]*"),
     "mypy": program(COMMON + "--strict --ignore-missing-imports --show-error-codes --pretty --no-error-summary --no-incremental --namespace-packages --explicit-package-bases --check-untyped-defs --exclude= -p= -m= --package= --module= --python-version="),
     "flake8": program(COMMON + "--count --statistics --show-source --max-line-length= --max-complexity= --select= --ignore= --extend-ignore= --exclude= -j="),
     "ruff": program(COMMON + "--no-fix --no-cache --statistics --preview --show-files --select= --ignore= --extend-select= --extend-ignore= --exclude= --line-length= --target-version= --output-format=", first=("check",)),
@@ -331,8 +363,8 @@ PROGRAM = {
                     "-t= --testNamePattern= --testPathPattern= --testPathPatterns= --maxWorkers= -w= --selectProjects="),
     "vitest": program(COMMON + "--coverage --silent --passWithNoTests -t= --testNamePattern= --bail= --retry= --project= --reporter=", first=("run",), reporter=FORMAT),
     "ctest": program("--output-on-failure -V -VV -Q -N --verbose --quiet --show-only --progress --rerun-failed --stop-on-failure --version -R= --tests-regex= -E= --exclude-regex= -L= -LE= -C= --build-config= -j= --parallel= --timeout= --test-dir="),
-    "phpunit": program(COMMON + "--testdox --stop-on-failure --stop-on-error --no-coverage --no-progress --list-tests --colors= --filter= --testsuite= --group= --exclude-group="),
-    "rspec": program(COMMON + "--fail-fast --backtrace -b --dry-run --profile -f= --format= -e= --example= -t= --tag= --order= --seed=", f="p|progress|d|documentation|j|json", format="p|progress|d|documentation|j|json"),
+    "phpunit": program(COMMON + "--testdox --stop-on-failure --stop-on-error --no-coverage --no-progress --list-tests --colors= --filter= --testsuite= --group= --exclude-group=", words=tests),
+    "rspec": program(COMMON + "--fail-fast --backtrace -b --dry-run --profile -f= --format= -e= --example= -t= --tag= --order= --seed=", f="p|progress|d|documentation|j|json", format="p|progress|d|documentation|j|json", words=tests),
     "dotnet": program(COMMON.replace("-v --verbose", "-v= --verbosity=") + "--no-restore --no-build --nologo --list-tests -c= --configuration= -f= --framework= --filter=", first=("build", "test")),
 }
 GREP = ("grep", "egrep", "fgrep", "rg")
@@ -357,7 +389,7 @@ def exists(args):
 
 
 def cd(args):
-    if len(args) != 1 or args[0].startswith("-"):
+    if len(args) != 1 or args[0].startswith(("-", "+")):
         raise No("it leaves the folder")
 
 
@@ -377,7 +409,7 @@ def one(words, folder):
     for i, a in enumerate(args):
         if a.startswith("="):
             raise No("zsh puts the path of a program there")
-        text = a.split("=", 1)[1] if a.startswith("-") and "=" in a else re.sub(r"^-[A-Za-z]{1,12}(?=[/~.])", "", a)
+        text = a.split("=", 1)[1] if a.startswith("-") and "=" in a else re.sub(r"^-\w*?(?=[/~.])", "", a)
         if SECRET.search(a):
             raise No("%s looks like a secret" % a)
         if text.startswith("~") or ".." in re.split(r"[/:]", text):

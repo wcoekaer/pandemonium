@@ -83,7 +83,7 @@ while True:
                 for h in json.loads(args[args.index("--settings") + 1])["hooks"]["PermissionRequest"]:
                     subprocess.run(h["hooks"][0]["command"], shell=True, input=json.dumps({"tool_name": h["matcher"], "tool_input": {"command": "touch it"}}).encode(), check=True)
             status("waiting", "permission prompt")
-            at = choose([" Bash command", " touch it", " Do you want to proceed?"], ["1. Yes", "2. No"], " tab to amend · esc to cancel")
+            at = choose([" Bash command", "╌" * 40, " touch it", "╌" * 40, " Do you want to proceed?"], ["1. Yes", "2. No"], " tab to amend · esc to cancel")
             write("assistant", {"model": "claude-test", "content": [{"type": "text", "text": "You chose %d." % at}]})
         else:
             status("busy")

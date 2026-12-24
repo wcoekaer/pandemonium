@@ -94,7 +94,7 @@ class Mux:
         for o in OPTIONS:
             args += o.split(" ") + [";"]
         # Options are for a whole server, which may not be running yet, so they travel with the first session.
-        args = ["start-server", ";"] + args + ["new-session", "-d", "-s", name, "-x", str(SIZE[0]), "-y", str(SIZE[1]), "-c", cwd,
+        args = ["start-server", ";"] + args + ["new-session", "-d", "-s", name, "-x", str(SIZE[0]), "-y", str(SIZE[1]), "-c", cwd.replace("#", "##"),
                                                "-e", "CLAUDE_CODE_TMUX_TRUECOLOR=1", shell, "-ilc", line]
         for patience in (.3, .6, 1, 0):
             try:
@@ -190,7 +190,7 @@ class Mux:
             now = await self.question(pane)
             return now and (other(now) or now["at"] == index) and now
         now = await self.until(there, 2)
-        if not now or other(now) or now["at"] != index or still and not still():
+        if not now or other(now) or now["at"] != index or still and not still(now):
             raise Refused("The question has changed. Nothing was answered.")
         await self.keys(pane, "Enter")
 

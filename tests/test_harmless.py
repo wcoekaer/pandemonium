@@ -5,6 +5,13 @@ from pandemonium.harmless import harmless
 HERE = "/work/shop"
 
 YES = r"""
+python3 -m unittest tests.test_a.CartTest.test_total
+python3 -m unittest discover -s tests -p 'test_*.py'
+pytest tests src/cart
+phpunit tests/CartTest.php
+rspec spec/cart_spec.rb
+npm test -- cart.test.js
+npm run lint src/a.ts
 ls -la
 printf '%s\n' done
 printf 'Tests: %s, %s\n' a 'b c'
@@ -76,6 +83,24 @@ tsc -p .
 """.strip().splitlines()
 
 NO = r"""
+cd tools && python3 -m unittest flush
+cd +1 && cat x
+npm run test:nuke
+python3 -m unittest discover -s tools -p flush.py
+python3 -m unittest tools/flush.PY
+pytest tools/flush.PY
+rspec tools/flush.rb
+phpunit tools/Flush.php
+npm test -- tools/flush.js
+file -0f/etc/hosts
+grep -1f/etc/hosts x
+grep -1f../other/x y
+make test-and-flush
+npm run build:live
+npm run lint:fix
+./gradlew testAndApply
+pytest tools/flush.py
+python3 -m unittest tools.flush
 printf -v PATH tools; go test ./a
 printf -v 'a[$(echo RAN >&2)1]' x
 printf '%d' 'path[$(echo RAN >&2)1]'

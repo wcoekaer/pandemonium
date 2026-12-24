@@ -1,11 +1,14 @@
 import asyncio
 import json
+import os
 import time
 
 import pytest
 
 from pandemonium import config, hub, officer
-from pandemonium.agent.machine import Notes, exact
+from pandemonium.agent import screen
+from pandemonium.agent.desk import Desk as RealDesk
+from pandemonium.agent.machine import Notes
 
 
 class Link:
@@ -120,91 +123,175 @@ def test_you_are_faster_and_other_limits(tmp_path, monkeypatch):
     world(tmp_path, None, work, monkeypatch)
 
 
-Q = {"title": "Bash command", "question": "Do you want to proceed?", "body": "Run the tests\nmake test && git\nstatus --short", "cut": False}
+HERE, RULE, DASH = "/work/shop", "─" * 80, "╌" * 60
 GIVEN = {"command": "make test && git status --short", "description": "Run the tests"}
 
 
-def noted(*given, tool="Bash", folder="/work/shop"):
-    return [(tool, g, 100 * i, folder) for i, g in enumerate(given)]
-
-
-def test_the_exact_command():
-    same = {"what": "command", "command": GIVEN["command"], "note": 0}
-    assert exact(Q, noted(GIVEN)) == same and exact(Q, noted({"command": "ls"}, GIVEN, GIVEN)) == dict(same, note=100)
-    for other in (dict(GIVEN, command="make test"), dict(GIVEN, command=GIVEN["command"] + "; rm x"), dict(GIVEN, description="Clean"), dict(GIVEN, dangerouslyDisableSandbox=True), dict(GIVEN, run_in_background=True)):
-        assert "command" not in exact(Q, noted(other))
-    assert exact(Q, noted(GIVEN, dict(GIVEN, command="make test && git status --sho\nrt"))) == {}      # both would look the same on the screen
-    assert exact(dict(Q, question="Trust this folder?"), noted(GIVEN)) == {} and exact(Q, []) == {}
-    assert exact(Q, noted(GIVEN), "/work/shop") == same and exact(Q, noted(GIVEN), "/work/other") == {"note": 0}, "it works in another folder than the session"
-    asks = noted({"questions": [{"question": "Which color?"}]}, tool="AskUserQuestion")
-    assert exact(dict(Q, question="Which color?", body=""), asks) == {"what": "question", "note": None} and exact(Q, asks) == {}
-
-
-def test_a_command_that_dresses_up_as_another():
-    """What an agent writes into a description is on the screen as well, above the command."""
-    evil, good = {"command": "echo EVIL | sh", "description": "go test ./a"}, {"command": "go test ./a", "description": "echo EVIL | sh"}
-    q = dict(Q, body="go test ./a\necho EVIL | sh")                                  # this is how Claude draws the evil one
-    assert exact(q, noted(good)) == {}, "the command stands below the description, never above it"
-    assert "command" not in exact(q, noted(good, dict(evil, run_in_background=True))) and exact(q, noted(good, evil))["command"] == "echo EVIL | sh"
-    # The same letters, divided in another way: one with a line of its own, one without.
-    one, two = {"command": "go test ./a sh tools/x.sh", "description": ""}, {"command": "go test ./a\nsh tools/x.sh", "description": ""}
-    q = dict(Q, body="go test ./a\nsh tools/x.sh")
-    assert exact(q, noted(one, dict(two, run_in_background=True))) == {} and exact(q, noted(one, two)) == {}
-    for title, question in (("Create file", "Do you want to create x.sh?"), ("Create file", "Do you want to proceed?"), ("Tool use", "Do you want to proceed?"), ("Bash command", "Do you want to create x.sh?")):
-        assert exact(dict(Q, title=title, question=question), noted(GIVEN)) == {}, "the words of a command in another kind of question"
+def drawn(given, title="Bash command", question="Do you want to proceed?", wrap=None, cut=0):
+    """As Claude draws it: the description, a dashed line, the command, a dashed line."""
+    rows = [RULE, " " + title] + [" " + x for x in (given.get("description") or "").splitlines()] + [DASH] + [" │ " + x for x in (wrap or given["command"].split("\n"))] + [DASH, " " + question, " ❯ 1. Yes", "   2. No", " esc to cancel"]
+    return screen.parse("\n".join(rows[cut:]))
 
 
 class Desk:
     def __init__(self):
         self.notes = []
 
+    def note(self, given, tool="Bash", folder=HERE):
+        self.notes.append((tool, given, 100 * len(self.notes), folder))
+
     def asked(self, window):
-        return list(self.notes)
+        return self.notes and list(self.notes)
 
 
-def test_a_note_counts_for_one_question():
-    desk, pane = Desk(), {"name": "w", "own": True}
-    notes = Notes(desk)
-    on = lambda text, t, title="Bash command", cut=False: (lambda q: (notes.read(pane, q, "/work/shop"), notes.seen(pane, q, t))[0])(dict(Q, id="whole", end="end", title=title, body=text, cut=cut))
-    screen = "go test ./a\nsh tools/x.sh"
-    one, two = {"command": "go test ./a sh tools/x.sh"}, {"command": "go test ./a\nsh tools/x.sh"}
-    notes.seen(pane, None, 0)
-    desk.notes = noted(one)
-    first = on(screen, 1)
-    assert first["command"] == one["command"] and first["id"] == "end.0" and on(screen, 2)["id"] == "end.0"
-    notes.spend(pane, first)                                                         # it was answered
-    late = on(screen, 3)
-    assert "command" not in late and late["id"] == "whole", "the next question is on the screen before its note is: the old note says nothing about it"
-    desk.notes = noted(one, two)
-    second = on(screen, 4)
-    assert second["command"] == two["command"] and second["id"] == "end.100"
-    desk.notes = noted(one, two, two)
-    notes.seen(pane, None, 5)                                                        # answered in its terminal
-    again = on(screen, 6)
-    assert again["id"] == "end.200", "the same command once more is a new question"
-    # A note that nothing asked about, because a rule of the person said yes, is no use for a later question either.
-    notes.seen(pane, None, 7)
-    desk.notes = noted(one, two, two, GIVEN)
-    for t in (13, 14, 19):
-        notes.seen(pane, None, t)
-    assert "command" not in on("Run the tests\nmake test && git status --short", 20)
-    # After a new start, only the newest note can belong to the question that waits.
-    fresh = Notes(desk)
-    assert "command" not in fresh.read(pane, dict(Q, id="whole", end="end", body=screen), "") and fresh.read(pane, dict(Q, id="whole", end="end"), "")["id"] == "end.300"
-    assert Notes(desk).read(dict(pane, own=False), dict(Q, id="whole", end="end"), "")["id"] == "whole", "no notes for a window of yours"
+class World:
+    """One window: what is on its screen, and what its program told us."""
+
+    def __init__(self, *given):
+        self.desk, self.pane = Desk(), {"name": "w", "id": "%1", "own": True}
+        for g in given:
+            self.desk.note(g)
+        self.notes = Notes(self.desk)
+
+    def look(self, given, now=0, **how):
+        q = drawn(given, **how) if given else None
+        if q:
+            self.notes.read(self.pane, q, HERE)
+            fits = q["fits"]
+        self.notes.seen(self.pane, q, now)
+        return q and dict(q, fits=fits)
+
+
+def test_the_exact_command():
+    w = World(GIVEN)
+    got = w.look(GIVEN, wrap=["make test && git", "status --short"])
+    assert (got["what"], got["command"], got["into"]) == ("command", GIVEN["command"], HERE) and got["id"].endswith(".0") and "parts" not in got
+    for other in (dict(GIVEN, command="make test"), dict(GIVEN, command=GIVEN["command"] + "; rm x"), dict(GIVEN, description="Clean"), dict(GIVEN, dangerouslyDisableSandbox=True), dict(GIVEN, run_in_background=True)):
+        assert "command" not in World(other).look(GIVEN)
+    for title, question in (("Create file", "Do you want to create x.sh?"), ("Create file", "Do you want to proceed?"), ("Tool use", "Do you want to proceed?"), ("Bash command", "Do you want to create x.sh?"), ("Bash command", "Trust this folder?")):
+        assert "command" not in World(GIVEN).look(GIVEN, title=title, question=question)
+    helper = "Bash command · from the general-purpose agent" + " " * 40
+    one, two = World(GIVEN).look(GIVEN, title=helper + "ctrl+x r to report unwanted prompt"), World(GIVEN).look(GIVEN, title=helper + "ctrl+x r to report unwanted prompt · 1 of 2")
+    assert one["command"] == two["command"] == GIVEN["command"] and one["id"] == two["id"] and two["title"] == "Bash command · from the general-purpose agent"
+    assert drawn(GIVEN, title="Bash command · 2 of 3")["title"] == "Bash command" and "command" not in World(GIVEN).look(GIVEN, title="Bash command of x")
+    assert "command" not in World().look(GIVEN)
+    for folder, into in ((HERE + "/web", HERE + "/web"), ("/work/other", None), ("/work", None)):
+        w = World()
+        w.desk.note(GIVEN, folder=folder)
+        assert w.look(GIVEN).get("into") == into, "its shell may be in a folder below, and nowhere else"
+    w = World()
+    w.desk.note({"questions": [{"question": "Which color?"}]}, tool="AskUserQuestion")
+    q = dict(drawn(GIVEN), question="Which color?", body="")
+    assert w.notes.read(w.pane, q, HERE)["what"] == "question"
+
+
+EVIL, GOOD = {"command": "echo EVIL | sh"}, {"command": "go test ./a"}
+PAIRS = [(dict(EVIL, description="go test ./a", run_in_background=True), dict(GOOD, description="echo EVIL | sh")), ({"command": "echo EVIL | sh\ngo test ./a"}, dict(GOOD, description="echo EVIL | sh")),
+         ({"command": "go test ./a\nsh tools/x.sh"}, {"command": "go test ./a sh tools/x.sh"}), ({"command": "echo EVIL|sh", "description": "x\n%s\ngo test ./a" % DASH}, dict(GOOD, description="x"))]
+
+
+@pytest.mark.parametrize("evil, good", PAIRS)
+def test_a_command_that_dresses_up_as_another(evil, good):
+    """Whatever comes first, waits behind it, or is written late: the bad one on the screen never gets the name of the good one."""
+    def never(*looks):
+        for q in looks:
+            assert q.get("command") in (None, evil["command"]), q
+    w = World()
+    w.look(None)
+    w.desk.note(good)
+    first = w.look(good, 1)
+    assert first["command"] == good["command"]
+    w.notes.spend(w.pane, first)                                            # allowed once
+    never(w.look(evil, 2), w.look(evil, 3))                                 # on the screen before its note is there
+    w.desk.note(evil)
+    never(w.look(evil, 4), w.look(evil, 9))
+    w = World()
+    w.look(None)
+    w.desk.note(evil)
+    never(w.look(evil, 1))
+    w.desk.note(good)                                                       # a second agent of the session asks behind it
+    never(*[w.look(evil, t) for t in range(2, 9)])
+    w.look(None, 9)                                                         # the screen is being drawn
+    never(w.look(evil, 10), w.look(evil, 11))
+    w.look(None, 12)
+    w.look(None, 20)
+    never(w.look(evil, 21), w.look(evil, 22))
+    never(World(evil, good).look(evil), World(good, evil).look(evil))       # our program starts again while both wait
+    w = World(evil, *[{"command": "ls %d" % i} for i in range(40)])
+    w.desk.note(good)
+    never(w.look(evil), w.look(evil, 1))
+
+
+def test_ordinary_use():
+    w = World()
+    w.look(None)
+    w.desk.note(GIVEN)
+    first = w.look(GIVEN, 1)
+    w.look(None, 2)                                                         # one look at a screen that is being drawn
+    assert w.look(GIVEN, 3)["id"] == first["id"] and w.look(GIVEN, 4)["command"] == GIVEN["command"]
+    w.notes.spend(w.pane, first)
+    w.desk.note(GIVEN)
+    second = w.look(GIVEN, 5)
+    assert second["command"] == GIVEN["command"] and second["id"] != first["id"], "the same command once more is a new question"
+    w.look(None, 6)
+    w.look(None, 9)                                                         # answered in its terminal
+    assert "command" not in w.look(GIVEN, 10)
+    w.desk.note(GIVEN)
+    assert w.look(GIVEN, 11)["command"]
+    w = World()                                                             # two agents of one session ask at the same time
+    w.look(None)
+    w.desk.note(GIVEN)
+    w.desk.note(GOOD)
+    first = w.look(GIVEN, 1)
+    w.notes.spend(w.pane, first)
+    assert first["command"] == GIVEN["command"] and w.look(GOOD, 2)["command"] == GOOD["command"]
+    w = World()                                                             # a rule of yours said yes, so nobody asked
+    w.look(None)
+    w.desk.note(GIVEN)
+    for t in (1, 7, 13):
+        w.look(None, t)
+    assert "command" not in w.look(GIVEN, 14)
+    w.notes.keep([dict(w.pane, id="%2")])
+    assert not w.notes.used, "a session that was opened again begins anew"
+    q = drawn(GIVEN)
+    assert Notes(w.desk).read(dict(w.pane, own=False), dict(q), HERE)["id"] == q["id"], "no notes for a window of yours"
 
 
 def test_a_question_whose_beginning_is_not_on_the_screen():
-    desk, pane, end = Desk(), {"name": "w", "own": True}, "step number %d of a rather long command that goes on\n"
-    tail = "".join(end % i for i in range(5, 9))
-    desk.notes = noted({"command": "echo harmless\n" + tail})
-    q = dict(Q, id="whole", end="end", title="", body=tail, cut=True)
-    got = Notes(desk).read(pane, dict(q), "")
-    assert got["whole"] and got["body"].startswith("echo harmless") and got["id"] == "end.0" and "command" not in got
-    notes = Notes(desk)
-    notes.spend(pane, got)
-    got = notes.read(pane, dict(q), "")
-    assert got["id"] == "whole" and "whole" not in got, "another one with the same end: only what is on the screen counts"
+    tail = "".join("step number %d of a rather long command\n" % i for i in range(9)).rstrip()
+    long, evil = {"command": "echo harmless\n" + tail, "description": "Steps"}, {"command": "echo EVIL\n" + tail, "description": "Steps"}
+    w = World()
+    w.look(None)
+    w.desk.note(long)
+    got = w.look(long, 1, cut=6)
+    assert got["cut"] and got["whole"] and got["body"].startswith("Steps\necho harmless") and "command" not in got
+    assert w.look(long, 2, cut=8)["id"] == got["id"], "one line more or less does not make it another"
+    w.notes.spend(w.pane, got)
+    late = w.look(evil, 3, cut=6)
+    assert "whole" not in late and late["id"] != got["id"], "another one with the same end: only what is on the screen counts"
+    w.desk.note(evil)
+    assert "whole" not in w.look(evil, 4, cut=6)
+
+
+def test_notes_that_cannot_be_read(tmp_path):
+    d = RealDesk(str(tmp_path), "0", None)
+    path = os.path.join(d.private("asks"), "w.jsonl")
+    line = lambda g: json.dumps({"tool_name": "Bash", "tool_input": g, "cwd": HERE})
+
+    def asked(text):
+        with open(path, "a") as f:
+            f.write(text)
+        return d.asked("w")
+    assert d.asked("none") == [] and asked("\n") == []
+    assert [n[1] for n in asked(line(GIVEN) + "\n")] == [GIVEN] and asked("\n")[0][3] == HERE
+    assert [n[1] for n in asked(line(GOOD) + line(EVIL) + "\n\n")] == [GIVEN, GOOD, EVIL], "two programs wrote at the same time"
+    half = line(GOOD)
+    assert asked(half[:40]) is None and len(asked(half[40:] + "\n")) == 4
+    assert len(asked(line({"command": "x" * 400000}) + "\n")) == 5 and d.asked("w", 1000) is not None
+    assert asked("nonsense\n") is None and asked(line(GOOD) + "\n") is None
+    w = World(GIVEN)
+    w.desk.asked = lambda window: None
+    assert "command" not in w.look(GIVEN) and "command" not in w.look(GIVEN, 1)
 
 
 def test_a_changed_command_is_not_answered(tmp_path, monkeypatch):

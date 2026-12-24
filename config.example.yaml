@@ -45,3 +45,25 @@ folders:
 
 # No notifications to your phone in these hours; what still waits is sent afterward. "" for no quiet hours.
 quiet: "22:00-07:00"
+
+# A summary of the day at this time, in quotes. Leave it out for none; you can always ask for one.
+# evening: "18:00"
+
+# Your live services. Pandemonium looks every two minutes whether each one runs and answers, and how far it is behind. It only looks.
+# machine   where it runs (an id from above)
+# unit      its name for systemd, or for launchd on a Mac
+# health    an address that answers with 200 when all is well, as seen from that machine
+# The version it runs, from one of these:
+#   program   a Go program: the commit is in it
+#   file      a file with the commit or the version in it
+#   link      a link to a folder that is named after the commit
+#   url       an address that tells it
+#   command   prints it; runs there every two minutes
+#   key       for file, url and command: where it is in the JSON, such as build.commit
+# repo      a copy of its repository on that machine, to count what came after that commit
+# branch    main, when left out;   path   counts only changes in this folder of the repository
+# page      what "Open" opens
+# services:
+#   - {name: Shop, machine: build, unit: shop.service, health: "http://127.0.0.1:8080/healthz", program: /opt/shop/bin/shop, repo: ~/git/shop}
+#   - {name: Shop API, machine: build, unit: shop-api.service, url: "http://127.0.0.1:8081/version", key: build.commit, repo: ~/git/shop, path: api}
+#   - {name: Weather, machine: studio, unit: org.example.weather, page: "https://weather.example.org"}

@@ -289,7 +289,7 @@ class Hub:
 
     def session(self, machine, sid):
         """What is known about an open session, or None."""
-        x = self.links.get(machine)
+        x = self.links.get(machine) if isinstance(machine, str) else None
         return next((dict(s, machine=machine) for s in (x.state.get("sessions") or [] if x else []) if s["id"] == sid), None)
 
     def clashes(self):

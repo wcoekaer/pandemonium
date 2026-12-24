@@ -15,6 +15,7 @@ import time
 
 from .machine import Machine
 from .mux import Refused
+from .service import look as look_at
 
 FAST, SLOW = .4, 1.5
 # What missions do with the code. Only the hub itself asks for these, never a browser.
@@ -73,6 +74,12 @@ class Agent:
             return {"command": await m.terminal(sid)}
         if what == "closed":
             return {"sessions": await m.closed()}
+        if what == "shell":
+            return m.shell.state() if d.get("on") is None else m.shell.set(d["on"] is True)
+        if what == "services":
+            return {"services": await look_at([x for x in d.get("list") or [] if isinstance(x, dict)])}
+        if what == "codex_may":
+            return m.codex_may()
         if what == "folders":
             return {"folders": m.folders(str(d.get("path") or ""))}
         if what == "sign_in":
@@ -143,6 +150,10 @@ async def run():
     agent = Agent(None, write)
     agent.m = Machine(hub=getattr(sys.modules.get("pandagent"), "hub", "0"), send=agent.out)
     agent.m.desk.tidy()
+    try:
+        agent.m.shell.refresh()
+    except OSError:
+        pass
     await agent.m.desk.run()
     agent.out({"hello": os.uname().nodename, "python": sys.version.split()[0], "system": sys.platform})
     jobs = [asyncio.ensure_future(j) for j in (agent.m.codex.run(), agent.look(), agent.stream())]

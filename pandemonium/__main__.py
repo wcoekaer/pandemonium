@@ -14,6 +14,8 @@ from aiohttp import web
 
 from . import config, tls
 from .auth import LEVELS, Gate
+from .effort import Effort
+from .evening import Evening
 from .hub import Hub
 from .missions import Missions
 from .night import Night
@@ -21,8 +23,11 @@ from .officer import Officer
 from .outside import Outside
 from .push import Push
 from .relay import Relay
+from .services import Services
+from .standing import Standing
 from .team import Team
 from .web import Console, Memory, strangers
+from .why import Why
 
 ROOT = Path(__file__).resolve().parent.parent
 LOG = Path(os.path.expanduser("~/Library/Logs/Pandemonium/pandemonium.log"))          # the same as in install.sh
@@ -44,9 +49,12 @@ async def serve(c):
     missions = Missions(hub, c["data"] / "missions.json")
     officer, team, relay = Officer(hub, c["data"] / "officer.json"), Team(hub, c["data"] / "team.json"), Relay(hub, c["data"] / "relay.json")
     night, push = Night(hub, c["data"] / "night.json", missions), Push(hub, c["data"] / "push.json", gate)
-    hub.parts += [missions, officer, team, relay, night, push]
+    standing, services, effort = Standing(hub), Services(hub), Effort(hub, c["data"] / "effort.json")
+    why, evening = Why(hub, c["data"] / "why.json", officer, services), Evening(hub, c["data"] / "evening.json", officer.judge, push)
+    hub.parts += [missions, standing, officer, team, relay, night, push, services, why, effort, evening]
     console = Console(hub, gate, Memory(c["data"] / "state.json"), tls.own_names(c["names"]), authority, ROOT / "build" / "Pandemonium.zip")
     console.missions, console.officer, console.team, console.relay, console.night, console.push = missions, officer, team, relay, night, push
+    console.standing, console.services, console.effort, console.why, console.evening = standing, services, effort, why, evening
     runner = web.AppRunner(console.app(), access_log=None, shutdown_timeout=2)
     await runner.setup()
     await web.TCPSite(runner, c["listen"], c["port"], ssl_context=tls.context(crt, key)).start()

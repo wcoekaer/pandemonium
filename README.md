@@ -15,6 +15,8 @@ where you were.
 - **Night shift**: missions that start by themselves, at a time, when a command fails or when it prints something new.
 - **Phone**: the whole console on a small screen, with notifications when an agent needs you, and a question for Siri.
 - **From outside**: an optional second door for the road that opens only with a passkey.
+- **Reports**: what your agents did today, where their time and your budget went, which of your live services run and how far behind they are, and why agents
+  keep asking the same.
 - **Four themes**: sci-fi, a dungeon, a grid of light, and a war room.
 - **Launch**: start Claude Code or Codex on any machine, or open a closed session again.
 - **Accounts**: who is signed in where, how much budget is left, switching through the tools' own sign-in, and several accounts
@@ -89,6 +91,15 @@ tmux -L pandemonium ls
 tmux -L pandemonium attach -t claude-1a2b3c4d
 ```
 
+**Claude in every shell.** Settings, *Claude in every shell*, saves you the taking over: when you switch it on for a machine, `claude`, typed in any shell there, starts
+in that tmux server from the beginning. You see the same Claude in the same terminal, and it goes on when your connection breaks. It is one line in your `.zshrc` or
+`.bashrc`, between two marks, after a copy of the file was made; the same button takes it out again. What is no conversation (`claude mcp`, `claude -p`, scripts, a shell
+that is in tmux already) runs as always, and so does everything when tmux is missing. Good to know:
+
+- Ctrl-B and then D leaves the session running and gives you your shell back.
+- Selecting text with the mouse needs Option held down on a Mac, and Shift elsewhere, because tmux gets the mouse.
+- `command claude` starts a plain one.
+
 "Take it over" ends Claude in the plain shell and continues the same conversation in tmux. If it is working, the console asks first,
 because that work stops.
 
@@ -150,6 +161,35 @@ yours: edits, trust, sign-ins, commands whose purpose is the network, anything a
 than this once. For Claude this works in sessions that Pandemonium has started, because only those report the exact command.
 
 Building and testing runs the code of the project, and a build may download what the project needs. If an agent could have put something harmful in a project's tests, keep that project out of its rules.
+
+### Yes to this kind, for an hour
+
+Some agents ask thirty times for nearly the same test. Under such a question you find *Yes to this kind for an hour…*. It shows exactly what it would cover, for example
+`in web: PORT=8080 node tools/e2e.js --grep ‹text› --workers=‹number› ‹test file›`, and from then on more of the same gets a yes without you.
+
+- Only what stands in ‹ › may differ. Every other word, option and setting must be there as you saw it, in the same order and the same folder; one that is missing asks you as
+  well, because without `--dry-run` it is another command. For test runners that the first officer knows, such as `go test` or `npm run lint`, any harmless form counts.
+- After it, a few programs may show or shorten the result: `head`, `tail`, `grep`, `wc`, `cat`, `sort`, `uniq`, `cut`, `echo` and `true`.
+- It counts for that one session, for an hour or 100 answers, and ends when the session closes, is opened again or changes its folder, or when Pandemonium starts again. The
+  bridge shows it with a button to end it, and *What happened* lists every answer.
+- It is only offered for scripts and tasks whose name says that they test, check, build or show something, in the folder of a project. Never for `sudo`, deleting, pushing,
+  deploying, publishing, installing, network tools, or anything that sounds like a secret. Neither scripts nor agents can switch it on.
+
+Such a command runs code of the project, and the agent may have changed that code since you looked. Use it for agents whose work you follow, not for one that reads text from strangers.
+
+## Reports
+
+All of them are under Settings and Command-K, and the first three at the bottom of the map.
+
+- **The day**: for each project what was finished, what is open and what waits for you, put into words by a small model (Claude Haiku, with your own sign-in) from what the
+  agents said last. It comes once a day when you set `evening: "18:00"` in `config.yaml`, and whenever you ask.
+- **Where the effort goes**: how long agents worked for each project, how long they waited for you, and what that took of your budget. The budget is an estimate: what an
+  account used, divided by how long each project worked with it.
+- **Live services**: name your services in `config.yaml` (see `config.example.yaml`), and see whether each one runs and answers, which version it is, and what is on the main
+  branch that it does not have yet. A card on the bridge tells you when one is not well. Pandemonium only looks; it never starts, stops, updates or fetches anything.
+- **Why agents keep asking**: which questions came back most in the last week, where that comes from, and what would end it, with the lines to copy. It changes nothing itself.
+
+The launch dialog says so when another account has more budget left than the one you chose.
 
 ## Night shift
 
@@ -237,7 +277,7 @@ curl --cacert pandemonium.crt -H "Authorization: Bearer $KEY" -H "Content-Type: 
 ```
 
 `state`, `brief` (what needs you, in sentences), `read`, `search`, `closed`, `start`, `send`, `answer`, `key`, `reopen`, `takeover`,
-`stop`, `rename`, `history` and `log` are the useful ones. Entries of a conversation are described in [docs/entries.md](docs/entries.md).
+`stop`, `rename`, `history`, `log`, `services`, `effort` and `evening` are the useful ones. Entries of a conversation are described in [docs/entries.md](docs/entries.md).
 
 A key may only ask what needs you (`brief`), `look`, `work` (also start sessions and write to them) or do `all` with sessions (also say yes to commands). You can make and
 delete keys in Settings too. No key can change accounts, make keys or sign computers out. Guard them like your password.
