@@ -87,6 +87,14 @@ def test_commands_for_a_far_machine():
     assert h.terminal("here", ["tmux"]) == ["tmux"]
 
 
+def test_a_machine_with_an_old_python3_names_a_newer_one():
+    h = hub.Hub(config.complete({"machines": [{"id": "old", "ssh": "you@old.example.com", "python": "python3.12"}, {"id": "new", "ssh": "you@new.example.com"}]}))
+    assert h.links["old"].command(5)[-1].startswith("exec python3.12 -u -c ") and h.links["new"].command(5)[-1].startswith("exec python3 -u -c ")
+    for bad in ("-c", "python3; id", "$(id)", "", 3.12, ["python3"]):
+        with pytest.raises(config.Problem):
+            config.complete({"machines": [{"id": "old", "ssh": "you@old.example.com", "python": bad}]})
+
+
 @pytest.mark.parametrize("bad", [{"machines": [{"id": "A b"}]}, {"machines": [{"id": "a"}, {"id": "a"}]}, {"machines": [{"id": "a", "ssh": "-oProxyCommand=x"}]}])
 def test_bad_configuration(bad):
     with pytest.raises(config.Problem):

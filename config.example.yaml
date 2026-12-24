@@ -25,6 +25,7 @@ machines:
     name: Build server
     ssh: you@build.example.com
     # options: ["-i", "~/.ssh/id_build"]
+    # python: python3.12        # when its python3 is older than 3.9
 
 # Projects group sessions. A session belongs to the first project with a matching repository or folder.
 # Everything else is grouped by its repository name.

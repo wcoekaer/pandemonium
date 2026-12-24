@@ -36,7 +36,7 @@ The projects, machines and accounts in these pictures are made up.
 
 You need a Mac with Python 3.9 or newer, and [tmux](https://github.com/tmux/tmux) (`brew install tmux`). Xcode's command line
 tools are needed to build the Mac app. Each other machine needs SSH access with a key, Python 3.9 or newer, and tmux for Claude
-Code. Nothing is installed on them.
+Code. Nothing is installed on them. Where `python3` is older, name a newer one for that machine with `python:` in `config.yaml`.
 
 ```bash
 git clone https://github.com/wcoekaer/pandemonium.git
