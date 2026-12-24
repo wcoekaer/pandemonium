@@ -250,7 +250,7 @@ export class Holo {
       for (const [side, x, y] of spots) {
         const x0 = side === 'left' ? x : side === 'right' ? x - w : x - w / 2, r = [x0 - 4, y - 15, x0 + w + 4, y + 22];
         if (!free(r) && !(s === hover && side === spots[7][0] && y === spots[7][2])) continue;
-        taken.push(r); g.textAlign = side;
+        taken.push(r); SKINS[C.id]?.tag?.call(this, r, side, title, line); g.textAlign = side;
         g.font = `600 15px ${C.ui}, sans-serif`; g.fillStyle = s.state === 'asks' ? C.needs : s.quiet ? C.quiet : C.ink; g.fillText(title, x, y); g.fillText(title, x, y);
         g.font = `500 13px ${C.ui}, sans-serif`; g.fillStyle = C.small; g.fillText(line, x, y + 17); g.fillText(line, x, y + 17);
         break;
