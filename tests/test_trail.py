@@ -66,6 +66,7 @@ def test_tests_are_judged_by_what_they_say():
     ("All done.", False), ("Let me know what you think.", False), ("I'll wait for your answer.", False), ("Should I run the tests?", False), ("I'll merge it when you say so.", False), ("I will report back once the build is finished.", False),
     ("Now I'll run the tests.\n\nEverything passes.", False), ("Here is how to do it:\n\n```\nmake test\n```", False), ("Run this yourself:", False), ("The options are:", False), ("I'll leave it as it is.", False), ("I won't touch the rest.", False),
     ("If you want, I'll do the rest.", False), ("Next, I would look at the cache.", False), ("Now it works.", False),
+    ("I'll fix it if you like.", False), ("Now I'll run the tests again when the server is up.", False), ("Next I'll change the other one. Is that right?", False),
 ])
 def test_what_sounds_like_going_on(text, yes):
     got = trail.walk([ask(0), ran(1, ok=True, out="ok"), say(2, text)])
