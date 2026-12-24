@@ -415,7 +415,7 @@ def test_more_than_a_line():
     assert not harmless("cat /work/shop/../other", HERE)[0] and not harmless("cat /work/shopping/x", HERE)[0] and not harmless("cat /work/shop/x", "")[0]
 
 
-@pytest.mark.parametrize("command", ["xcodebuild -scheme ReleaseUpload build", "xcodebuild -scheme 'Upload to App Store' build", "xcodebuild -target Deploy test", "grep -rn 'gelöscht' src --include '*.py'", "ls 'Ηey'", "cat src/*.py"])
+@pytest.mark.parametrize("command", ["xcodebuild -scheme ReleaseUpload build", "xcodebuild -scheme 'Upload to App Store' build", "xcodebuild -target Deploy test", "rg 'gelöscht' src", "ls 'Ηey'", "cat src/*.py"])
 def test_what_nobody_should_answer_by_ear(command):
     assert harmless(command, HERE)[0] and not heard(command, HERE)[0]
 
@@ -445,3 +445,19 @@ def test_nothing_harmless_shows_files_that_nobody_named(command):
 @pytest.mark.parametrize("command", ["grep -rln API src", "grep -rn API src --include=*.py", "grep -n os.environ src/a.py", "rg -t py API", "rg -tpy API src", "git diff --no-color", "git status --untracked-files", "diff a.py b.py", "make test 2>/dev/null"])
 def test_the_usual_ways_to_look_stay_harmless(command):
     assert harmless(command)[0]
+
+
+@pytest.mark.parametrize("command", ["grep API .", "grep API src", 'grep "" src', "grep API src/", "grep -n API src lib", "grep API conf.d", "grep API v1.2", "grep API", "grep -r API", "grep -r --exclude -l API .", "grep -r --exclude -c API .",
+                                     "grep -r --exclude-dir -l API .", "grep -r --include '!x.py' API .", "grep -r --exclude=!.env --include=*.py API .", "grep -A -l API .", "grep -rA -l API .", "grep -r API . -l", "grep -e", "grep -r -f x .",
+                                     "rg API -g'*' .", "rg -g'*v' API .", "rg -ng'*' API .", "rg -g=* API", "rg -g '*' API", "rg --glob '*' API", "rg --glob=.* API", "rg -g 'src/**' API", "rg -nt sh API", "rg -t=all API", "rg -t py -tsh API",
+                                     "rg -L API", "rg -nu API", "rg --follow API", "cat x | grep -r API", "ls | grep API .", "diff . src", "diff a b", "diff -r a.py b.py", "diff --to-file=src a.py", "diff --from-file . a.py", "diff -x a.py . src",
+                                     "git diff /dev/null /srv/shop/x", "git -C sub diff /srv/shop/a /srv/shop/b"])
+def test_no_folder_is_searched_without_saying_what_for(command):
+    assert not harmless(command, "/srv/shop")[0]
+
+
+@pytest.mark.parametrize("command", ["grep -rl TODO src", "grep -rnE 'a|b' src/*.py", "grep -r foo README.md", "grep -e foo a.py", "grep -n -- '-x' a.py", "grep -Pn 'a+' a.py", "grep -5 foo a.py", "grep --with-filename foo a.py b.yaml",
+                                     "grep -n -A 3 -B2 foo src/a.go", "grep foo Makefile", "make test | grep -i fail", "ls -la | grep -v total", "grep -c foo src", "rg -trust foo", "rg -nt py foo", "rg --type-list", "rg --files src", "rg -n foo src lib",
+                                     "rg -A3 -g '!dist' foo", "rg -e foo -e bar", "rg -g'*.py' foo", "diff a.py b.py", "diff -u old.txt new.txt", "diff -U5 a.json b.json", "git diff main feature", "git diff HEAD~1 -- src/a.py"])
+def test_a_search_that_says_what_for_is_harmless(command):
+    assert harmless(command, "/srv/shop") == (True, "")

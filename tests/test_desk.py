@@ -58,7 +58,7 @@ def test_a_session_calls_and_gets_an_answer(tmp_path):
     asyncio.run(go())
 
 
-@pytest.mark.parametrize("command, fine", [("git diff", True), ("git diff HEAD~1 HEAD^ -- src/a.py", True), ("git log --oneline -n 5 --format=%h", True), ("git show :a.txt", True), ("git status --short", True), ("git diff *", False), ("git log -p --out*", False), ("git show --o?tput=x", False),
+@pytest.mark.parametrize("command, fine", [("git diff", True), ("git diff HEAD~1 HEAD^ -- src/a.py", True), ("git log --oneline -n 5 --format=%h", True), ("git show :a.txt", True), ("git status --short", True), ("git diff *", False), ("git diff --no-index a b", False), ("git diff --no-i a b", False), ("git diff /dev/null /srv/x", False), ("git diff a ../x", False), ("git diff a b/../../x", False), ("git diff a ..", False), ("git diff main..topic", True), ("git log -- /srv/shop/a.py", True), ("git log -p --out*", False), ("git show --o?tput=x", False),
                                            ("git diff --output=x", False), ("git diff --outp=x", False), ("git log | head", False), ("git log; rm x", False), ("git log\nrm x", False), ("git log > x", False), ("git log $(rm x)", False), ('git log "--output=x"', False), ("git log =ls", False), ("git log ^x", False),
                                            ("git -c a=b diff", False), ("git push", False), ("ls", False), ("", False), (None, False), (["git diff"], False)])
 def test_what_an_agent_that_only_reads_may_run(tmp_path, command, fine):

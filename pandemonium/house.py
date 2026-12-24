@@ -123,13 +123,13 @@ class House(Part):
         return out
 
     async def step(self):
-        self.asks()
         for them in (self.console.gate, self.console.outside):
             try:
                 if them:
                     them.again()
             except OSError:             # still no room. Whoever changed it has heard so already
                 pass
+        self.asks()
 
     def get(self, key):
         """What needs you, and the question that has waited longest, for the key with the id `key`."""

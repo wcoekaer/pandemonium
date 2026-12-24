@@ -92,7 +92,7 @@ def program(options, first=(), need=(), words=simple, through=False, **values):
 
 
 READ = {
-    "ls": (), "pwd": (), "cat": (), "nl": (), "wc": ("--files0-from",), "head": (), "cut": (), "tr": (), "diff": ("-r", "--recursive", "-N", "--new-file", "-P", "--unidirectional-new-file"), "cmp": (), "comm": (), "file": ("-C", "-m", "--compile", "--magic-file", "-f", "--files-from"), "stat": (), "du": ("--files0-from",), "df": (), "which": (),
+    "ls": (), "pwd": (), "cat": (), "nl": (), "wc": ("--files0-from",), "head": (), "cut": (), "tr": (), "diff": (), "cmp": (), "comm": (), "file": ("-C", "-m", "--compile", "--magic-file", "-f", "--files-from"), "stat": (), "du": ("--files0-from",), "df": (), "which": (),
     "echo": (), "true": (), "false": (), "basename": (), "dirname": (), "realpath": (), "readlink": (), "tac": (), "rev": (), "seq": (), "paste": (), "fold": (), "column": (),
     "md5": (), "md5sum": (), "shasum": (), "sha256sum": (), "strings": (), "uname": (), "tail": ("-f", "-F", "--follow", "--retry"), "grep": (), "egrep": (), "fgrep": (), "rg": ("--pre", "--hostname-bin"),
     "sort": ("-o", "--output", "-T", "--temporary-directory", "--compress-program", "--files0-from"), "tree": ("-o", "-R"), "jq": ("-f", "--from-file", "-L"),
@@ -111,6 +111,8 @@ def git(args):
         raise No("it is not complete")
     what, args = args[0], args[1:]
     none(args, "--output", "--ext-diff", "--textconv", "--open-files-in-pager", "-O", "--exec", "--upload-pack", "--filters", "--no-index", *(("--untracked",) if what == "grep" else ()))
+    if what == "diff" and any(a.startswith("/") for a in args):         # outside its repository, git compares any two files
+        raise No("it may compare files that git does not know")
     if what in GIT:
         return
     look = {"branch": r"^(-a|-r|-v|-vv|--list|--show-current|--all)\Z", "tag": r"^(-l|--list)\Z", "remote": r"^(-v|--verbose)\Z"}
@@ -341,32 +343,84 @@ PROGRAM = {
 }
 GREP = ("grep", "egrep", "fgrep", "rg")
 SHOWS = GREP + ("cat", "nl", "head", "tail", "cut", "diff", "comm", "tac", "rev", "paste", "fold", "column", "strings", "sort", "jq", "sed")
-SEEK = re.compile(r"^(-[rRnilwoIHhsEFvcquSUNaz]+|-[ABCm]\d*|--(include|exclude|exclude-dir|glob|type|color|line-number|ignore-case|count|files-with-matches|recursive|hidden|no-heading|word-regexp|fixed-strings|heading)(=.*)?|-[gt])\Z")
-
-
+# The options of a search that are understood: letters that stand alone, letters that take a word, long ones that stand alone, long ones that take a word.
+# With any other, nobody can tell what it looks for, where, and what it shows.
+SEEK = {
+    "grep": ("rRnilLwoIHhsEFvcqUaPx", "eABCm", "recursive line-number ignore-case files-with-matches files-without-match word-regexp line-regexp only-matching with-filename no-filename no-messages extended-regexp fixed-strings"
+             " perl-regexp invert-match count quiet color", "include exclude exclude-dir regexp color max-count after-context before-context context"),
+    "rg": ("nilwoIHsSFvcqUNPx", "eABCmgtT", "files line-number no-line-number ignore-case smart-case case-sensitive files-with-matches files-without-match word-regexp line-regexp only-matching with-filename no-filename no-messages"
+           " fixed-strings invert-match count count-matches quiet multiline heading no-heading column trim type-list", "glob type type-not regexp color max-count after-context before-context context"),
+}
+NAMES = {"l", "L", "c", "q", "files-with-matches", "files-without-match", "count", "count-matches", "quiet", "files", "type-list"}        # with these it shows names or numbers, not what is in a file
 KINDS = {"py", "python", "js", "ts", "typescript", "go", "rust", "java", "kotlin", "swift", "c", "cpp", "cs", "csharp", "ruby", "php", "css", "html", "md", "markdown", "rst", "sql", "protobuf", "vue", "svelte", "objc"}
+# What a word has to look like to mean a file and not a folder.
+FILE = re.compile(r"(?:^|/)(?:[^/]*[^/.][^/]*\.(?:txt|log|err|diff|patch|json|jsonl|ya?ml|toml|ini|cfg|conf|xml|csv|tsv|lock|sh|bash|zsh|mod|sum|properties|plist|tex|tf|gradle|cmake|in)|Makefile|GNUmakefile|Dockerfile|Gemfile|Rakefile"
+                  r"|Podfile|Procfile|Jenkinsfile|README|LICENSE|CHANGELOG|VERSION|NOTICE|AUTHORS)\Z")
+LOOKS = re.compile(r"^-(?:[uwbBiqsyadptE]+|[UC]\d+|-(?:unified|context)(?:=\d+)?|-(?:brief|side-by-side|ignore-all-space|ignore-space-change|ignore-blank-lines|ignore-case|minimal|text|strip-trailing-cr|report-identical-files|color(?:=\w+)?))\Z")
+
+
 FILES = re.compile(r"^--(include|exclude|exclude-dir)=[\w*.-]+\Z")
 
 
-def wide(name, args):
-    """A search through folders shows what is in files that nobody has named, and some hold passwords. So it has to say that it means code, or
-    show only names. rg leaves out hidden files, unless it is told not to."""
-    if name == "rg":
-        kinds = [b if a in ("-t", "--type") else a.split("=", 1)[1] if a.startswith("--type=") else a[2:] for a, b in zip(args, list(args[1:]) + [""]) if a in ("-t", "--type") or a.startswith(("--type=", "-t"))]
-        if any(k not in KINDS for k in kinds) or any(re.match(r"^-[a-su-zA-Z]+t", a) for a in args):      # a kind of file that it knows is shown although it is hidden: .env is "sh"
-            raise No("I cannot tell which files it shows")
-        if any(a.startswith(("--hidden", "--no-ignore", "--unrestricted", "--iglob", "--type-", "--ignore-file")) or re.match(r"^-\w*[u.]", a) for a in args):
-            raise No("it looks into hidden files")
-        given = [b if "=" not in a else a.split("=", 1)[1] for a, b in zip(args, list(args[1:]) + [""]) if a.split("=")[0] in ("-g", "--glob")]
-        if any(not g.startswith("!") and not CODE.search(g) for g in given):
-            raise No("I cannot tell which files it shows")
-        return
-    if "--" in args or not all(SEEK.match(a) for a in flags(args)):
-        raise No("I do not know all of its options")
-    if any(re.match(r"^-\w*[rR]|^--recursive\Z", a) for a in args) and not any(re.match(r"^-[a-zA-Z]*[lcq]|^--(files-with-matches|count)\Z", a) for a in args):
-        given = [b if "=" not in a else a.split("=", 1)[1] for a, b in zip(args, list(args[1:]) + [""]) if a.split("=")[0] == "--include"]
-        if not given or not all(CODE.search(g) for g in given):
-            raise No("it shows what is in files that it does not name")
+def file(word):
+    return word == "/dev/null" or bool(CODE.search(word) and not word.split("/")[-1].startswith(".") or FILE.search(word))
+
+
+def seek(name, args, piped=False):
+    """A search through folders shows what is in files that nobody has named, and some hold passwords. So it has to say that it means code, or show only
+    names. That counts without -r too: the grep in an agent's shell may be another one, which looks into each folder that it is given, also at hidden
+    files. rg leaves those out, unless an option brings them back. Returns which word is what it looks for."""
+    kind = "rg" if name == "rg" else "grep"
+    alone, takes, long, more = SEEK[kind]
+    seen, values, words, only, i = set(), [], [], False, 0
+    while i < len(args):
+        a, i = args[i], i + 1
+        if a == "-" or not a.startswith("-"):
+            words.append(i - 1)
+        elif a == "--":
+            words += range(i, len(args))
+            break
+        elif a.startswith("--"):
+            n, has, v = a[2:].partition("=")
+            if n in more.split() and (has or kind == "rg" and n not in long.split() and i < len(args)):
+                values.append((n, v if has else args[i]))
+                i += not has
+            elif n in long.split() and not has:
+                seen.add(n)
+            else:
+                raise No("I do not know the option %s" % a[:40])
+        elif a[1:].isdigit():
+            pass
+        else:
+            for k, c in enumerate(a[1:], 2):
+                if c in takes:
+                    v = a[k:] or (args[i] if i < len(args) else "")
+                    if not v:
+                        raise No("it is not complete")
+                    i += not a[k:]
+                    values.append((c, v))
+                    break
+                if c not in alone:
+                    raise No("I do not know the option %s" % a[:40])
+                seen.add(c)
+        only = only or not words and bool(seen & NAMES)         # behind the first word, not every grep takes it for an option
+    given = [v for n, v in values if n in ("g", "glob", "include") and not (kind == "rg" and v.startswith("!"))]
+    if any(n in ("t", "type") and v not in KINDS for n, v in values) or not all(CODE.search(v) for v in given) or any(n.startswith(("include", "exclude")) and not re.match(r"^[\w*./-]+\Z", v) for n, v in values):
+        raise No("I cannot tell which files it shows")          # rg shows what fits, although it is hidden: for it, .env is of the kind "sh"
+    sought = None if any(n in ("e", "regexp") for n, _ in values) or {"files", "type-list"} & seen else words[0] if words else None
+    where = [args[x] for x in words if x != sought]
+    if kind == "grep" and not only and not given and not (all(file(a) for a in where) if where else piped and not seen & {"r", "R", "recursive"}):
+        raise No("it shows what is in files that it does not name")
+    return sought
+
+
+def compare(args):
+    """diff shows what is in two folders, when it gets two."""
+    for a in args:
+        if a.startswith("-") and a != "-" and not LOOKS.match(a):
+            raise No("I do not know the option %s" % a[:40])
+        if not a.startswith("-") and not file(a):
+            raise No("it may be a folder, and I cannot tell what is in it")
 
 
 def date(args):
@@ -409,7 +463,7 @@ def one(words, folder):
     if name == "command" and args[:1] == ["-v"] and len(args) == 2:
         return
     # What grep looks for may look like a path, as long as its options leave no doubt which word that is.
-    sought = next((i for i, a in enumerate(args) if not a.startswith("-")), None) if name in GREP and all(SEEK.match(a) for a in flags(args)) else None
+    sought = seek(name, args, getattr(words, "link", "") == "|") if name in GREP else None
     for i, a in enumerate(args):
         if a.startswith("="):
             raise No("zsh puts the path of a program there")
@@ -421,8 +475,6 @@ def one(words, folder):
         if text.startswith("/") and text != "/dev/null" and i != sought:
             if not folder or not (os.path.normpath(text) + "/").startswith(os.path.normpath(folder) + "/"):
                 raise No("%s is outside its folder" % a)
-    if name in GREP:
-        wide(name, args)
     if name == "cd":
         cd(args)
     elif name == "date":
@@ -436,6 +488,8 @@ def one(words, folder):
             raise No("uniq would write a file")
     elif name in READ:
         none(args, *READ[name])
+        if name == "diff":
+            compare(args)
         if name == "jq" and re.search(r"(?i)\benv\b|input_filename", " ".join(args)):
             raise No("it reads the environment")
         if name == "jq" and re.search(r"(?<![.\w\"])(import|include)\b", " ".join(args)):

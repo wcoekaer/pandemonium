@@ -3,6 +3,7 @@
 import asyncio
 import ctypes
 import ctypes.util
+import fcntl
 import hashlib
 import hmac
 import json
@@ -93,9 +94,11 @@ class Gate:
         try:
             version = os.stat(self.path).st_mtime_ns
             if version != self.version:
-                for k, d in json.loads(self.path.read_text()).items():
+                there = json.loads(self.path.read_text())
+                for k, d in there.items() if isinstance(there, dict) else ():
                     if k not in self.removed:
-                        self.devices.setdefault(k, d)
+                        if d.get("proved") != self.devices.setdefault(k, d).get("proved"):
+                            self.unsaved = True
                     else:                           # another process has written it back
                         self.unsaved = True
                 self.version = version
@@ -105,12 +108,14 @@ class Gate:
     def save(self):
         self.unsaved = True
         self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        self.merge()
-        new = self.path.with_suffix(".new")
-        with open(os.open(new, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
-            json.dump(self.devices, f, indent=1)
-        os.replace(new, self.path)
-        self.version = os.stat(self.path).st_mtime_ns
+        with open(os.open(self.path.with_suffix(".lock"), os.O_WRONLY | os.O_CREAT, 0o600), "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)                        # the command that makes a key writes here too
+            self.merge()
+            new = self.path.with_suffix(".new")
+            with open(os.open(new, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+                json.dump(self.devices, f, indent=1)
+            os.replace(new, self.path)
+            self.version = os.stat(self.path).st_mtime_ns
         self.saved, self.unsaved = self.clock(), False
 
     def try_save(self):

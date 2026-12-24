@@ -489,6 +489,8 @@ class Codex:
             except (KeyError, AttributeError, TypeError):
                 raise Refused("Codex does not say which tools it has, so it cannot be kept from using them.")
             ours = (config or {}).get("mcp_servers") or {}
+            if set(ours) & set(others):         # Codex would mix the two
+                raise Refused("There is a tool server with the name of ours in Codex's settings or in this project, so it cannot be kept from using it.")
             mode, config = "look", dict(config or {}, mcp_servers=dict({n: {"enabled": False} for n in others if n not in ours}, **ours), features={"apps": False, "plugins": False})
         return dict(MODES.get(mode or "", {}), **({"config": config} if config else {}))
 

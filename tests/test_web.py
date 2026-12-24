@@ -4,6 +4,7 @@ import os
 import re
 import ssl
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -371,9 +372,35 @@ def test_who_was_signed_out_stays_out_as_soon_as_there_is_room(tmp_path, monkeyp
     assert Gate(f, "you").who(late)
     g.again()
     assert not Gate(f, "you").who(late) and not g.who(late)
+    phone = g.prove({"id": "p1", "name": "Phone"}, "Phone", "192.0.2.1")[0]
+    other = Gate(f, "you")
+    g.expire()
+    other.version = f.stat().st_mtime_ns                            # it has not seen the change
+    other.save()
+    assert Gate(f, "you").who(phone, door="outside")
+    g.again()
+    assert not Gate(f, "you").who(phone, door="outside"), "the passkey is asked for again, also after a restart"
     was = f.stat().st_mtime_ns
     g.again()
     assert f.stat().st_mtime_ns == was, "nothing to write, so nothing is written"
+
+
+def test_two_programs_that_write_at_once_lose_nothing(tmp_path):
+    f, bad = tmp_path / "devices.json", []
+
+    def work(n):
+        try:
+            for i in range(15):
+                Gate(f, "you").add("%d %d" % (n, i), kind="key")
+        except OSError as e:
+            bad.append(e)
+    some = [threading.Thread(target=work, args=(n,)) for n in range(4)]
+    [t.start() for t in some], [t.join() for t in some]
+    assert not bad and len(Gate(f, "you").devices) == 60
+    f.write_text("[]")
+    g = Gate(f, "you")                                              # damaged by hand: nobody is signed in, and it starts
+    g.again()
+    assert g.devices == {}
 
 
 def test_a_line_that_cannot_be_written_stops_nothing(tmp_path, monkeypatch):

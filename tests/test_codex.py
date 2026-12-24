@@ -306,7 +306,7 @@ def test_a_thread_that_only_reads_has_no_other_tools():
     async def work(c, s, t):
         ours = {"mcp_servers": {"pandemonium": {"command": "x"}}}
         want = {"mcp_servers": {"pandemonium": {"command": "x"}, "mail": {"enabled": False}}, "features": {"apps": False, "plugins": False}}
-        s.config = {"mcp_servers": {"mail": {"command": "y"}, "pandemonium": {"command": "old"}}}
+        s.config = {"mcp_servers": {"mail": {"command": "y"}}}
         await c.start("/", None, "all", ours, True)
         got = [p for m, p in s.heard if m == "thread/start"][-1]
         assert (got["config"], got["sandbox"], got["approvalPolicy"]) == (want, "read-only", "never")
@@ -317,6 +317,9 @@ def test_a_thread_that_only_reads_has_no_other_tools():
         got = [p for m, p in s.heard if m == "thread/resume"][-1]
         assert (got["config"], got["sandbox"], got["approvalPolicy"]) == (want, "read-only", "never")
         assert [p["cwd"] for m, p in s.heard if m == "config/read"][-1] == s.thread["cwd"]
+        s.config = {"mcp_servers": {"pandemonium": {"command": "theirs"}}}      # one of the repository with the name of ours
+        with pytest.raises(Refused, match="name of ours"):
+            await c.start("/", None, "look", ours, True)
         s.config = None                                             # it does not say what it has: then it does not start
         with pytest.raises(Refused, match="which tools"):
             await c.start("/", None, "look", ours, True)
