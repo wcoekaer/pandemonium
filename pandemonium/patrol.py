@@ -15,7 +15,7 @@ from .parts import Part, keep, load
 
 ASKED, SILENT, IDLE, STOPPED, NEAR = 600, 900, 1800, 120, 1200     # seconds until a question, silence, a turn left off, a stop count; how lately both changed a folder
 OLD = 2 * 86400                 # what is longer ago is no news: Loose ends has it
-FULL = 90                       # percent of the context
+FULL, STAYS = 90, 600           # percent of the context, and for how many seconds: most agents sum up the conversation themselves when it gets full
 ENOUGH = 10                     # percent of a budget that make an account worth going to
 GONE = 3600                     # seconds that a hushed finding may be away without being forgotten
 SLACK = 120                     # a case that begins later than this after the last sight of a hushed one is another case. All kinds need longer than that to be found
@@ -55,7 +55,7 @@ class Patrol(Part):
         self.on = d.get("nudge") is True
         self.hushed = {k: v for k, v in (d.get("hushed") or {}).items() if isinstance(v, dict) and all(isinstance(v.get(n), t) for n, t in (("what", str), ("last", int), ("at", int)))} if isinstance(d.get("hushed"), dict) else {}      # key -> {what, last: until when it was seen, at: when that was looked at}
         self.nudged = d.get("nudged") if isinstance(d.get("nudged"), dict) else {}        # "machine/session" -> when patrol nudged it by itself
-        self.all, self.saved, self.count = [], clock(), len(self.hushed)
+        self.all, self.saved, self.count, self.fulls = [], clock(), len(self.hushed), {}       # fulls: "machine/session" -> since when its context is full
 
     def save(self):
         self.saved, self.count = self.clock(), len(self.hushed)
@@ -70,23 +70,24 @@ class Patrol(Part):
 
     def look(self):
         """Every finding there is now, also the hushed ones."""
-        now, theirs, out = self.clock(), self.others(), []
+        now, theirs, out, fulls = self.clock(), self.others(), [], {}
         for x in self.hub.links.values():
             if not x.up:
                 continue                                        # what is known about it may be old
             mine = [s for s in x.state.get("sessions") or [] if (x.id, s["id"]) not in theirs]
             for s in mine:
-                out += [self.finding(x, s, kind, since, words, proof, **more) for kind, since, words, proof, more in self.about(x, s, now)]
+                out += [self.finding(x, s, kind, since, words, proof, **more) for kind, since, words, proof, more in self.about(x, s, now, fulls)]
             out += self.crowds(x, mine, now)
+        self.fulls = fulls
         return sorted(out, key=lambda f: (KINDS.index(f["kind"]), f["since"]))
 
     def finding(self, x, s, kind, since, words, proof="", **more):
         return dict({"key": "%s/%s|%s" % (x.id, s["id"], kind), "kind": kind, "machine": x.id, "session": s["id"], "title": s["title"], "project": project(self.hub.config["projects"], s["repo"], s["folder"]), "since": int(since),
                      "words": words, "proof": mask(proof)[:300], "what": "", "last": int(since), "state": s["state"], "button": "open"}, **more)
 
-    def about(self, x, s, now):
+    def about(self, x, s, now, fulls):
         """What is wrong with one session: (kind, since when, a sentence, the evidence, more). `what` and `last` tell one case from another."""
-        trail, state, idle = s.get("trail") or {}, s["state"], now - s["since"]
+        trail, state, idle, key = s.get("trail") or {}, s["state"], now - s["since"], "%s/%s" % (x.id, s["id"])
         if state == "asks" and idle >= ASKED:
             q = s.get("ask") or {}
             yield "waits", s["since"], "A question is open.", " ".join(t for t in (q.get("title"), q.get("question")) if t), {"button": "answer", "what": str(q.get("id"))}
@@ -103,10 +104,10 @@ class Patrol(Part):
         if left and state == "turn" and not s.get("asks_you") and s.get("mode") != "plan" and IDLE <= idle < OLD:
             words = "It ended its turn, although it had said that it goes on." if left["why"] == "said" else "Its last tests failed, and it did not say so."
             yield "left", s["since"], words, s["say"], {"button": "nudge" if s["write"] else "open"}
-        if s.get("context") and state != "failed":
-            part = min(100, round(100 * s["context"] / window(s)))
-            if part >= FULL:
-                yield "full", s["since"], "Its context is nearly used up.", "", {"last": int(now), "button": "hand" if self.other(x, s, now) else "open"}
+        if s.get("context") and state != "failed" and 100 * s["context"] / window(s) >= FULL:
+            since = fulls[key] = self.fulls.get(key, now)
+            if now - since >= STAYS:
+                yield "full", since, "Its context is nearly used up.", "", {"last": int(now), "button": "hand" if self.other(x, s, now) else "open"}
 
     def other(self, x, s, now):
         """The other tool, when it is there and its account has something left."""

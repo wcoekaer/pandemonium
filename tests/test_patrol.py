@@ -66,10 +66,18 @@ LIMIT = {"wrong": {"what": "limit", "say": "You've hit your weekly limit", "at":
     (session(state="turn", ago=2000, trail={"left": {"why": "said", "at": NOW - 2000}}), [("left", "nudge")]), (session(state="turn", ago=1500, trail={"left": {"why": "said", "at": 1}}), []),
     (session(state="turn", ago=2000, trail={"left": {"why": "said", "at": 1}}, asks_you=True), []), (session(state="turn", ago=2000, trail={"left": {"why": "said", "at": 1}}, mode="plan"), []),
     (session(state="turn", ago=2000, trail={"left": {"why": "tests", "at": 1}}, write=False), [("left", "open")]), (session(state="turn", ago=3 * 86400, trail={"left": {"why": "said", "at": 1}}), []),
-    (session(context=185000), [("full", "hand")]), (session(context=185000, model="claude-opus-5-6"), []), (session(context=950000), [("full", "hand")]), (session(context=100, window_size=110, tool="codex"), [("full", "hand")]), (session(context=170000), []),
 ])
 def test_what_counts(tmp_path, s, found):
     assert World(tmp_path).walk(s) == found
+
+
+@pytest.mark.parametrize("s, full", [(dict(context=185000), True), (dict(context=185000, model="claude-opus-5-6"), False), (dict(context=950000), True), (dict(context=100, window_size=110, tool="codex"), True), (dict(context=170000), False)])
+def test_a_context_that_stays_full(tmp_path, s, full):
+    w, s = World(tmp_path), session("s1", "turn", **s)
+    assert w.walk(s) == [] and w.walk(minutes=5) == []              # most agents sum up by themselves
+    assert w.walk(minutes=6) == ([("full", "hand")] if full else []) and all(f["since"] == NOW for f in w.p.found())
+    w.walk(dict(s, context=5))
+    assert w.walk(s) == []
 
 
 def test_the_way_out_of_a_limit(tmp_path):
@@ -192,7 +200,10 @@ def test_one_sentence_without_a_word_of_an_agent(tmp_path):
     assert w.p.say() == ["3 agents are stuck: 2 go in circles and 1 has stopped."]
     w.walk(session(state="failed", ago=300, tool="codex", title="Till"))
     assert w.p.say() == [] and w.h.brief()["text"].count("stopped") == 1                    # the hub says that already
-    w.walk(session(ago=1000), session("s2", context=185000), session("s3", "turn", 2000, trail={"left": {"why": "said", "at": 1}}))
+    full = session("s2", "turn", context=185000)
+    w.walk(full)
+    w.walk(full, minutes=11)
+    w.walk(session(since=w.now - 1000, last=w.now - 1000), full, session("s3", "turn", 2000, trail={"left": {"why": "said", "at": 1}}))
     assert len(w.p.found()) == 3 and w.p.say() == []
 
 
