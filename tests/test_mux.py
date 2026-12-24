@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from pandemonium.agent.mux import Mux, Refused
+from pandemonium.agent.mux import SIZE, Mux, Refused
 
 pytestmark = pytest.mark.skipif(not shutil.which("tmux") and not os.path.exists("/opt/homebrew/bin/tmux"), reason="tmux is not installed")
 STANDIN = str(Path(__file__).with_name("standin.py"))
@@ -117,3 +117,17 @@ def test_two_messages_at_once_do_not_swap_places(tmp_path):
             assert "for number %d" % i in x.read_text() and x.read_text().count("for number") == 1
         assert not (await mux.run("list-buffers")).strip()
     session(tmp_path, "chat", work)
+
+
+def test_a_window_that_nobody_shows_gets_its_size_back(tmp_path):
+    async def work(mux, pane, log):
+        await mux.run("resize-window", "-t", "=one:", "-x", "80", "-y", "24")
+        small = [p for p in await mux.panes() if p["own"]][0]
+        assert small["size"] == (80, 24)
+        await mux.roomy(dict(small, attached=True))
+        assert [p for p in await mux.panes() if p["own"]][0]["size"] == (80, 24), "somebody is looking at it"
+        await mux.roomy(dict(small, own=False))
+        assert [p for p in await mux.panes() if p["own"]][0]["size"] == (80, 24), "it is not ours"
+        await mux.roomy(small)
+        return [p for p in await mux.panes() if p["own"]][0]["size"]
+    assert session(tmp_path, "chat", work) == SIZE

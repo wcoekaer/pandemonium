@@ -8,6 +8,7 @@ import { replay } from './replay.js';
 import { nightShift } from './night.js';
 import { reach } from './reach.js';
 import { gateway, OUTSIDE } from './outside.js';
+import { THEMES, C, wear } from './themes.js';
 
 const over = $('#over');
 let closing = null;
@@ -54,9 +55,12 @@ const split = t => t.toLowerCase().split(/\s+/).filter(Boolean);
 
 // ---- jump anywhere ----
 
+// Your choice counts on every computer.
+const choose = t => { wear(t.id); A.remember('theme', t.id === 'scifi' ? null : t.id); };
+
 export function jump() {
   const field = h('input', { type: 'search', placeholder: 'Jump to a session, or find what was said', 'aria-label': 'Jump to a session, or find what was said' }), found = h('div', { class: 'found', role: 'listbox' });
-  const actions = [['New session', () => launch()], ['Bridge', () => go('bridge')], ['Side by side', () => go('wall')], ['Missions', () => go('missions')], ['New mission', () => newMission()], ['Accounts and budget', () => accounts()], ['What happened', () => log()], ['Replay', () => { go('bridge'); replay.open(); }], ['First officer', () => officer()], ['Night shift', () => nightShift()], ['Settings', () => settings()]];
+  const actions = [['New session', () => launch()], ['Bridge', () => go('bridge')], ['Side by side', () => go('wall')], ['Missions', () => go('missions')], ['New mission', () => newMission()], ['Accounts and budget', () => accounts()], ['What happened', () => log()], ['Replay', () => { go('bridge'); replay.open(); }], ['First officer', () => officer()], ['Night shift', () => nightShift()], ['Settings', () => settings()], ...Object.values(THEMES).map(t => ['Theme: ' + t.name, () => choose(t)])];
   let old = [], at = 0, rows = [], said = { text: '', found: [], back: new Map(), busy: 0 }, timer;
   const draw = () => {
     const words = split(field.value);
@@ -277,7 +281,10 @@ export function settings() {
   const list = h('div', { class: 'hosts' }, h('p', { class: 'none' }, 'Looking up…')), root = h('div', { class: 'p' });
   const quiet = h('button', { class: 'b', onclick: () => { const on = !document.body.classList.contains('calm'); calm(on); A.remember('calm', on || null); quiet.textContent = on ? 'Bring the effects back' : 'Calm the effects'; } }, document.body.classList.contains('calm') ? 'Bring the effects back' : 'Calm the effects');
   const keys = [['⌘K', 'Jump to a session'], ['⌘J', 'Conversation or terminal'], [A.native ? '⌘N' : '⌥N', 'New session'], ['⌥1  ⌥2  ⌥3  ⌥4', 'Bridge, session, side by side, missions'], ['⏎  ⇧⏎', 'Send, new line']];
-  root.append(shut(), h('h1', null, 'Settings'), h('div', { class: 'btns', style: 'margin:18px 0' }, h('button', { class: 'b', onclick: () => accounts() }, 'Accounts and budget'), quiet, A.app && !A.native && h('a', { class: 'b', href: '/app.zip' }, 'Get the Mac app'), !OUTSIDE && h('a', { class: 'b', href: '/pandemonium.crt' }, 'Get the certificate'), A.outside && h('button', { class: 'b', onclick: () => gateway() }, 'From outside'), A.officer && h('button', { class: 'b', onclick: () => officer() }, 'First officer'), A.night && h('button', { class: 'b', onclick: () => nightShift() }, 'Night shift'), h('button', { class: 'b', onclick: () => log() }, 'What happened'), !OUTSIDE && h('button', { class: 'b', onclick: () => newKey(true) }, 'Ask Siri'), !OUTSIDE && h('button', { class: 'b', onclick: () => newKey() }, 'New key for a script')), reach(),
+  const looks = h('div', { class: 'looks', role: 'group', 'aria-label': 'Theme' }, Object.values(THEMES).map(t => h('button', { 'aria-pressed': String(t === C), style: `--lv:${t.void};--li:${t.ink};--lf:${t.wide},sans-serif`, onclick: e => { choose(t); [...looks.children].forEach(b => b.setAttribute('aria-pressed', String(b === e.currentTarget))); } },
+    h('b', null, t.name), h('small', null, t.about), [t.holo, t.claude, t.codex, t.ask].map(c => h('i', { style: `background:rgb(${c})` })))));
+  root.append(shut(), h('h1', null, 'Settings'), h('div', { class: 'btns', style: 'margin:18px 0' }, h('button', { class: 'b', onclick: () => accounts() }, 'Accounts and budget'), quiet, A.app && !A.native && h('a', { class: 'b', href: '/app.zip' }, 'Get the Mac app'), !OUTSIDE && h('a', { class: 'b', href: '/pandemonium.crt' }, 'Get the certificate'), A.outside && h('button', { class: 'b', onclick: () => gateway() }, 'From outside'), A.officer && h('button', { class: 'b', onclick: () => officer() }, 'First officer'), A.night && h('button', { class: 'b', onclick: () => nightShift() }, 'Night shift'), h('button', { class: 'b', onclick: () => log() }, 'What happened'), !OUTSIDE && h('button', { class: 'b', onclick: () => newKey(true) }, 'Ask Siri'), !OUTSIDE && h('button', { class: 'b', onclick: () => newKey() }, 'New key for a script')),
+    looks, reach(),
     h('div', { class: 'pick keys' }, h('div', { class: 'desk' }, h('h2', null, 'Keys'), keys.map(([k, n]) => h('div', { class: 'kv' }, h('span', null, n), h('b', null, k)))), h('div', null, h('h2', null, 'Signed-in computers and keys'), list)),
     h('div', { class: 'fire' }, h('span', null, `Pandemonium ${A.version}, signed in as ${A.user}`), h('button', { class: 'b', style: 'font-size:15px', onclick: () => fetch('/api/logout', { method: 'POST' }).catch(trouble) }, 'Sign out here')));
   const draw = () => A.link.ask('devices').then(r => list.replaceChildren(...r.devices.map(d => h('div', { class: 'host', style: 'grid-template-columns:minmax(0,1fr) auto' }, h('span', null, h('b', null, d.name), h('small', { style: 'display:block;color:var(--dim)' }, `${d.id === r.this ? 'This one' : d.kind === 'key' ? { brief: 'Key, only asks what needs you', look: 'Key, only looks', work: 'Key, works with sessions', all: 'Key for everything with sessions' }[d.may || 'look'] + ', last used ' + clock(d.seen) : 'Last seen ' + clock(d.seen)}${d.address ? ', ' + d.address : ''}${d.door ? ', from outside' : ''}`)),

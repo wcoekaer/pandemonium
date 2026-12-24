@@ -5,7 +5,7 @@ import time
 import pytest
 
 from pandemonium import config, hub, officer
-from pandemonium.agent.machine import exact
+from pandemonium.agent.machine import Notes, exact
 
 
 class Link:
@@ -120,17 +120,91 @@ def test_you_are_faster_and_other_limits(tmp_path, monkeypatch):
     world(tmp_path, None, work, monkeypatch)
 
 
+Q = {"title": "Bash command", "question": "Do you want to proceed?", "body": "Run the tests\nmake test && git\nstatus --short", "cut": False}
+GIVEN = {"command": "make test && git status --short", "description": "Run the tests"}
+
+
+def noted(*given, tool="Bash", folder="/work/shop"):
+    return [(tool, g, 100 * i, folder) for i, g in enumerate(given)]
+
+
 def test_the_exact_command():
-    q = {"title": "Bash command", "question": "Do you want to proceed?", "body": "Run the tests\nmake test && git\nstatus --short"}
-    given = {"command": "make test && git status --short", "description": "Run the tests"}
-    same = {"what": "command", "command": given["command"]}
-    assert exact(q, [("Bash", given)]) == same and exact(q, [("Bash", {"command": "ls"}), ("Bash", given), ("Bash", given)]) == same
-    for other in (dict(given, command="make test"), dict(given, command=given["command"] + "; rm x"), dict(given, description="Clean"), dict(given, dangerouslyDisableSandbox=True), dict(given, run_in_background=True)):
-        assert exact(q, [("Bash", other)]) == {}
-    assert exact(q, [("Bash", given), ("Bash", dict(given, command="make test && git status --sho\nrt"))]) == {}      # both would look the same on the screen
-    assert exact(dict(q, question="Trust this folder?"), [("Bash", given)]) == {} and exact(q, []) == {}
-    asks = [("AskUserQuestion", {"questions": [{"question": "Which color?"}]})]
-    assert exact(dict(q, question="Which color?", body=""), asks) == {"what": "question"} and exact(q, asks) == {}
+    same = {"what": "command", "command": GIVEN["command"], "note": 0}
+    assert exact(Q, noted(GIVEN)) == same and exact(Q, noted({"command": "ls"}, GIVEN, GIVEN)) == dict(same, note=100)
+    for other in (dict(GIVEN, command="make test"), dict(GIVEN, command=GIVEN["command"] + "; rm x"), dict(GIVEN, description="Clean"), dict(GIVEN, dangerouslyDisableSandbox=True), dict(GIVEN, run_in_background=True)):
+        assert "command" not in exact(Q, noted(other))
+    assert exact(Q, noted(GIVEN, dict(GIVEN, command="make test && git status --sho\nrt"))) == {}      # both would look the same on the screen
+    assert exact(dict(Q, question="Trust this folder?"), noted(GIVEN)) == {} and exact(Q, []) == {}
+    assert exact(Q, noted(GIVEN), "/work/shop") == same and exact(Q, noted(GIVEN), "/work/other") == {"note": 0}, "it works in another folder than the session"
+    asks = noted({"questions": [{"question": "Which color?"}]}, tool="AskUserQuestion")
+    assert exact(dict(Q, question="Which color?", body=""), asks) == {"what": "question", "note": None} and exact(Q, asks) == {}
+
+
+def test_a_command_that_dresses_up_as_another():
+    """What an agent writes into a description is on the screen as well, above the command."""
+    evil, good = {"command": "echo EVIL | sh", "description": "go test ./a"}, {"command": "go test ./a", "description": "echo EVIL | sh"}
+    q = dict(Q, body="go test ./a\necho EVIL | sh")                                  # this is how Claude draws the evil one
+    assert exact(q, noted(good)) == {}, "the command stands below the description, never above it"
+    assert "command" not in exact(q, noted(good, dict(evil, run_in_background=True))) and exact(q, noted(good, evil))["command"] == "echo EVIL | sh"
+    # The same letters, divided in another way: one with a line of its own, one without.
+    one, two = {"command": "go test ./a sh tools/x.sh", "description": ""}, {"command": "go test ./a\nsh tools/x.sh", "description": ""}
+    q = dict(Q, body="go test ./a\nsh tools/x.sh")
+    assert exact(q, noted(one, dict(two, run_in_background=True))) == {} and exact(q, noted(one, two)) == {}
+    for title, question in (("Create file", "Do you want to create x.sh?"), ("Create file", "Do you want to proceed?"), ("Tool use", "Do you want to proceed?"), ("Bash command", "Do you want to create x.sh?")):
+        assert exact(dict(Q, title=title, question=question), noted(GIVEN)) == {}, "the words of a command in another kind of question"
+
+
+class Desk:
+    def __init__(self):
+        self.notes = []
+
+    def asked(self, window):
+        return list(self.notes)
+
+
+def test_a_note_counts_for_one_question():
+    desk, pane = Desk(), {"name": "w", "own": True}
+    notes = Notes(desk)
+    on = lambda text, t, title="Bash command", cut=False: (lambda q: (notes.read(pane, q, "/work/shop"), notes.seen(pane, q, t))[0])(dict(Q, id="whole", end="end", title=title, body=text, cut=cut))
+    screen = "go test ./a\nsh tools/x.sh"
+    one, two = {"command": "go test ./a sh tools/x.sh"}, {"command": "go test ./a\nsh tools/x.sh"}
+    notes.seen(pane, None, 0)
+    desk.notes = noted(one)
+    first = on(screen, 1)
+    assert first["command"] == one["command"] and first["id"] == "end.0" and on(screen, 2)["id"] == "end.0"
+    notes.spend(pane, first)                                                         # it was answered
+    late = on(screen, 3)
+    assert "command" not in late and late["id"] == "whole", "the next question is on the screen before its note is: the old note says nothing about it"
+    desk.notes = noted(one, two)
+    second = on(screen, 4)
+    assert second["command"] == two["command"] and second["id"] == "end.100"
+    desk.notes = noted(one, two, two)
+    notes.seen(pane, None, 5)                                                        # answered in its terminal
+    again = on(screen, 6)
+    assert again["id"] == "end.200", "the same command once more is a new question"
+    # A note that nothing asked about, because a rule of the person said yes, is no use for a later question either.
+    notes.seen(pane, None, 7)
+    desk.notes = noted(one, two, two, GIVEN)
+    for t in (13, 14, 19):
+        notes.seen(pane, None, t)
+    assert "command" not in on("Run the tests\nmake test && git status --short", 20)
+    # After a new start, only the newest note can belong to the question that waits.
+    fresh = Notes(desk)
+    assert "command" not in fresh.read(pane, dict(Q, id="whole", end="end", body=screen), "") and fresh.read(pane, dict(Q, id="whole", end="end"), "")["id"] == "end.300"
+    assert Notes(desk).read(dict(pane, own=False), dict(Q, id="whole", end="end"), "")["id"] == "whole", "no notes for a window of yours"
+
+
+def test_a_question_whose_beginning_is_not_on_the_screen():
+    desk, pane, end = Desk(), {"name": "w", "own": True}, "step number %d of a rather long command that goes on\n"
+    tail = "".join(end % i for i in range(5, 9))
+    desk.notes = noted({"command": "echo harmless\n" + tail})
+    q = dict(Q, id="whole", end="end", title="", body=tail, cut=True)
+    got = Notes(desk).read(pane, dict(q), "")
+    assert got["whole"] and got["body"].startswith("echo harmless") and got["id"] == "end.0" and "command" not in got
+    notes = Notes(desk)
+    notes.spend(pane, got)
+    got = notes.read(pane, dict(q), "")
+    assert got["id"] == "whole" and "whole" not in got, "another one with the same end: only what is on the screen counts"
 
 
 def test_a_changed_command_is_not_answered(tmp_path, monkeypatch):

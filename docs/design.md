@@ -72,6 +72,9 @@ It would have failed if it lost a session, answered the wrong question, or gave 
 Science fiction around the work, plain text inside it. Yellow means one thing only: an agent waits for you. Orange is
 Claude, blue is Codex. "Calm" turns the effects down, and the system's reduced-motion setting turns motion off.
 
+The other themes (`themes.js`, `skins.js`, the end of `style.css`) change colors, fonts and how the map is drawn, never the layout. All colors are variables, so a new
+part of the page looks right in each of them when it uses these. The rule for yellow holds everywhere: one color means that an agent waits for you, and nothing else has it.
+
 ## Calls made while building
 
 - Python with aiohttp for the hub. The way sessions are found comes from the Minions display.
@@ -147,6 +150,8 @@ that lasts longer than this once, and it never touches trust questions, sign-ins
 - The exact command comes from the program, not from the screen, which wraps and cuts it. Codex sends it. Claude writes it into its transcript only after the
   answer, so sessions started here get a hook (`--settings`, next to your own hooks) that writes each request into a private file and answers nothing. The
   question on the screen must be exactly that command and its description; if two requests would look the same, it is yours.
+- Each note of that hook counts for one question, the first that fits, and never for a later one that only looks like it. Claude draws the description above the command, so a
+  description that reads like a command stands where a command never is. What the screen does not show (another folder, a command that goes on in the background) makes the question yours.
 - The question is checked again right before the answer. If it changed while the model was reading, nothing is sent.
 - What remains: a build or a test runs the code of the project, and that code can do anything. The README says so.
 

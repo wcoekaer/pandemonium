@@ -3,9 +3,7 @@ import { Terminal } from '/web/vendor/xterm.mjs';
 import { FitAddon } from '/web/vendor/addon-fit.mjs';
 import { WebglAddon } from '/web/vendor/addon-webgl.mjs';
 import { h } from './util.js';
-
-const THEME = { background: '#010304', foreground: '#d5ebe6', cursor: '#8ff5dc', cursorAccent: '#010304', selectionBackground: '#8ff5dc44', black: '#0d131e', red: '#ff5470', green: '#7fe0a8', yellow: '#ffe14d',
-  blue: '#7f8cff', magenta: '#d68cff', cyan: '#8ff5dc', white: '#eaf6f4', brightBlack: '#6f868e', brightRed: '#ff8095', brightGreen: '#a9f0c6', brightYellow: '#fff0a0', brightBlue: '#a9b2ff', brightMagenta: '#e6b8ff', brightCyan: '#c5fff0', brightWhite: '#ffffff' };
+import { onTheme } from './themes.js';
 
 export class Shell {
   constructor(machine, session) {
@@ -13,7 +11,8 @@ export class Shell {
     this.note = h('p', { class: 'termnote', role: 'status' }, 'Opening the terminal…');
     this.screen = h('div', { class: 'screen' });
     this.root = h('div', { class: 'term' }, this.screen, this.note);
-    this.x = new Terminal({ theme: THEME, fontFamily: '"Martian Mono", ui-monospace, Menlo, monospace', fontSize: 13, lineHeight: 1.25, cursorBlink: true, scrollback: 0, macOptionIsMeta: true, allowProposedApi: true });
+    this.x = new Terminal({ fontFamily: '"Martian Mono", ui-monospace, Menlo, monospace', fontSize: 13, lineHeight: 1.25, cursorBlink: true, scrollback: 0, macOptionIsMeta: true, allowProposedApi: true });
+    this.off = onTheme(c => { this.x.options.theme = c.term; });
     this.fit = new FitAddon();
     this.x.loadAddon(this.fit);
     this.x.attachCustomKeyEventHandler(e => !(e.metaKey && /^Key[JKN]$/.test(e.code)));      // the page's own shortcuts
@@ -52,5 +51,5 @@ export class Shell {
     };
   }
 
-  close() { this.open = false; clearTimeout(this.timer); clearTimeout(this.later); this.sized.disconnect(); this.ws?.close(); this.x.dispose(); this.root.remove(); }
+  close() { this.open = false; this.off(); clearTimeout(this.timer); clearTimeout(this.later); this.sized.disconnect(); this.ws?.close(); this.x.dispose(); this.root.remove(); }
 }

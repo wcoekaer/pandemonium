@@ -101,6 +101,17 @@ def test_a_question_taller_than_the_screen_says_so():
     assert screen.parse(PERMISSION)["cut"] is False
 
 
+def test_a_tall_question_that_moves_by_a_line_is_the_same():
+    """The upper part leaves the screen, and a line more or less below the question moves what is left of it."""
+    whole = "\n".join(PERMISSION.splitlines()[4:]).replace(" touch hello.txt\n", "".join(" step %d\n" % i for i in range(60)))
+    rows = whole.splitlines()
+    first = next(i for i, x in enumerate(rows) if "step 20" in x)
+    seen = [screen.parse("\n".join(rows[first + k:])) for k in range(6)]
+    assert len({q["end"] for q in seen}) == 1 and len({q["id"] for q in seen}) == 6, "whoever knows nothing else about it has to compare all that is there"
+    assert screen.parse("\n".join(rows[first:]).replace("step 59", "step x"))["end"] != seen[0]["end"], "another end is another question"
+    assert screen.parse(PERMISSION)["end"] == screen.parse(PERMISSION)["id"]
+
+
 def test_your_own_list_is_never_a_question():
     for foot in ("esc to interrupt", "⏵⏵ accept edits on (shift+tab to cycle)", "? for shortcuts"):
         for typed in ("", "unsent text"):

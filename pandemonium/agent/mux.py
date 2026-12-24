@@ -14,7 +14,8 @@ import uuid
 from . import screen
 
 SERVER = "pandemonium"
-FIELDS = ("session_name", "pane_id", "pane_tty", "pane_pid", "pane_dead", "session_created", "session_attached", "pane_current_path")
+FIELDS = ("session_name", "pane_id", "pane_tty", "pane_pid", "pane_dead", "session_created", "session_attached", "window_width", "window_height", "pane_current_path")
+SIZE = (160, 90)                    # of a window nobody looks at: large, so that a long question fits on it
 OPTIONS = ("set -g status off", "set -g mouse on", "set -g history-limit 50000", "set -g default-terminal screen-256color", "set -g escape-time 10",
            "set -g focus-events on", "set -g window-size latest", "set -g remain-on-exit failed", "set -ga terminal-overrides ,*:Tc")
 PATHS = ("~/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", "~/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin")
@@ -72,7 +73,7 @@ class Mux:
                 v = row.split("|", len(FIELDS) - 1)
                 if len(v) == len(FIELDS):
                     out.append({"name": v[0], "id": v[1], "tty": v[2].replace("/dev/", ""), "pid": int(v[3] or 0), "dead": v[4] == "1",
-                                "created": int(v[5] or 0), "attached": v[6] not in ("", "0"), "cwd": v[7], "own": own})
+                                "created": int(v[5] or 0), "attached": v[6] not in ("", "0"), "size": (int(v[7] or 0), int(v[8] or 0)), "cwd": v[9], "own": own})
         return out
 
     async def capture(self, pane, colors=False):
@@ -93,7 +94,7 @@ class Mux:
         for o in OPTIONS:
             args += o.split(" ") + [";"]
         # Options are for a whole server, which may not be running yet, so they travel with the first session.
-        args = ["start-server", ";"] + args + ["new-session", "-d", "-s", name, "-x", "160", "-y", "50", "-c", cwd,
+        args = ["start-server", ";"] + args + ["new-session", "-d", "-s", name, "-x", str(SIZE[0]), "-y", str(SIZE[1]), "-c", cwd,
                                                "-e", "CLAUDE_CODE_TMUX_TRUECOLOR=1", shell, "-ilc", line]
         for patience in (.3, .6, 1, 0):
             try:
@@ -103,6 +104,12 @@ class Mux:
                 if not patience or not re.search(r"no server running|server exited|lost server|error connecting", str(e)):
                     raise
                 await asyncio.sleep(patience)
+
+    async def roomy(self, pane):
+        """A window keeps the size of the last terminal that showed it. When that one is gone, it gets its own size back."""
+        if pane["own"] and not pane["attached"] and not pane["dead"] and (pane["size"][0] < SIZE[0] or pane["size"][1] < SIZE[1]):
+            where = "=" + pane["name"] + ":"
+            await self.run("resize-window", "-t", where, "-x", str(SIZE[0]), "-y", str(SIZE[1]), ";", "set-option", "-w", "-u", "-t", where, "window-size")
 
     async def kill(self, pane):
         await self.run("kill-session", "-t", "=" + pane["name"], own=pane["own"])
@@ -158,16 +165,20 @@ class Mux:
             if not await self.until(gone, 3):
                 raise Pasted("The message is in the terminal, but was not sent.")
 
-    async def answer(self, pane, ident, index):
-        """Chooses an option of the question `ident`: look, move, look again, and only then press Return."""
+    async def answer(self, pane, ident, index, still=None):
+        """Chooses an option of the question `ident`: look, move, look again, and only then press Return.
+        `still` says at the last moment whether it is the same question, when there is more to know than what the screen shows."""
+        def other(q):
+            return ident not in (q["id"], q["end"])
+
         async def ready():
             q = await self.question(pane)
-            return (q,) if not q or q["id"] != ident or q["ready"] else None
+            return (q,) if not q or other(q) or q["ready"] else None
         found = await self.until(ready, 3)
         if found is None:
             raise Refused("It does not take an answer now. Is there unsent text in its terminal?")
         q = found[0]
-        if not q or q["id"] != ident:
+        if not q or other(q):
             raise Refused("The question has changed. Nothing was answered.")
         if not 0 <= index < len(q["options"]):
             raise Refused("There is no such answer.")
@@ -177,9 +188,9 @@ class Mux:
 
         async def there():
             now = await self.question(pane)
-            return now and (now["id"] != ident or now["at"] == index) and now
+            return now and (other(now) or now["at"] == index) and now
         now = await self.until(there, 2)
-        if not now or now["id"] != ident or now["at"] != index:
+        if not now or other(now) or now["at"] != index or still and not still():
             raise Refused("The question has changed. Nothing was answered.")
         await self.keys(pane, "Enter")
 

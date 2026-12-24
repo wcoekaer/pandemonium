@@ -6,6 +6,10 @@ HERE = "/work/shop"
 
 YES = r"""
 ls -la
+printf '%s\n' done
+printf 'Tests: %s, %s\n' a 'b c'
+test -f src/a.py && cat src/a.py
+git log feature/x..main
 ls -la src && cat README.md
 cat src/a.py | head -50
 grep -rn "def total" src
@@ -72,6 +76,18 @@ tsc -p .
 """.strip().splitlines()
 
 NO = r"""
+printf -v PATH tools; go test ./a
+printf -v 'a[$(echo RAN >&2)1]' x
+printf '%d' 'path[$(echo RAN >&2)1]'
+printf '%n' x
+test -v 'path[$(echo RAN)1]'
+test -t 'path[$(echo RAN)1]'
+test -f 'path[$(echo RAN)1]'
+test 1 -eq 'path[$(echo RAN)1]'
+cat a..b/../../../../etc/hosts
+git show main..x/../../y
+''=ls
+cat ''=ls
 rm -rf build
 ls; rm x
 ls && curl https://example.com

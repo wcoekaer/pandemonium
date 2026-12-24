@@ -4,6 +4,7 @@ import { Link } from './link.js';
 import { Talks } from './talks.js';
 import { View, gate, counts } from './view.js';
 import { sky } from './sky.js';
+import { onTheme, wear } from './themes.js';
 import { Holo, wave } from './holo.js';
 import { launch, accounts, settings, jump, sure, whoIs } from './panels.js';
 import { replay } from './replay.js';
@@ -435,7 +436,7 @@ link.addEventListener('up', ({ detail }) => {
   A.memory = detail.memory; A.user = detail.user; A.device = detail.device; A.app = detail.app; A.outside = detail.outside; A.version = detail.version;
   replay.idle();
   if (!A.memory.began) A.remember('began', Math.floor(Date.now() / 1000));
-  calm(!!A.memory.calm);
+  calm(!!A.memory.calm); wear(A.memory.theme);
   B.classList.remove('cut');
   if (gone) {
     const since = gone - 1; gone = 0;
@@ -493,7 +494,7 @@ setInterval(render, 20000);
 
 // ---- effects ----
 
-sky($('#sky'));
+onTheme(c => sky($('#sky'), c.id));
 const now = () => ({ machines: A.machines, sessions: A.sessions, links: [...A.links, ...missions.links(), ...(A.team || []).flatMap(t => t.agents.map(a => ({ machine: t.machine, from: t.session, there: a.machine, to: a.session, at: A.now(), text: '' }))), ...(A.talks || []).filter(t => t.state === 'talking').map(t => ({ machine: t.a.machine, from: t.a.session, there: t.b.machine, to: t.b.session, at: A.now(), text: '' }))], clashes: A.clashes, view: B.dataset.view === 'wait' ? 'login' : B.dataset.view, calm: B.classList.contains('calm'), still: still.matches, now: A.now() });
 const holo = new Holo($('#holo'), {
   look: () => ({ ...now(), ...(replay.on ? replay.look() : {}) }),

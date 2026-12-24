@@ -123,9 +123,12 @@ def parse(text):
     question = above[-1] if above else ""
     body = above[:-1]
     title = body.pop(0) if body and top >= 0 else ""
-    name = "\n".join([title, "\n".join(body), question] + [o["label"] for o in options])
+    named = lambda *x: hashlib.sha1("\n".join(list(x) + [question] + [o["label"] for o in options]).encode()).hexdigest()[:12]
+    whole = named(title, *body)
     hint = [x.strip() for x in lines[last + 1:] if HINT.search(x)]
-    return {"id": hashlib.sha1(name.encode()).hexdigest()[:12], "title": title, "body": "\n".join(body), "question": question,
+    # When its beginning is not on the screen, only its end stands still: one line more below it moves all the others. Whoever uses "end" must know
+    # from somewhere else that it is the same question.
+    return {"id": whole, "end": named(*body[-3:]) if top < 0 else whole, "title": title, "body": "\n".join(body), "question": question,
             "options": options, "at": at, "ready": at is not None, "hint": hint[0] if hint else "",
             "cut": top < 0}                         # its beginning is not on the screen, so there may be more to it
 

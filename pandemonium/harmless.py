@@ -154,7 +154,7 @@ def program(options, first=(), need=(), words=simple, **values):
 
 READ = {
     "ls": (), "pwd": (), "cat": (), "nl": (), "wc": (), "head": (), "cut": (), "tr": (), "diff": (), "cmp": (), "comm": (), "file": ("-C", "-m", "--compile", "--magic-file"), "stat": (), "du": (), "df": (), "which": (),
-    "echo": (), "printf": (), "true": (), "false": (), "test": (), "basename": (), "dirname": (), "realpath": (), "readlink": (), "tac": (), "rev": (), "seq": (), "paste": (), "fold": (), "column": (),
+    "echo": (), "true": (), "false": (), "basename": (), "dirname": (), "realpath": (), "readlink": (), "tac": (), "rev": (), "seq": (), "paste": (), "fold": (), "column": (),
     "md5": (), "md5sum": (), "shasum": (), "sha256sum": (), "strings": (), "uname": (), "tail": ("-f", "-F", "--follow", "--retry"), "grep": (), "egrep": (), "fgrep": (), "rg": ("--pre", "--hostname-bin"),
     "sort": ("-o", "--output", "-T", "--temporary-directory", "--compress-program"), "tree": ("-o", "-R"), "jq": ("-f", "--from-file", "-L"),
 }
@@ -344,6 +344,18 @@ def date(args):
         raise No("date can set the clock")
 
 
+def printf(args):
+    """It can set a variable (-v), and zsh works out what a number format gets, even $(...) in it. Only text is harmless."""
+    if not args or not re.match(r"^(%s|\\[nt]|[\w .,:=/#*-])*\Z", args[0]) or args[0].startswith("-"):
+        raise No("printf can do more than print")
+
+
+def exists(args):
+    """test -f file. With other options, or a name with brackets, a shell may work out more than that."""
+    if len(args) != 2 or args[0] not in ("-e", "-f", "-d", "-s", "-r", "-x", "-L") or not re.match(r"^[\w./@+-]+\Z", args[1]):
+        raise No("I only know whether a file is there")
+
+
 def cd(args):
     if len(args) != 1 or args[0].startswith("-"):
         raise No("it leaves the folder")
@@ -363,10 +375,12 @@ def one(words, folder):
     # What grep looks for may look like a path, as long as its options leave no doubt which word that is.
     sought = next((i for i, a in enumerate(args) if not a.startswith("-")), None) if name in GREP and all(SEEK.match(a) for a in flags(args)) else None
     for i, a in enumerate(args):
+        if a.startswith("="):
+            raise No("zsh puts the path of a program there")
         text = a.split("=", 1)[1] if a.startswith("-") and "=" in a else re.sub(r"^-[A-Za-z]{1,12}(?=[/~.])", "", a)
         if SECRET.search(a):
             raise No("%s looks like a secret" % a)
-        if text.startswith("~") or ".." in re.split(r"[/:]", text) and not re.match(r"^[\w./-]*\w\.\.\.?\w[\w./-]*\Z", text):
+        if text.startswith("~") or ".." in re.split(r"[/:]", text):
             raise No("%s is outside its folder" % a)
         if text.startswith("/") and text != "/dev/null" and i != sought:
             if not folder or not (os.path.normpath(text) + "/").startswith(os.path.normpath(folder) + "/"):
@@ -375,6 +389,10 @@ def one(words, folder):
         cd(args)
     elif name == "date":
         date(args)
+    elif name == "printf":
+        printf(args)
+    elif name == "test":
+        exists(args)
     elif name == "uniq":
         if len(rest(args)) > 1:
             raise No("uniq would write a file")

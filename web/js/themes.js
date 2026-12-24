@@ -1,0 +1,43 @@
+// How the console looks. The layout is always the same; a theme changes colors, letters, and what stands on the map.
+import { store } from './util.js';
+
+export const THEMES = {
+  scifi: { name: 'Sci-fi', about: 'Holograms over a nebula', void: '#04060b',
+    holo: [143, 245, 220], ask: [255, 225, 77], bad: [255, 84, 112], claude: [255, 122, 61], codex: [127, 140, 255], blend: 'lighter',
+    ink: '#eaf6f4', quiet: '#b9cbd0', small: '#a9bdc3', wrong: '#ff8095', needs: '#ffe14d', shadow: '#04060b', ui: 'Saira', wide: '400 16px Michroma',
+    term: { background: '#010304', foreground: '#d5ebe6', cursor: '#8ff5dc', selectionBackground: '#8ff5dc44', black: '#0d131e', red: '#ff5470', green: '#7fe0a8', yellow: '#ffe14d', blue: '#7f8cff', magenta: '#d68cff', cyan: '#8ff5dc', white: '#eaf6f4',
+      brightBlack: '#6f868e', brightRed: '#ff8095', brightGreen: '#a9f0c6', brightYellow: '#fff0a0', brightBlue: '#a9b2ff', brightMagenta: '#e6b8ff', brightCyan: '#c5fff0', brightWhite: '#ffffff' } },
+  dungeon: { name: 'Dungeon', about: 'Parchment, dice and a graph paper map', void: '#0b1725',
+    holo: [176, 208, 232], ask: [255, 196, 66], bad: [226, 62, 48], claude: [206, 62, 38], codex: [74, 98, 206], blend: 'source-over', wave: { holo: [138, 31, 20], claude: [178, 58, 23], codex: [47, 63, 158], blend: 'source-over' },
+    ink: '#f6e9c8', quiet: '#c3bda6', small: '#b7c3cb', wrong: '#ff8d78', needs: '#ffcf5c', shadow: '#0b1725', ui: 'Alegreya', wide: '400 23px "Pirata One"',
+    term: { background: '#1b110a', foreground: '#eedcb4', cursor: '#e2b455', selectionBackground: '#e2b45544', black: '#2b1c10', red: '#e8604a', green: '#a3bf6a', yellow: '#f0c04e', blue: '#8fa8e8', magenta: '#cf93c4', cyan: '#8fc4c0', white: '#f3e6c6',
+      brightBlack: '#94805f', brightRed: '#ff8d78', brightGreen: '#c0d98a', brightYellow: '#ffdc85', brightBlue: '#b4c6f7', brightMagenta: '#e6b8dd', brightCyan: '#b4deda', brightWhite: '#fffaf0' } },
+  grid: { name: 'Grid', about: 'Light walls on black glass', void: '#000000',
+    holo: [80, 222, 255], ask: [255, 232, 64], bad: [255, 45, 85], claude: [255, 126, 20], codex: [205, 220, 255], blend: 'lighter',
+    ink: '#e8fbff', quiet: '#9fc0cb', small: '#86b3c1', wrong: '#ff7f98', needs: '#ffe840', shadow: '#000000', ui: 'Rajdhani', wide: '600 15px Orbitron',
+    term: { background: '#000000', foreground: '#d2f1f8', cursor: '#50deff', selectionBackground: '#50deff44', black: '#04141b', red: '#ff2d55', green: '#5df0b4', yellow: '#ffe840', blue: '#6aa8ff', magenta: '#c59bff', cyan: '#50deff', white: '#e8fbff',
+      brightBlack: '#5e8794', brightRed: '#ff7f98', brightGreen: '#9cf8d3', brightYellow: '#fff39a', brightBlue: '#a5caff', brightMagenta: '#dfc6ff', brightCyan: '#a8efff', brightWhite: '#ffffff' } },
+  war: { name: 'War room', about: 'An army of agents on the map table', void: '#0f120b',
+    holo: [211, 203, 160], ask: [255, 178, 36], bad: [255, 84, 66], claude: [219, 160, 92], codex: [104, 160, 82], blend: 'source-over',
+    ink: '#f0eedd', quiet: '#b5b79f', small: '#a9ad92', wrong: '#ff8f80', needs: '#ffc04a', shadow: '#0f120b', ui: '"Arcwell Sans"', wide: '400 17px "Black Ops One"',
+    term: { background: '#0b0d07', foreground: '#dcdcc4', cursor: '#d3cba0', selectionBackground: '#d3cba044', black: '#1a1f13', red: '#ff5442', green: '#8fbf6f', yellow: '#ffb224', blue: '#83b1d0', magenta: '#c8a0c0', cyan: '#8dc0b0', white: '#ecead8',
+      brightBlack: '#7d8268', brightRed: '#ff8f80', brightGreen: '#b3d898', brightYellow: '#ffd078', brightBlue: '#afd0e6', brightMagenta: '#e0c2da', brightCyan: '#b8dcd0', brightWhite: '#ffffff' } },
+};
+for (const [id, t] of Object.entries(THEMES)) Object.assign(t, { id, wave: { ...t, ...t.wave } }).term.cursorAccent = t.term.background;
+
+export let C = THEMES.scifi;                      // the one that is worn
+const told = new Set();
+export const onTheme = f => { told.add(f); f(C); return () => told.delete(f); };
+
+export function wear(id) {
+  const next = THEMES[id] || THEMES.scifi;
+  if (next === C && document.documentElement.dataset.theme) return;
+  C = next;
+  document.documentElement.dataset.theme = C.id;
+  document.querySelector('meta[name=theme-color]').content = C.void;
+  store.set('theme', C.id);
+  // The map writes with these too, and a canvas does not wait for letters by itself.
+  Promise.all([C.wide, `500 14px ${C.ui}`, `600 15px ${C.ui}`].map(f => document.fonts.load(f))).catch(() => {});
+  for (const f of told) f(C);
+}
+wear(store.get('theme'));

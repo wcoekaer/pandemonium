@@ -15,6 +15,7 @@ where you were.
 - **Night shift**: missions that start by themselves, at a time, when a command fails or when it prints something new.
 - **Phone**: the whole console on a small screen, with notifications when an agent needs you, and a question for Siri.
 - **From outside**: an optional second door for the road that opens only with a passkey.
+- **Four themes**: sci-fi, a dungeon, a grid of light, and a war room.
 - **Launch**: start Claude Code or Codex on any machine, or open a closed session again.
 - **Accounts**: who is signed in where, how much budget is left, switching through the tools' own sign-in, and several accounts
   side by side on one machine.
@@ -217,6 +218,12 @@ Then your history is safe for Claude, because the folder only links to it, but g
 | Command-N in the app, Option-N in a browser | New session |
 | Option-1 to Option-4 | Bridge, session, side by side, missions |
 
+## Themes
+
+Settings has four looks for the same layout (or press Command-K and type *theme*). Your choice follows you to every computer.
+
+![The same bridge as a dungeon map on parchment, as a grid of light on black glass, and as a war room with a contour map](docs/pictures/themes.webp)
+
 **Calm** turns the effects down. The system setting for reduced motion turns movement off.
 
 ## For scripts
@@ -251,5 +258,6 @@ recognized; the console then says so and offers the terminal, instead of guessin
 
 ## Licenses
 
-Pandemonium is under the [MIT License](LICENSE). The fonts in `web/fonts` (Saira, Martian Mono, Michroma) are under the SIL Open Font License, and
+Pandemonium is under the [MIT License](LICENSE). The fonts in `web/fonts` are under the SIL Open Font License; those
+of the themes lie in `web/fonts/themes` with their licenses beside them. And
 [xterm.js](https://xtermjs.org) in `web/vendor` is under the MIT License.

@@ -193,11 +193,11 @@ export function gate(s, { answer, terminal, title, officer }) {
   const first = q.options.findIndex(o => !/^No\b/.test(o.label)), detailed = q.options.some(o => o.detail || o.checked !== null && o.checked !== undefined);
   const input = q.free && h('input', { class: 'free', 'aria-label': 'Your own answer', placeholder: 'Your own answer', onkeydown: e => { if (e.key === 'Enter' && input.value.trim()) pick(-1, input.value.trim()); } });
   const root = h('div', { class: 'p gate asks' }, h('div', { class: 'tape' }), title,
-    q.title && h('p', { class: 'kind' }, q.title), q.cut && h('p', { class: 'hint' }, 'The beginning of this does not fit on its screen. Look in the terminal before you answer.'), q.body && whole(q.body), h('h3', null, q.question || 'It waits for you'),
+    q.title && h('p', { class: 'kind' }, q.title), q.cut && !q.whole && h('p', { class: 'hint' }, 'The beginning of this does not fit on its screen. Look in the terminal before you answer.'), q.body && whole(q.body), h('h3', null, q.question || 'It waits for you'),
     q.options.length ? h('div', { class: 'btns' + (detailed ? ' tall' : '') }, q.options.map((o, i) => h('button', { class: 'b' + (i === first && !detailed || /^(Next|Submit|Done|Continue)$/.test(o.label) ? ' go' : ''), disabled: !q.ready, onclick: () => pick(i) },
       o.checked === true ? '☑ ' : o.checked === false ? '☐ ' : '', o.label, o.detail && h('small', null, o.detail)))) : null, input,
     q.hint && !q.ready ? h('p', { class: 'hint' }, q.hint) : null, officer && h('p', { class: 'hint officer' }, { looking: 'The first officer reads your rules…', left: 'The first officer left it to you. ' + officer.why, answered: 'The first officer answered: ' + officer.why }[officer.state]), trouble,
-    terminal && (!q.options.length || !q.ready || q.cut) ? h('div', { class: 'btns' }, h('button', { class: 'b', onclick: terminal }, 'Open the terminal')) : null);
+    terminal && (!q.options.length || !q.ready || q.cut && !q.whole) ? h('div', { class: 'btns' }, h('button', { class: 'b', onclick: terminal }, 'Open the terminal')) : null);
   root.dataset.ask = q.id + q.ready + q.options.map(o => o.checked).join();
   return root;
 }

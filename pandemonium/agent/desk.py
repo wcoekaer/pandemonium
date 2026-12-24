@@ -129,11 +129,12 @@ class Desk:
         return ["--settings", json.dumps({"hooks": {"PermissionRequest": [{"matcher": "Bash", "hooks": [hook]}], "PreToolUse": [{"matcher": "AskUserQuestion", "hooks": [hook]}]}})]
 
     def asked(self, window, most=20):
-        """The last things a session asked permission for: (tool, what it was given), the newest last."""
+        """The last things a session asked permission for, the newest last: (tool, what it was given, where its note stands in the file, the folder it was in)."""
         try:
             with open(os.path.join(self.folder, "asks", os.path.basename(window) + ".jsonl"), "rb") as f:
-                f.seek(max(0, f.seek(0, 2) - 262144))
-                lines = [x for x in f.read().split(b"\n") if x.strip()][-most:]
+                at = max(0, f.seek(0, 2) - 262144)
+                f.seek(at)
+                lines = f.read().split(b"\n")
         except OSError:
             return []
         out = []
@@ -141,10 +142,11 @@ class Desk:
             try:
                 d = json.loads(x)
                 if isinstance(d.get("tool_input"), dict):
-                    out.append((d.get("tool_name"), d["tool_input"]))
+                    out.append((d.get("tool_name"), d["tool_input"], at, str(d.get("cwd") or "")))
             except (ValueError, AttributeError):        # half a line, or the first one of a long file
                 pass
-        return out
+            at += len(x) + 1
+        return out[-most:]
 
     def tidy(self, days=30):
         folder = os.path.join(self.folder, "asks")
