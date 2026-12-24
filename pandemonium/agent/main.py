@@ -13,6 +13,7 @@ import os
 import sys
 import time
 
+from . import text as T
 from .machine import Machine
 from .mux import Refused
 from .service import look as look_at
@@ -29,7 +30,7 @@ class Agent:
         self.told, self.ticked, self.busy = None, 0, set()
 
     def out(self, message):
-        self.write(json.dumps(message, ensure_ascii=False, separators=(",", ":")) + "\n")
+        self.write(T.sound(json.dumps(message, ensure_ascii=False, separators=(",", ":"))) + "\n")
 
     async def do(self, d):
         m, what, sid = self.m, d.get("do"), str(d.get("session") or "")

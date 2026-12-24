@@ -1,6 +1,7 @@
 import asyncio
 import json
 import re
+import time
 
 import pytest
 
@@ -460,3 +461,77 @@ def test_git_writes_no_file(command, runs):
     """The rules as Claude reads them: a star is any text, and a rule that forbids counts more than one that allows. All of these were tried with the real one."""
     says = lambda rules: any(re.fullmatch(".*".join(re.escape(x) for x in r[5:-1].replace(":*", "*").split("*")), command, re.S) for r in rules if r.startswith("Bash("))
     assert says(READ) and says(pathfinder.NO) is not runs and set(EDIT) <= set(pathfinder.NO)
+
+
+def test_thousands_of_steps_are_counted_before_they_are_read():
+    began = time.time()
+    big = "pw=" * 20000
+    for bad in ({"steps": [big] * 60}, {"steps": ["x"], "places": [{"file": big, "what": big}] * 5000}, {"steps": [big] * 8}, {"steps": ["x"], "title": "\ufdfa" * 400000}):
+        try:
+            checked({"blocks": "x", "take": 1, "ways": [dict({"title": "x", "check": "x"}, **bad)]})
+        except hub.Trouble:
+            pass
+    assert time.time() - began < 2
+
+
+def test_nothing_goes_that_cannot_be_written_down(tmp_path, monkeypatch):
+    def full(*_):
+        raise OSError(28, "No space left on device")
+
+    async def work(w):
+        w.p.set({"send": True})
+        monkeypatch.setattr("pandemonium.pathfinder.keep", full)
+        with pytest.raises(hub.Trouble, match="written down"):
+            w.p.send({"machine": "mac", "session": "s1"})
+        assert not w.p.all and not w.p.jobs
+        await w.patrol.step()
+        for _ in range(3):
+            try:
+                await w.p.step()
+            except OSError:
+                pass
+        assert w.mac.did("start") == []
+    run(tmp_path, work)
+
+
+def test_a_damaged_file_does_not_keep_the_hub_from_starting(tmp_path):
+    async def work(w):
+        good = dict(await w.sent())
+        w.path.write_text(json.dumps({"send": True, "tried": {"a": "x", "b": 5}, "all": {good["id"]: good, "n1": {"id": "n1", "state": "goes", "machine": "mac"}, "n2": dict(good, id="n2", over="x"), "n3": dict(good, id="n3", state="back"), "n4": dict(good, id="other"), "n5": 7}}))
+        p = w.new()
+        assert set(p.all) == {good["id"]} and p.tried == {"b": 5} and p.state()
+        await p.step()
+    run(tmp_path, work)
+
+
+def test_put_away_while_its_machine_is_not_there(tmp_path):
+    async def work(w):
+        p = await w.sent()
+        w.mac.up = False
+        await w.p.away({"path": p["id"]})
+        assert w.p.state()["paths"]["all"] == [] and w.p.scouts() == [("mac", "p1")]        # nobody sees it, and patrol still leaves it alone
+        with pytest.raises(hub.Trouble, match="no such route"):
+            w.p.get({"path": p["id"]})
+        await w.step(5)
+        w.mac.up = True
+        await w.step(5, 2)
+        assert w.mac.did("stop")[-1] == {"session": "p1"} and not w.p.all
+    run(tmp_path, work)
+
+
+def test_a_script_does_not_speak_for_you(tmp_path):
+    async def work(w):
+        p = await w.sent()
+        await w.hand_in(p)
+        await w.p.show({"path": p["id"]}, False)
+        text = w.mac.did("send")[-1]["text"]
+        assert "has read this route" not in text and "A script" in text
+    run(tmp_path, work)
+
+
+def test_half_a_secret_is_not_passed_on(tmp_path):
+    async def work(w):
+        w.mac.entries = [dict(ERROR, output="Exit code 1\npassword=%s%s" % (KEY, " x" * 446))]
+        await w.sent()
+        assert KEY not in w.mac.did("start")[0]["text"]
+    run(tmp_path, work)

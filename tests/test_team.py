@@ -203,3 +203,27 @@ def test_an_agent_that_may_more_than_its_director_takes_no_more_work(tmp_path):
             await tool(h, here, "tell_agent", sid, agent="a1", text="Change it")
         assert len(here.log) == before
     world(tmp_path, work)
+
+
+@pytest.mark.parametrize("mine, began, now, fine", [("ask", "ask", "all", False), ("ask", "ask", "ask", True), ("ask", "", "", False), ("auto", "", "", True), ("", "", "", True), ("ask", "ask", "", True), ("ask", "ask", "plan", True), ("look", "ask", "ask", False)])
+def test_it_is_compared_with_what_the_agent_may_now(tmp_path, mine, began, now, fine):
+    async def work(h, t, here, far):
+        sid, s = await boss(h, t, here, mine)
+        await tool(h, here, "start_agent", sid, task="Do it", title="Part")
+        r = t.all["here/" + sid]
+        r["agents"]["a1"]["mode"] = began
+        next(x for x in here.state["sessions"] if x["id"] == r["agents"]["a1"]["session"])["mode"] = now
+        if fine:
+            await tool(h, here, "tell_agent", sid, agent="a1", text="Go on")
+        else:
+            with pytest.raises(hub.Trouble, match="may do more than you"):
+                await tool(h, here, "tell_agent", sid, agent="a1", text="Go on")
+    world(tmp_path, work)
+
+
+def test_who_only_looks_starts_nobody_that_does_more(tmp_path):
+    async def work(h, t, here, far):
+        sid, _ = await boss(h, t, here, "look")
+        await tool(h, here, "start_agent", sid, task="Do it", title="Part")
+        assert [d["mode"] for do, d in here.log if do == "start"][-1] == "look"
+    world(tmp_path, work)

@@ -52,6 +52,22 @@ for line in sys.stdin:
 '''
 
 
+# Runs before every command of a session that may only read. What git gets is decided by the shell: a pattern becomes whatever files are called, also --output=x.
+GUARD = r'''"""Lets only git diff, log, show and status through, when no shell can read anything else in them."""
+import json,re,sys
+try: c=json.load(sys.stdin)["tool_input"]["command"].strip(" ")
+except Exception: c=""
+if re.match(r"git (?:diff|log|show|status)(?: +[\w@.,:/%+-][\w@.,:/%+~^=-]*)*\Z",c) and " --ou" not in c: sys.exit(0)
+sys.exit("Only git diff, log, show and status run here, written plainly: one command, without quotes, patterns, pipes or redirects. Read files with your other tools.")
+'''
+ONLY = ["--setting-sources", "", "--strict-mcp-config", "--tools", "Bash,Read,Grep,Glob"]        # none of your own rules, tools and hooks: they may allow more
+
+
+def reads(how):
+    """Whether these limits are those of an agent that may only read: a pathfinder, a reviewer, the lead of a mission."""
+    return "Read" in ((how or {}).get("allow") or ())
+
+
 class Desk:
     def __init__(self, home, hub="0", send=lambda m: None):
         self.folder, self.hub, self.send = os.path.join(home, ".cache", "pandemonium"), re.sub(r"\W", "", str(hub)), send
@@ -118,7 +134,7 @@ class Desk:
         """The setting that gives a Codex thread the tools."""
         return {"mcp_servers": {"pandemonium": dict(self.program(name), default_tools_approval_mode="approve", tool_timeout_sec=900)}}
 
-    def listen(self, window):
+    def listen(self, window, guard=False):
         """What to add to the command that starts Claude, so that it writes down exactly what it asks permission for. It answers nothing."""
         path = os.path.join(self.private("asks"), window + ".jsonl")
         try:
@@ -126,7 +142,11 @@ class Desk:
         except OSError:
             pass
         hook = {"type": "command", "timeout": 5, "command": "umask 077; { cat; echo; } >> %s; exit 0" % shlex.quote(path)}
-        return ["--settings", json.dumps({"hooks": {"PermissionRequest": [{"matcher": "Bash", "hooks": [hook]}], "PreToolUse": [{"matcher": "AskUserQuestion", "hooks": [hook]}]}})]
+        before = [{"matcher": "AskUserQuestion", "hooks": [hook]}]
+        if guard:
+            self.write(os.path.join(self.private(), "guard.py"), GUARD)
+            before.append({"matcher": "Bash", "hooks": [{"type": "command", "timeout": 20, "command": "%s %s || exit 2" % (shlex.quote(sys.executable or "python3"), shlex.quote(os.path.join(self.folder, "guard.py")))}]})
+        return ["--settings", json.dumps({"hooks": {"PermissionRequest": [{"matcher": "Bash", "hooks": [hook]}], "PreToolUse": before}})]
 
     def asked(self, window, most=8 << 20):
         """All that a session asked permission for, the newest last: (tool, what it was given, where its note stands in the file, the folder it was in).

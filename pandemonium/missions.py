@@ -27,7 +27,7 @@ TOOL = {"claude": "Claude", "codex": "Codex"}
 OVER = ("delivered", "stopped")
 READ = ["Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)", "Bash(git status:*)", "Read", "Grep", "Glob"]
 # `git diff --output=file` writes a file. Without quotes and the like that option cannot be spelled in another way; its short forms are refused by git.
-EDIT = ["Edit", "Write", "NotebookEdit"] + ["Bash(git *%s*)" % x for x in ("--output", '"', "'", "\\", "$", "{")]
+EDIT = ["Edit", "Write", "NotebookEdit"] + ["Bash(git *%s*)" % x for x in ("--output", '"', "'", "\\", "$", "{", "?", "[")]        # and GUARD in agent/desk.py lets nothing else through
 
 
 def tool(name, text, need, **fields):

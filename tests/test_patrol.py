@@ -289,3 +289,45 @@ def test_nothing_is_sent_to_the_pages_while_nothing_changes(tmp_path):
     w.h.dirty = asyncio.Event()
     w.walk(minutes=1)
     assert not w.h.dirty.is_set()
+
+
+def test_not_everybody_at_once(tmp_path):
+    """Many that were left off at the same time say that patrol is wrong."""
+    w = World(tmp_path)
+    w.p.change({"nudge": True})
+    many = [session("s%d" % n, state="turn", ago=2000, trail=LEFT) for n in range(40)]
+    w.walk(*many)
+    assert len(w.mac.log) == 2
+    for _ in range(30):
+        w.walk(minutes=1)
+    assert len(w.mac.log) == 10 and len({d["session"] for _, d in w.mac.log}) == 10
+
+
+def test_no_nudge_for_what_went_on_while_another_one_was_sent(tmp_path):
+    w = World(tmp_path)
+    w.p.change({"nudge": True})
+    a, b = [session(i, state="turn", ago=2000, trail=LEFT) for i in ("s1", "s2")]
+    was = w.mac.ask
+
+    async def slow(do, seconds=0, **d):
+        b.update(since=w.now, say="All done.", trail={})
+        return await was(do, seconds, **d)
+    w.mac.ask = slow
+    w.walk(a, b)
+    assert [d["session"] for _, d in w.mac.log] == ["s1"]
+    w.mac.log.clear()
+    w.p.all.append(dict(w.p.all[0], session="s2", key="mac/s2|left"))
+    with pytest.raises(hub.Trouble, match="changed meanwhile"):         # nor after a click on what was found before
+        asyncio.run(w.p.nudge({"machine": "mac", "session": "s2", "kind": "left"}))
+
+
+def test_whose_helpers_still_work_is_not_left_off(tmp_path):
+    w = World(tmp_path)
+    assert w.walk(session(state="turn", ago=2000, trail=LEFT, helpers=[{"at": w.now - 5}])) == []
+
+
+def test_a_time_that_is_none_in_the_file(tmp_path):
+    w = World(tmp_path)
+    w.p.path.write_text(json.dumps({"nudge": True, "nudged": {"mac/s1": "x", "mac/s2": NOW}}))
+    w.new()
+    assert w.p.nudged == {"mac/s2": NOW} and w.walk(session(state="turn", ago=2000, trail=LEFT)) and len(w.mac.log) == 1

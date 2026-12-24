@@ -99,8 +99,8 @@ class Outside:
         try:
             with open(os.open(self.path.with_suffix(".damaged"), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as f:
                 f.write(there)
-        except OSError:
-            pass
+        except OSError:                         # as long as there is no copy, nothing is written over it
+            self.unread = True
         return dict(new, open=False)
 
     def save(self, what=None):
@@ -230,10 +230,10 @@ class Outside:
                 genuine(key, kind, b"", b"")            # of a kind that can be used here
             except InvalidSignature:
                 pass
-            del self.invited[digest(d["invitation"])]
             now = int(self.clock())
             x = {"id": secrets.token_hex(6), "name": " ".join(str(d.get("name") or "").split())[:60] or "A device", "key": ident, "public": b64(key), "kind": kind, "count": int.from_bytes(data[33:37], "big"), "since": now, "seen": now}
             self.open(dict(self.set, keys=self.set["keys"] + [x]))
+            del self.invited[digest(d["invitation"])]           # only now: when it could not be written down, you can try again
             return x
         return self.careful(work, address)
 
@@ -259,6 +259,8 @@ class Outside:
         return self.careful(work, address, wait=not any(x["key"] == d.get("id") for x in self.set["keys"]))
 
     def remove(self, ident):
+        if self.unread and not self.has(ident):
+            raise Trouble("The file with the passkeys cannot be read now, so none can be removed. Nobody comes in from outside meanwhile.")
         if not self.has(ident):
             raise Trouble("That passkey is gone already.")
         self.close(keys=[x for x in self.set["keys"] if x["id"] != ident])

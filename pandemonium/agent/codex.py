@@ -172,7 +172,7 @@ class Codex:
         self.models = []
         self.settled = False                        # connected, and we know who is signed in
         self.poke = asyncio.Event()                 # its service was just started: do not wait
-        self.extra = lambda tid: None               # settings a thread needs whenever it is opened, such as its tools
+        self.extra = lambda tid: (None, False)      # settings a thread needs whenever it is opened, such as its tools
 
     @property
     def on(self):
@@ -470,7 +470,8 @@ class Codex:
         """Makes sure a thread is open in the service, also when it was closed before. `mode` counts only when this opens it."""
         self.left.change(tid)
         if tid not in self.threads:
-            got = await self.ask("thread/resume", dict({"threadId": tid, "excludeTurns": True}, **MODES.get(mode or "", {}), **({"config": self.extra(tid)} if self.extra(tid) else {})), 60)
+            config, only = self.extra(tid)
+            got = await self.ask("thread/resume", dict({"threadId": tid, "excludeTurns": True}, **await self.limits_of(mode, config, only)), 60)
             t = Thread(got["thread"])
             t.settings(got)
             t.joined = True
@@ -478,18 +479,27 @@ class Codex:
             await self.fill(t)
         return self.threads[tid]
 
-    async def start(self, cwd, model=None, mode=None, config=None):
+    async def limits_of(self, mode, config, only):
+        """Rules and settings for a thread. One that may only read gets no other tools than ours: neither your own servers nor apps and plugins, which know nothing of the sandbox."""
+        if only:
+            try:
+                others = (await self.ask("config/read", {"includeLayers": False}))["config"].get("mcp_servers") or {}
+            except (KeyError, AttributeError, TypeError):
+                raise Refused("Codex does not say which tools it has, so it cannot be kept from using them.")
+            ours = (config or {}).get("mcp_servers") or {}
+            mode, config = "look", dict(config or {}, mcp_servers=dict({n: {"enabled": False} for n in others if n not in ours}, **ours), features={"apps": False, "plugins": False})
+        return dict(MODES.get(mode or "", {}), **({"config": config} if config else {}))
+
+    async def start(self, cwd, model=None, mode=None, config=None, only=False):
         cwd = os.path.expanduser(cwd)
         if not os.path.isdir(cwd):
             raise Refused("The folder %s does not exist." % cwd)
-        p = dict({"cwd": cwd}, **MODES.get(mode or "", {}))
+        p = dict({"cwd": cwd}, **await self.limits_of(mode, config, only))
         if model:
             p["model"] = model
-        if config:
-            p["config"] = config
         return self.add(await self.ask("thread/start", p, 60))
 
-    async def branch(self, tid, ident):
+    async def branch(self, tid, ident, config=None):
         """A new thread with everything before the turn of the item `ident`. Returns (its id, what was said, when), without an id when nothing came before."""
         cursor = found = None
         while not found:
@@ -509,7 +519,7 @@ class Codex:
             if not cursor:
                 break
         e = entry(found["item"], T.ms(found.get("startedAtMs") or found.get("completedAtMs"))) or {}
-        new = self.add(await self.ask("thread/fork", {"threadId": tid, "lastTurnId": before, "excludeTurns": True}, 60), False) if before else None
+        new = self.add(await self.ask("thread/fork", dict({"threadId": tid, "lastTurnId": before, "excludeTurns": True}, **(await self.limits_of("look", config, True) if config else {})), 60), False) if before else None
         if new:
             await self.fill(self.threads[new])
         return new, e.get("text") or "", e.get("at") or 0

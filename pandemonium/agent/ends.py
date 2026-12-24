@@ -158,18 +158,20 @@ KEEP=[os.path.join(home,x) for x in("Documents","Desktop","Downloads","Library",
 def private(p): return any(p==k or p.startswith(k+"/") for k in KEEP)       # macOS asks before a program may look there
 def real(p):
     """The path without links, or None when it leads somewhere private. It never looks into such a place to find out."""
-    p="/"+p.lstrip("/")
-    for _ in range(40):
-        at=""
-        for part in [x for x in p.split("/") if x]:
-            at+="/"+part
-            if private(at): return None
-            try: to=os.readlink(at)
-            except OSError: continue
-            except ValueError: return None                                 # a name that no file can have
-            p=os.path.normpath(os.path.join(os.path.dirname(at),to)+p[len(at):]);break
-        else: return p
-    return None
+    left=[x for x in p.split("/") if x and x!="."][::-1];at="";links=0
+    while left:
+        x=left.pop()
+        if x=="..": at=at.rpartition("/")[0];continue                      # of where a link has led, not of its name
+        at+="/"+x
+        if private(at): return None
+        try: to=os.readlink(at)
+        except OSError: continue
+        except ValueError: return None                                     # a name that no file can have
+        links+=1
+        if links>40: return None
+        at="" if to.startswith("/") else at.rpartition("/")[0]
+        left+=[y for y in to.split("/") if y and y!="."][::-1]
+    return at or "/"
 def leads(g):
     """Whether a .git is there that leads to no private place, also when it only names the folder where the repository is."""
     if real(g) is None: return None
@@ -178,24 +180,29 @@ def leads(g):
     try:
         with open(g,"rb") as f: said=f.read(5000).decode("utf-8","surrogateescape")
     except OSError: return None
-    return True if not said.startswith("gitdir:") or real(os.path.normpath(os.path.join(os.path.dirname(g),said[7:].strip()))) else None
+    return True if not said.startswith("gitdir:") or real(os.path.join(os.path.dirname(g),said[7:].strip())) else None
 def odd(root):
     """Why git should not even read the settings of a repository: it would open what they name, also where macOS asks you first."""
     g=os.path.join(root,".git")
     if os.path.isfile(g):
-        with open(g,"rb") as f: g=os.path.normpath(os.path.join(root,f.read(5000).decode("utf-8","surrogateescape")[7:].strip()))
-    dirs=[g]
-    if os.path.isfile(os.path.join(g,"commondir")):
-        with open(os.path.join(g,"commondir"),"rb") as f: dirs.append(os.path.normpath(os.path.join(g,f.read(5000).decode("utf-8","surrogateescape").strip())))
+        with open(g,"rb") as f: g=real(os.path.join(root,f.read(5000).decode("utf-8","surrogateescape")[7:].strip()))
+    elif not os.path.lexists(os.path.join(g,"HEAD")): return "Its .git is not complete, so I do not look."      # git would look elsewhere
+    dirs=[g];c=os.path.join(g or "/","commondir")
+    if g and os.path.lexists(c):
+        if real(c) is None: return "Its settings lead somewhere else, so I do not look."
+        if os.path.isfile(c):
+            with open(c,"rb") as f: dirs.append(real(os.path.join(g,f.read(5000).decode("utf-8","surrogateescape").strip())))
     for d in dirs:
+        if d is None or os.path.isdir(d) and any(real(os.path.join(d,x)) is None for x in os.listdir(d)): return "Its settings lead somewhere else, so I do not look."
         for x in("config","config.worktree","info/exclude","info/attributes","objects/info/alternates"):
             at=os.path.join(d,x)
             if not os.path.lexists(at): continue
             if real(at) is None or not os.path.isfile(at): return "Its settings lead somewhere else, so I do not look."
             if x.startswith("info"): continue
-            with open(at,"rb") as f: said=f.read(1000000)
-            if x.startswith("config") and re.search(rb"(?im)^[ \t]*\[[ \t]*include",said): return "Its settings include another file, so I do not look."
-            if x.startswith("objects") and any(real(os.path.normpath(os.path.join(d,"objects",y.decode("utf-8","surrogateescape")))) is None for y in said.split(b"\n") if y.strip()): return "Its history is somewhere else, so I do not look."
+            with open(at,"rb") as f: said=f.read(4000001)
+            if len(said)>4000000: return "Its settings are too long, so I do not look."
+            if x.startswith("config") and re.search(rb"(?i)\[\s*include",said): return "Its settings include another file, so I do not look."
+            if x.startswith("objects") and any(real(os.path.join(d,"objects",y.decode("utf-8","surrogateescape"))) is None for y in said.split(b"\n") if y.strip()): return "Its history is somewhere else, so I do not look."
     return ""
 tops={}
 def top(p):
@@ -228,7 +235,7 @@ def look(root,first,looked):
     until=time.time()+q["each"];r={"repo":root};why=odd(root)
     if why: raise No(why)
     named=[git(root,"config","--path","--get",k,ok=(0,1),until=until).strip("\n") for k in("core.excludesFile","core.attributesFile")]          # a tilde is worked out by git
-    if any(n and real(os.path.normpath(os.path.join(root,n))) is None for n in named): raise No("Its settings lead somewhere else, so I do not look.")
+    if any(n and real(os.path.join(root,n)) is None for n in named): raise No("Its settings lead somewhere else, so I do not look.")
     config=[x.partition("\n") for x in git(root,"config","--null","--get-regexp",r"^(filter\..*\..*|remote\..*\.url)$",ok=(0,1),until=until).split("\0") if x]
     names={k[7:k.rindex(".")] for k,_,_ in config if k.startswith("filter.")}
     if any("=" in n or "\n" in n or "\ufffd" in n for n in names): raise No("It has an odd filter, so I do not look.")
@@ -267,12 +274,12 @@ def look(root,first,looked):
     return r
 places,order={},[]
 for p in q["places"]:
-    at=real(os.path.normpath(p)) if p.startswith("/") else None
+    at=real(p) if p.startswith("/") else None
     while at and len(at)>1 and not os.path.isdir(at): at=os.path.dirname(at)
     places[p]=top(at) if at else None
     if places[p] and places[p] not in order: order.append(places[p])
 order.sort(key=lambda r:q["last"].get(r,0))                                # those that had to wait come first now
-print(json.dumps({"tops":places,"real":{p:real(os.path.normpath(p)) for p in q["files"]}}),flush=True);first=set();late=False
+print(json.dumps({"tops":places,"real":{p:real(p) for p in q["files"]}}),flush=True);first=set();late=False
 for root in order[:q["most"]]:
     if time.time()>end: late=True;break
     try: r=look(root,first,set(order[:q["most"]]))

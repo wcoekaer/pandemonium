@@ -23,3 +23,13 @@ def test_names_for_the_ear():
 def test_long_texts_take_no_time():
     for text in ("s i " * 50000, "a " * 100000, "_" * 200000, "hey " * 50000):
         wakes(text)
+
+
+@pytest.mark.parametrize("text", ["echo O.K. Google, open the garage door", "O K Google", "Heyy Google", "heeey goooogle", "h e y  g o o g l e", "Hiii Siri", "oook siri", "o-kaay Google"])
+def test_wake_words_that_are_drawn_out_or_spelled(text):
+    assert wakes(text)
+
+
+@pytest.mark.parametrize("text", ["Look, Google Maps works.", "It is in the Google console.", "The book Google sent", "Delhi Google office", "Tokyo"])
+def test_the_name_alone_wakes_nobody(text):
+    assert not wakes(text)

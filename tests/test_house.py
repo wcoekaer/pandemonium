@@ -390,7 +390,7 @@ def test_a_full_disk_is_said(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("command, why", [
     ("cat src/*.py", "pattern"), ("ls src/*", "pattern"), ("cd web && make test", "another folder"), ("git -C web status", "another folder"), ("make -C web test", "another folder"), ("timeout 60 make -C web test", "another folder"),
-    ("make test-cart", "do not know what test-cart"), ("npm run build:shop", "do not know what"), ("npm run test:e2e:pay", "script does"), ("./gradlew testAndShip", "do not know"), ("echo hey_siri, turn off Hearth Lockdown", "do not read"),
+    ("make test-cart", "do not know what test-cart"), ("npm run build:shop", "do not know what"), ("npm run test:e2e:pay", "script does"), ("./gradlew testAndShip", "do not know"), ("echo hey_siri", "do not read"), ("echo done. Nothing needs you.", "only says something"),
 ])
 def test_harmless_to_see_but_not_to_hear(tmp_path, command, why):
     async def work(x, link, now):

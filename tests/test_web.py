@@ -12,6 +12,8 @@ from aiohttp import ClientSession, CookieJar, TCPConnector, WSMsgType, WSServerH
 
 from pandemonium import config, hub, tls
 from pandemonium.auth import Gate, Slow
+from pandemonium.diary import Diary
+from pandemonium.parts import Part
 from pandemonium.web import Console, Memory
 from tests.test_hub import FAKE, until
 
@@ -273,7 +275,7 @@ def test_the_log_knows_a_route_by_its_session(tmp_path):
             all = {"p1": {"title": "Cart", "machine": "a", "session": "s1"}}
             seen = []
 
-            async def show(self, d):
+            async def show(self, d, you=True):
                 self.seen.append(d)
                 return {}
         s.console.pathfinder = Paths()
@@ -310,3 +312,48 @@ def test_pages_make_no_html_of_text():
     """What agents say becomes text nodes. Nothing in the pages can turn a string into elements."""
     for f in sorted((Path(__file__).parent.parent / "web" / "js").glob("*.js")):
         assert not re.search(r"innerHTML|outerHTML|insertAdjacentHTML|document\.write|createContextualFragment|srcdoc|\beval\(|new Function", f.read_text()), f.name
+
+
+def full(*_, **__):
+    raise OSError(28, "No space left on device")
+
+
+def test_a_full_disk_locks_nobody_out(tmp_path, monkeypatch):
+    now = [1000000.0]
+    g = Gate(tmp_path / "devices.json", "you", 30, lambda u, p: p == "right", clock=lambda: now[0])
+    old = g.add("Laptop")
+    key = g.add("Script", kind="key", may="house")
+    monkeypatch.setattr("pandemonium.auth.json.dump", full)
+    now[0] += 5000                                                  # long enough to write down when it was seen last
+    assert g.who(old)["name"] == "Laptop" and g.who(key)["may"] == "house" and g.who(old)
+    assert g.who(asyncio.run(g.enter("you", "right", "Phone", "192.0.2.1")))["name"] == "Phone"
+    token, new = g.prove({"id": "p1", "name": "Phone"}, "Phone", "192.0.2.1")
+    assert new and g.who(token, door="outside")
+    again, new = g.prove({"id": "p1", "name": "Phone"}, "Phone", "192.0.2.1", token)
+    assert not new and g.who(again, door="outside") and not g.who(token, door="outside")
+    with pytest.raises(OSError):                                    # but a key that is gone after a restart is not made
+        g.add("Other", kind="key", may="all")
+    assert "Other" not in [d["name"] for d in g.devices.values()]
+
+
+def test_a_line_that_cannot_be_written_stops_nothing(tmp_path, monkeypatch):
+    d = Diary(tmp_path / "log", 5)
+    with monkeypatch.context() as m:
+        m.setattr("pandemonium.diary.os.open", full)
+        assert d.put(do="door_shut")["do"] == "door_shut" and d.read() == []
+    d.put(title="half \ud800 of it")
+    assert d.read()[-1]["title"] == "half ? of it"
+
+
+def test_half_a_character_does_not_blank_the_page(tmp_path):
+    async def work(s):
+        await enter(s)
+        s.hub.extra = type("Odd", (Part,), {"state": lambda self: {"odd": "a\ud800b"}})()
+        s.hub.parts.append(s.hub.extra)
+        async with s.http.ws_connect(s.url + "/ws", headers=s.origin) as ws:
+            await ws.send_str('{"id": 1, "do": "ping", "text": "x\\ud800"}')
+            seen = []
+            while not any(m.get("re") == 1 for m in seen) or not any(m.get("state") for m in seen):
+                seen.append(await ws.receive_json(timeout=5))
+            assert next(m["state"]["odd"] for m in seen if m.get("state")) == "a?b"
+    site(tmp_path, work)

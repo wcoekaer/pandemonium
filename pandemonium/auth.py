@@ -6,10 +6,12 @@ import ctypes.util
 import hashlib
 import hmac
 import json
+import logging
 import os
 import secrets
 import time
 
+log = logging.getLogger("pandemonium")
 SERVICE = b"checkpw" if os.path.exists("/etc/pam.d/checkpw") else b"login"
 AUTHTOK = 6                                 # PAM_AUTHTOK in macOS's security/pam_constants.h
 
@@ -107,6 +109,14 @@ class Gate:
         self.version = os.stat(self.path).st_mtime_ns
         self.saved = self.clock()
 
+    def try_save(self):
+        """For what counts in memory as well: a full disk must not keep you out. After a restart it is not known."""
+        try:
+            self.save()
+        except OSError:
+            self.saved = self.clock()                               # not again with every request
+            log.exception("The list of signed-in computers cannot be written down now")
+
     @staticmethod
     def digest(token):
         return hashlib.sha256(token.encode()).hexdigest()
@@ -140,7 +150,13 @@ class Gate:
         self.devices[self.digest(token)] = {"id": secrets.token_hex(6), "name": device[:80] or "A computer", "kind": kind, "since": now, "seen": now, "address": address}
         if kind == "key":
             self.devices[self.digest(token)]["may"] = may if may in LEVELS else "look"
-        self.save()
+            try:
+                self.save()
+            except OSError:                                         # a key that is gone tomorrow helps nobody
+                del self.devices[self.digest(token)]
+                raise
+        else:
+            self.try_save()
         return token
 
     def prove(self, passkey, device, address, old=""):
@@ -157,7 +173,7 @@ class Gate:
             del self.devices[self.digest(old)]
             self.devices[self.digest(token)] = was
         was.update({"door": "outside", "pass": passkey["id"], "proved": now, "known": now, "seen": now, "address": address})
-        self.save()
+        self.try_save()
         return token, None if known else was
 
     def who(self, token, address="", door=""):
@@ -172,7 +188,7 @@ class Gate:
         if address:
             d["address"] = address
         if now - self.saved > 600:
-            self.save()
+            self.try_save()
         return d
 
     def left(self, d):

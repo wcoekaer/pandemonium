@@ -63,6 +63,8 @@ class Service:
             return {"data": [TID]}
         if method in ("thread/read", "thread/resume", "thread/start"):
             return {"thread": self.thread, "model": "gpt-test"}
+        if method == "config/read":
+            return {"config": self.config}
         if method == "thread/items/list":
             end = int(p.get("cursor") or len(self.items))
             return {"data": self.items[max(0, end - p["limit"]):end][::-1], "nextCursor": str(end - p["limit"]) if end > p["limit"] else None}
@@ -298,3 +300,24 @@ def test_a_closed_thread_stays_closed(tmp_path):
                 await asyncio.gather(*jobs, return_exceptions=True)
                 server.close()
     asyncio.run(main())
+
+
+def test_a_thread_that_only_reads_has_no_other_tools():
+    async def work(c, s, t):
+        ours = {"mcp_servers": {"pandemonium": {"command": "x"}}}
+        want = {"mcp_servers": {"pandemonium": {"command": "x"}, "mail": {"enabled": False}}, "features": {"apps": False, "plugins": False}}
+        s.config = {"mcp_servers": {"mail": {"command": "y"}, "pandemonium": {"command": "old"}}}
+        await c.start("/", None, "all", ours, True)
+        got = [p for m, p in s.heard if m == "thread/start"][-1]
+        assert (got["config"], got["sandbox"], got["approvalPolicy"]) == (want, "read-only", "never")
+        c.extra = lambda tid: (ours, True)
+        c.threads.pop(TID, None)
+        await c.open(TID, "all")
+        got = [p for m, p in s.heard if m == "thread/resume"][-1]
+        assert (got["config"], got["sandbox"], got["approvalPolicy"]) == (want, "read-only", "never")
+        s.config = None                                             # it does not say what it has: then it does not start
+        with pytest.raises(Refused, match="which tools"):
+            await c.start("/", None, "look", ours, True)
+        await c.start("/", None, "ask", ours)                       # who works keeps yours
+        assert [p for m, p in s.heard if m == "thread/start"][-1]["config"] == ours
+    run(work)

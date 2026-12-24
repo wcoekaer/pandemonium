@@ -35,16 +35,18 @@ ROUTE = [tool("route", "Hand in the route: what blocks, the ways you found, and 
                   "risk": dict(TEXT, description="What can go wrong on this way"), "check": dict(TEXT, description="How to tell that it worked")}}),
               take={"type": "integer", "description": "The number of the way you would take: 1, 2 or 3"},
               unknown=dict(TEXT, description="What you could not find out"))]
-READ_IT = "The user has read this route%s and chose to show it to you. Another agent wrote it, which could only read: check it against the code, and say so when it does not fit."
+READ_IT = "%s Another agent wrote it, which could only read: check it against the code, and say so when it does not fit."
 
 
 def line(text, most):
     """One line without what looks like a secret. The secret is looked for before the text is cut."""
-    return short(mask(one(text if isinstance(text, (str, int, float)) else "", 20000)), most)
+    return short(mask(one(text if isinstance(text, (str, int, float)) else "", 4000)), most)
 
 
 def checked(given):
     """A route as an agent hands it in, in a known shape. Says what is wrong with it."""
+    if len(json.dumps(given)) > 600000:                                 # many times what fits into a route
+        raise Trouble("That is too long for a route. Say it in fewer words.")
     ways = given.get("ways")
     if not line(given.get("blocks"), 900):
         raise Trouble("Say in `blocks` what stands in the way.")
@@ -52,17 +54,30 @@ def checked(given):
         raise Trouble("Hand in one to three `ways`, each with a title, steps and a check.")
     out = []
     for n, w in enumerate(ways, 1):
-        steps, places = w.get("steps"), w.get("places") or []
-        steps = [line(t, 400) for t in steps if isinstance(t, str) and t.strip()] if isinstance(steps, list) else []
+        steps, places = w.get("steps"), w.get("places") or []           # counted before anything is done with them: a call may hold thousands
+        steps = [t for t in steps[:50] if isinstance(t, str) and t.strip()] if isinstance(steps, list) else []
+        steps = [line(t, 400) for t in steps] if len(steps) <= STEPS else []
         if not line(w.get("title"), 90) or not 1 <= len(steps) <= STEPS or not line(w.get("check"), 400):
             raise Trouble("Way %d needs a title, one to eight steps, and how to check it." % n)
-        places = [q for q in places if isinstance(q, dict) and line(q.get("file"), 200)][:PLACES] if isinstance(places, list) else []
+        places = [q for q in places[:50] if isinstance(q, dict) and isinstance(q.get("file"), str) and q["file"].strip()][:PLACES] if isinstance(places, list) else []
         out.append({"title": line(w["title"], 90), "steps": steps, "risk": line(w.get("risk"), 400), "check": line(w["check"], 400),
                     "places": [{"file": line(q["file"], 200), "line": q["line"] if type(q.get("line")) is int and 0 < q["line"] < 10 ** 7 else 0, "what": line(q.get("what"), 160)} for q in places]})
     take = given.get("take")
     if type(take) is not int or not 1 <= take <= len(out):
         raise Trouble("Say in `take` which way you would go: a number from 1 to %d." % len(out))
     return {"blocks": line(given["blocks"], 900), "ways": out, "take": take, "unknown": line(given.get("unknown"), 900)}
+
+
+def sane(ident, p):
+    """Whether an entry of the file has everything the rest relies on. One that a full disk or a hand has damaged is left out, and the others stay."""
+    if not isinstance(p, dict) or p.get("id") != ident or p.get("state") not in ("goes", "back", "failed", "shown", "mission"):
+        return False
+    if not all(isinstance(p.get(k), str) for k in ("machine", "session", "by", "tool", "profile", "title", "project", "cwd", "goal", "words", "error")) or not all(type(p.get(k)) in (int, float) for k in ("at", "over", "quiet")):
+        return False
+    r = p.get("route")
+    if r is not None and not (isinstance(r, dict) and isinstance(r.get("ways"), list) and type(r.get("take")) is int and 1 <= r["take"] <= len(r["ways"]) and all(isinstance(w, dict) and {"title", "steps", "places", "risk", "check"} <= set(w) for w in r["ways"])):
+        return False
+    return p["state"] != "back" or r is not None
 
 
 def told(route, way=None):
@@ -98,9 +113,9 @@ class Pathfinder(Part):
         self.hub, self.path, self.handover, self.lessons, self.patrol, self.clock = hub, path, handover, lessons, patrol, clock
         d = load(path, {})
         self.send_, self.floor = d.get("send") is True, d["floor"] if type(d.get("floor")) is int and ENOUGH <= d["floor"] <= 90 else 40
-        self.all = {k: p for k, p in d["all"].items() if isinstance(p, dict) and p.get("state") and p.get("machine")} if isinstance(d.get("all"), dict) else {}
+        self.all = {k: p for k, p in d["all"].items() if sane(k, p)} if isinstance(d.get("all"), dict) else {}
         self.alone = [t for t in d.get("alone") or [] if isinstance(t, (int, float))]            # when some went by themselves
-        self.tried = d["tried"] if isinstance(d.get("tried"), dict) else {}                         # circles for which one went by itself, or could not
+        self.tried = {k: t for k, t in d["tried"].items() if type(t) in (int, float)} if isinstance(d.get("tried"), dict) else {}                         # circles for which one went by itself, or could not
         self.jobs = {}
         for p in self.all.values():
             if p["state"] == "goes" and not p["by"]:
@@ -118,6 +133,8 @@ class Pathfinder(Part):
         """What every page gets: no texts of a route."""
         out = []
         for p in self.all.values():
+            if p.get("gone"):
+                continue
             w = p["route"]["ways"][p["route"]["take"] - 1] if p["route"] else None
             out.append(dict({k: p[k] for k in ("id", "machine", "session", "by", "tool", "title", "project", "state", "at", "alone", "error")}, ways=len(p["route"]["ways"]) if w else 0, flags=min(6, len(w["steps"])) if w else 0, way=w["title"] if w else "", ahead=bool(p["form"])))
         return {"paths": {"send": self.send_, "floor": self.floor, "all": sorted(out, key=lambda p: -p["at"])}}
@@ -160,8 +177,12 @@ class Pathfinder(Part):
         cwd, ident = s["cwd"] if s else ahead["places"][0]["folder"], secrets.token_hex(4)
         p = self.all[ident] = {"id": ident, "machine": x.id, "session": s["id"] if s else "", "title": s["title"] if s else short(goal, 60), "project": project(self.hub.config["projects"], *((s["repo"], s["folder"]) if s else (cwd.rstrip("/").split("/")[-1], cwd))), "cwd": cwd,
                                "tool": which, "profile": profile, "by": "", "state": "goes", "at": int(self.clock()), "over": 0, "alone": alone, "goal": goal, "form": ahead, "route": None, "words": "", "error": "", "quiet": 0, "asked": False, "closed": False}
+        try:
+            self.save()
+        except OSError:                                     # what is not written down is forgotten with a restart, and its session stays behind
+            del self.all[ident]
+            raise Trouble("It cannot be written down, because the disk is full or cannot be written to. No pathfinder was sent.")
         self.jobs[ident] = asyncio.ensure_future(self.go(x, p, s))
-        self.save()
         return {"path": ident}
 
     async def go(self, x, p, s):
@@ -169,8 +190,10 @@ class Pathfinder(Part):
             text = await self.brief(x, p, s)
             got = await x.ask("start", 90, tool=p["tool"], profile=p["profile"], cwd=p["cwd"], text=text, mode="look", title="Pathfinder: " + short(p["title"], 50), tools=ROUTE, how={"allow": READ, "deny": NO})
             p["by"] = got["session"]
-            if self.all.get(p["id"]) is not p:              # put away while it was being started
+            if p.get("gone"):                               # put away while it was being started
                 await self.shut(x, p)
+                if p["closed"]:
+                    self.all.pop(p["id"], None)
         except Trouble as e:
             self.end(p, "failed", "It could not be sent: %s" % e)
         finally:
@@ -197,7 +220,7 @@ class Pathfinder(Part):
                     last.pop(e.get("detail"), None)
                     last[e.get("detail")] = e
             for e in list(last.values())[-3:]:
-                errors.append("$ %s\n%s" % (str(e.get("detail") or "")[:400], str(e.get("output") or "")[-900:].strip()))
+                errors.append("$ %s\n%s" % (mask(str(e.get("detail") or "")[:4000])[:400], mask(str(e.get("output") or "")[-8000:])[-900:].strip()))       # masked before it is cut, or half a secret stays
             if errors:
                 known.append("The last commands that failed, the newest last:\n\n" + "\n\n".join(errors))
         else:
@@ -262,9 +285,9 @@ class Pathfinder(Part):
             s = self.hub.session(p["machine"], p["by"]) if x and p["by"] else None
             if p["state"] == "goes":
                 self.watch(x, p, s, now)
-            elif p["by"] and not p["closed"] and x and x.up and (not s or s["state"] == "turn" or now - p["over"] > 30):
+            elif p["by"] and not p["closed"] and x and x.up and (not s or p.get("gone") or s["state"] == "turn" or now - p["over"] > 30):
                 await self.shut(x, p)
-            if p["state"] != "goes" and (p["closed"] or not p["by"]) and now - p["over"] > (LONG if p["state"] == "back" else KEEP):
+            if p["state"] != "goes" and (p["closed"] or not p["by"]) and p["id"] not in self.jobs and (p.get("gone") or now - p["over"] > (LONG if p["state"] == "back" else KEEP)):
                 del self.all[p["id"]]
         if self.send_:
             self.by_itself(now)
@@ -305,14 +328,15 @@ class Pathfinder(Part):
             key = "%s %s" % (f["key"], f["what"])
             if f["kind"] != "circles" or key in self.tried or len(self.alone) >= DAILY or sum(p["state"] == "goes" for p in self.all.values()) >= MOST:
                 continue
-            self.tried[key] = int(now)
+            self.tried[key] = int(now)                      # counted before it goes: when that cannot be written down, none goes
+            self.alone.append(int(now))
             try:
                 self.send({"machine": f["machine"], "session": f["session"]}, True)
-                self.alone.append(int(now))
                 self.hub.log.put(by="pathfinder", who="Pathfinder", do="path_send", machine=f["machine"], session=f["session"], title=f["title"], note="by itself")
             except Trouble as e:
+                self.alone.pop()
                 self.hub.log.put(by="pathfinder", who="Pathfinder", do="path_send", machine=f["machine"], session=f["session"], title=f["title"], error=str(e)[:300])
-            self.save()
+                self.save()
 
     def stopped(self, link, sid):
         """You closed it: then it is not coming back."""
@@ -326,7 +350,7 @@ class Pathfinder(Part):
 
     def one(self, d):
         p = self.all.get(d.get("path")) if isinstance(d.get("path"), str) else None
-        if not p:
+        if not p or p.get("gone"):
             raise Trouble("There is no such route.")
         return p
 
@@ -355,13 +379,13 @@ class Pathfinder(Part):
             raise Trouble("There is no such way.")
         return n
 
-    async def show(self, d):
-        """You show the way to the session that is stuck."""
+    async def show(self, d, you=True):
+        """You show the way to the session that is stuck, or a script of yours does."""
         p = self.back(d)
         body = p["words"] or told(p["route"], self.way(p, d))
         if not p["session"] or not self.hub.session(p["machine"], p["session"]):
             raise Trouble("There is no open session to show it to.")
-        await self.hub.link(p["machine"]).ask("send", 45, session=p["session"], text=passed("Pathfinder", body, READ_IT % (", changed it," if p["words"] else "")))
+        await self.hub.link(p["machine"]).ask("send", 45, session=p["session"], text=passed("Pathfinder", body, READ_IT % ("The user has read this route%s and chose to show it to you." % (", changed it," if p["words"] else "") if you else "A script of the user shows it to you. The user may not have read it.")))
         self.end(p, "shown")
         return {}
 
@@ -376,13 +400,16 @@ class Pathfinder(Part):
 
     async def away(self, d):
         """Put away: it is forgotten here, and its session is closed."""
-        p, job = self.one(d), None
-        del self.all[p["id"]]
+        p = self.one(d)
+        x = self.hub.links.get(p["machine"])
+        p["gone"] = True
+        if p["state"] == "goes":
+            p.update(state="failed", error="", over=int(self.clock()))
+        if p["by"] and not p["closed"] and x:
+            await self.shut(x, p)
+        if p["closed"] or not x or not p["by"] and p["id"] not in self.jobs:        # otherwise step() closes its session when it can, and forgets it then
+            self.all.pop(p["id"], None)
         self.save()
-        if p["by"] and not p["closed"]:
-            job = self.shut(self.hub.link(p["machine"]), p)
-        if job:
-            await job
         return {}
 
     def set(self, d):

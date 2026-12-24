@@ -422,3 +422,14 @@ def test_what_nobody_should_answer_by_ear(command):
 
 def test_an_ordinary_scheme_can_be_heard():
     assert heard("xcodebuild -scheme Shop test", HERE) == (True, "")
+
+
+@pytest.mark.parametrize("command", ['grep -r "" .', "grep -rn KEY .", "grep -r total", 'grep -rh "" src --include ".en*"', "grep -rn total src --include=*", 'grep --recursive "" src', "rg --hidden total", "rg -uu total", "rg -. total", "rg total -g '.*'", "cat .envrc", "cat .env_local", "head .envs/dev",
+                                     "gradle buildIOSShip", "npm run test-iOSPay", "make build-IOSShip", "npm run build:testflight", "npm run build:s3", "cargo -q nextest self update", "cargo nextest self update"])
+def test_what_shows_too_much_or_sounds_harmless(command):
+    assert not harmless(command)[0], command
+
+
+@pytest.mark.parametrize("command", ["grep -rn total src", "grep -rln total .", "grep -rn total . --include=*.py", "grep -rn total src tests | head", "rg total", "rg total -g '*.ts'", "rg total -g '!dist'", "cargo nextest run", "gradle testIOSCart"])
+def test_and_what_is_fine(command):
+    assert harmless(command)[0], (command, harmless(command))
