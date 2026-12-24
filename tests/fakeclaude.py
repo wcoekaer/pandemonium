@@ -2,6 +2,7 @@
 """Stands in for the `claude` command: asks for trust, keeps the same files, answers every message with an echo."""
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -19,7 +20,7 @@ sid = args[args.index("--resume" if "--resume" in args else "--session-id") + 1]
 ROOT = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(HOME, ".claude")
 given = sid if sid.endswith(".jsonl") else ""
 sid = os.path.basename(sid)[:-6] if given else sid
-folder = os.path.join(ROOT, "projects", os.getcwd().replace("/", "-"))
+folder = os.path.join(ROOT, "projects", re.sub(r"[^A-Za-z0-9]", "-", os.getcwd()))
 folder = os.path.dirname(given) or folder
 registry = os.path.join(ROOT, "sessions", "%d.json" % os.getpid())
 os.makedirs(folder, exist_ok=True)

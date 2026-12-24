@@ -343,7 +343,7 @@ def test_odd_lines_do_not_hide_the_rest(tmp_path):
     assert "s1" in [w["id"] for w in got["shop"]["who"]]
 
 
-@pytest.mark.parametrize("command, text", [("make " + "-C " * 45 + "x", ""), ("pytest", "\n" * 30000), ("git " * 30000, ""), ("pytest", " " * 30000), ("cat <<a\n" * 2500, ""), ("cat <<a" + "\n" * 9000, ""), ("timeout " + "-x " * 3000, ""), ("A= " * 3000, "")])
+@pytest.mark.parametrize("command, text", [("make " + "-C " * 45 + "x", ""), ("pytest", "\n" * 30000), ("git " * 30000, ""), ("pytest", " " * 30000), ("cat <<a\n" * 2500, ""), ("cat <<a" + "\n" * 9000, ""), ("timeout " + "-x " * 3000, ""), ("A= " * 3000, ""), ("echo '" + "\n" * 200000, "")])
 def test_endless_commands_take_no_time(tmp_path, command, text):
     r = repo(tmp_path)
     Talk(tmp_path, "s1", r).run(command, text)

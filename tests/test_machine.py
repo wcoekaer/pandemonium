@@ -249,7 +249,11 @@ def test_opening_twice_keeps_both_messages(tmp_path):
         await until(m, lambda: m.sessions.get(sid, {}).get("pid") and "one" in " ".join(said(m, sid)))
         await m.stop(sid)
         await until(m, lambda: sid not in m.sessions)
+        os.makedirs(os.path.join(shop, "web"))                            # the agent went there since, but Claude finds the conversation only from where it began
+        with open(m.claude.transcript(sid).path, "a") as f:
+            f.write('{"type":"assistant","uuid":"x9","cwd":"%s/web","message":{"role":"assistant","content":[{"type":"text","text":"I am in web."}]}}\n' % os.path.realpath(shop))
         await asyncio.gather(m.reopen(sid, words="two"), m.reopen(sid, words="three"))
+        assert os.path.basename(m.started[sid]["cwd"]) == "shop"
         await until(m, lambda: "two" in " ".join(said(m, sid)) and "three" in " ".join(said(m, sid)))
         assert len([p for p in await m.mux.panes() if p["own"]]) == 1
         with pytest.raises(Refused, match="open already"):
