@@ -423,6 +423,15 @@ class Codex:
             return q, rid, None
         return None
 
+    def asked(self, t):
+        """Since when the question in front is open. Codex tells it again to everyone who joins, so when it was heard says little."""
+        found = self.question(t)
+        if not found:
+            return t.last
+        p = t.asks[found[1]][1]
+        at = T.ms(p.get("startedAtMs")) or (t.entries.get(p.get("itemId")) or {}).get("at") or t.last
+        return min(at, t.last)
+
     async def answer(self, tid, ident, index, words=""):
         t = self.threads.get(tid)
         found = self.question(t) if t else None

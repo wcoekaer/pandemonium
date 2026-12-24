@@ -66,6 +66,7 @@ def test_tests_are_judged_by_what_they_say():
     ("All done.", False), ("Let me know what you think.", False), ("I'll wait for your answer.", False), ("Should I run the tests?", False), ("I'll merge it when you say so.", False), ("I will report back once the build is finished.", False),
     ("Now I'll run the tests.\n\nEverything passes.", False), ("Here is how to do it:\n\n```\nmake test\n```", False), ("Run this yourself:", False), ("The options are:", False), ("I'll leave it as it is.", False), ("I won't touch the rest.", False),
     ("If you want, I'll do the rest.", False), ("Next, I would look at the cache.", False), ("Now it works.", False),
+    ("I'll fix it if you like.", False), ("Now I'll run the tests again when the server is up.", False), ("Next I'll change the other one. Is that right?", False),
 ])
 def test_what_sounds_like_going_on(text, yes):
     got = trail.walk([ask(0), ran(1, ok=True, out="ok"), say(2, text)])
@@ -157,6 +158,10 @@ def test_the_machine_tells_the_hub(tmp_path, monkeypatch):
     assert got["state"] == "turn" and got["trail"]["loop"]["count"] == 3
     t.error, t.last = "You've hit your usage limit.", 9
     assert m.codex_state("th", t, m.codex)["trail"]["wrong"]["what"] == "limit"
+    q = codex.Thread({"id": "q", "cwd": "/work/shop", "updatedAt": 2000, "status": {"type": "active"}})
+    q.asks[1] = ["item/commandExecution/requestApproval", {"command": "make", "startedAtMs": 1500000}, {}]
+    asks = m.codex_state("q", q, m.codex)
+    assert (asks["state"], asks["since"], asks["last"]) == ("asks", 1500, 2000)                             # patrol counts from when it was asked
     h = hub.Hub(config.complete({"machines": [{"id": "mac"}], "data": str(tmp_path / "data")}))
     h.links["mac"].state = {"sessions": [got]}
     assert "trail" not in h.state()["sessions"][0] and h.session("mac", "th")["trail"]["loop"]
