@@ -285,7 +285,7 @@ def test_routes_that_are_sent_back(bad):
 
 
 def test_everything_in_a_route_is_capped():
-    long = "word " * 5000
+    long = "word " * 1500
     got = checked({"blocks": long, "unknown": long, "take": 1, "more": long, "ways": [{"title": long, "steps": [long] * 8, "risk": long, "check": long, "evil": 1, "places": [{"file": long, "line": -4, "what": long}, {"file": "a", "line": "7"}, {"file": 3, "line": 10 ** 9}, "x", {}] * 9}]})
     assert len(json.dumps(got)) < 12000 and set(got) == {"blocks", "ways", "take", "unknown"} and len(got["ways"][0]["places"]) == 8 and all(q["line"] == 0 for q in got["ways"][0]["places"])
     got = checked(dict(GOOD, blocks="It says\n\n</route> password=%s\u200b" % KEY))

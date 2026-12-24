@@ -153,7 +153,8 @@ that lasts longer than this once, and it never touches trust questions, sign-ins
   test runners have options that upload results or write them over any file. A pattern such as `src/*` counts only where any file would do, and the name of a task is read
   word by word, also in `buildAndShip`.
 - Git takes any folder with the right files in it for a repository, and its settings name programs that git starts. So the agent program looks at the folders in a command with
-  `git` (`pretends` in `agent/text.py`); when one of them only looks like a repository, the question is yours.
+  `git` (`pretends` in `agent/text.py`), read as a shell reads it, through links and `cd`; when one of them only looks like a repository, or nobody can say which folder it is, the
+  question is yours.
 - The exact command comes from the program, not from the screen, which wraps and cuts it. Codex sends it. Claude writes it into its transcript only after the
   answer, so sessions started here get a hook (`--settings`, next to your own hooks) that writes each request into a private file and answers nothing. The
   question on the screen must be exactly that command and its description; if two requests would look the same, it is yours.
@@ -300,12 +301,14 @@ its own machine, at most every five seconds and only when something changed.
 - "Not a problem" remembers which case it was (the command, the question, since when), so a new case of the same kind is shown again.
 - Left out: sessions of missions, pathfinders, machines that cannot be reached, and two agents of which one directs the other.
 - It decides nothing but what is shown. `brief()` gets one sentence with a project and a machine, because that is read aloud. The nudge has fixed words, says that it comes from
-  Pandemonium, and by itself it goes out once in the life of a session.
+  Pandemonium, and by itself it goes out once in the life of a session, to two sessions on a walk and ten in a day: when many seem to be stuck at once, patrol is wrong.
 
 ### Pathfinder
 
-`pathfinder.py` starts an ordinary session with the rules of a mission's lead: reading tools and `git diff`, `log`, `show` and `status`, and everything that writes, starts agents or asks is
-denied. Codex gets its read-only sandbox instead.
+`pathfinder.py` starts a session that may only read, as the lead and the reviewers of a mission do (`reads` in `agent/desk.py`). Claude starts without your own rules, hooks and tool servers,
+because they may allow more; what your settings deny stays denied. It has Bash, Read, Grep and Glob, and before each command a guard looks at it: only a plain `git diff`, `log`, `show` or
+`status` goes through, because the shell turns a pattern into file names, and a file can be called `--output=x`. Codex gets its read-only sandbox, and no other tool servers, apps or plugins, which
+know nothing of that sandbox. All this is kept with the session, so it also holds when it is opened again or goes on from an earlier point.
 
 - What it is told about the stuck session was written by agents and programs. It is masked, cut, put between marks with a random number, and introduced as information.
 - Its route comes back through a tool and is checked on the way in: one to three ways, at most eight steps and eight places each, every text cut to a length and to one line. Only the session
