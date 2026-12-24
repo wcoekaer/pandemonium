@@ -49,9 +49,9 @@ export class Holo {
 
   pr(x, y, z) { const a = x * this.cy - z * this.sy, b = x * this.sy + z * this.cy, up = y * this.cp + b * this.sp, k = this.F / (this.far + b * this.cp - y * this.sp); return [this.cx + a * k, this.cY - up * k, k]; }
   line(pts, c, a, w) { const g = this.g; g.beginPath(); pts.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.strokeStyle = rgba(c, a); g.lineWidth = w; g.stroke(); }
-  glow(pts, c, a, w = 1.2) { this.line(pts, c, a * .16, w * 7); this.line(pts, c, a * .35, w * 3); this.line(pts, c, a, w); }
+  glow(pts, c, a, w = 1.2) { const own = SKINS[C.id]?.glow; if (own) return own.call(this, pts, c, a, w); this.line(pts, c, a * .16, w * 7); this.line(pts, c, a * .35, w * 3); this.line(pts, c, a, w); }
   ring(m, r, y, a0 = 0, a1 = TAU, n = 72) { return Array.from({ length: n + 1 }, (_, i) => { const t = a0 + (a1 - a0) * i / n; return this.pr(m.x + r * Math.cos(t), y, m.z + r * Math.sin(t)); }); }
-  orb(x, y, r, c, a) { const g = this.g, q = g.createRadialGradient(x, y, 0, x, y, r); q.addColorStop(0, rgba(c, a)); q.addColorStop(.35, rgba(c, a * .35)); q.addColorStop(1, rgba(c, 0)); g.fillStyle = q; g.fillRect(x - r, y - r, 2 * r, 2 * r); }
+  orb(x, y, r, c, a) { const own = SKINS[C.id]?.orb; if (own) return own.call(this, x, y, r, c, a); const g = this.g, q = g.createRadialGradient(x, y, 0, x, y, r); q.addColorStop(0, rgba(c, a)); q.addColorStop(.35, rgba(c, a * .35)); q.addColorStop(1, rgba(c, 0)); g.fillStyle = q; g.fillRect(x - r, y - r, 2 * r, 2 * r); }
 
   body(o, p, r, rot, c, a) {
     const g = this.g, v = o.v.map(([x, y, z]) => this.pr(p[0] + r * (x * Math.cos(rot) - z * Math.sin(rot)), p[1] + r * y, p[2] + r * (x * Math.sin(rot) + z * Math.cos(rot))));
@@ -248,6 +248,7 @@ export class Holo {
       for (const [side, x, y] of spots) {
         const x0 = side === 'left' ? x : side === 'right' ? x - w : x - w / 2, r = [x0 - 4, y - 15, x0 + w + 4, y + 22];
         if (!free(r) && !(s === hover && side === spots[7][0] && y === spots[7][2])) continue;
+        if (SKINS[C.id]?.tag?.call(this, side, x, y, title, line) === false) continue;      // a theme may put something behind a name, or not want it here
         taken.push(r); g.textAlign = side;
         g.font = `600 15px ${C.ui}, sans-serif`; g.fillStyle = s.state === 'asks' ? C.needs : s.quiet ? C.quiet : C.ink; g.fillText(title, x, y); g.fillText(title, x, y);
         g.font = `500 13px ${C.ui}, sans-serif`; g.fillStyle = C.small; g.fillText(line, x, y + 17); g.fillText(line, x, y + 17);

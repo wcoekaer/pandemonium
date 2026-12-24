@@ -29,7 +29,7 @@ export const THEMES = {
   greenhouse: { name: 'Greenhouse', about: 'Agents grow, bloom and wilt in the morning sun', void: '#101418', ink: '#ffffff', wide: '400 18px sans-serif', holo: [255, 255, 255], claude: [255, 122, 61], codex: [127, 140, 255], ask: [255, 225, 77], apart: true },
   abyss: { name: 'Abyss', about: 'Stations on the sea floor, and what glows down there', void: '#061a21', ink: '#f3f6ee', wide: '400 18px Righteous', holo: [255, 201, 166], claude: [255, 122, 66], codex: [160, 146, 255], ask: [255, 226, 60], apart: true },
   moonshot: { name: 'Moonshot', about: 'Mission control, 1969: go, or no go', void: '#101418', ink: '#ffffff', wide: '400 18px sans-serif', holo: [255, 255, 255], claude: [255, 122, 61], codex: [127, 140, 255], ask: [255, 225, 77], apart: true },
-  arcade: { name: 'Arcade', about: 'Chunky pixels, and please insert coin', void: '#101418', ink: '#ffffff', wide: '400 18px sans-serif', holo: [255, 255, 255], claude: [255, 122, 61], codex: [127, 140, 255], ask: [255, 225, 77], apart: true },
+  arcade: { name: 'Arcade', about: 'Islands in chunky pixels, and please insert coin', void: '#120d33', ink: '#f9f5ff', wide: '400 23px "Jersey 10"', holo: [255, 138, 208], claude: [255, 154, 61], codex: [140, 152, 255], ask: [255, 230, 46], apart: true },
   popup: { name: 'Pop-up book', about: 'Paper that folds up from the page', void: '#101418', ink: '#ffffff', wide: '400 18px sans-serif', holo: [255, 255, 255], claude: [255, 122, 61], codex: [127, 140, 255], ask: [255, 225, 77], apart: true },
 };
 const whole = t => Object.assign(t, { wave: { ...t, ...t.wave } }).term.cursorAccent = t.term.background;
