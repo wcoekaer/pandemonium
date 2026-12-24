@@ -21,9 +21,22 @@ export function daylight(c, hour = new Date().getHours() + new Date().getMinutes
   f = g.createRadialGradient(x, y, 0, x, y, 430); f.addColorStop(0, at(4)); f.addColorStop(.16, at(4)); f.addColorStop(.17, at(4, .55)); f.addColorStop(1, at(4, 0)); g.fillStyle = f; g.fillRect(0, 0, W, H); g.globalAlpha = 1;
 }
 
+// The floor of a hall with a glass roof: the light falls in from the upper left, between the ribs.
+function hall(c) {
+  [c.width, c.height] = [1600, 1000];
+  const g = c.getContext('2d', { willReadFrequently: true }), W = c.width, H = c.height;
+  let f = g.createRadialGradient(W * .46, H * .4, 60, W * .5, H * .5, W * .66); f.addColorStop(0, '#347069'); f.addColorStop(.42, '#2a625d'); f.addColorStop(1, '#143f3d'); g.fillStyle = f; g.fillRect(0, 0, W, H);
+  for (let i = 0; i < 9; i++) {
+    const x = -260 + i * 215, w = 108 + 34 * Math.sin(i * 2.3), lean = 560 + i * 30; f = g.createLinearGradient(x, 0, x + lean, H); f.addColorStop(0, 'rgba(255,240,200,.15)'); f.addColorStop(.55, 'rgba(255,240,200,.06)'); f.addColorStop(1, 'rgba(255,240,200,0)');
+    g.fillStyle = f; g.beginPath(); g.moveTo(x, 0); g.lineTo(x + w, 0); g.lineTo(x + w * 1.5 + lean, H); g.lineTo(x + lean, H); g.fill();
+  }
+  f = g.createLinearGradient(0, 0, 0, 130); f.addColorStop(0, 'rgba(8,34,33,.72)'); f.addColorStop(1, 'rgba(8,34,33,0)'); g.fillStyle = f; g.fillRect(0, 0, W, 130);
+}
+
 // The nebula behind everything: painted once, moved by CSS.
 export function sky(c, theme = 'scifi') {
   if (theme === 'aloft') return daylight(c);
+  if (theme === 'steam') return hall(c);
   [c.width, c.height] = theme === 'war' ? [1600, 1000] : [480, 300];
   const g = c.getContext('2d', { willReadFrequently: true }), W = c.width, H = c.height, im = g.createImageData(W, H);
   let seed = 7;

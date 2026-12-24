@@ -2,16 +2,9 @@
 // `this` is the Holo, as in skins.js. The sun stands up on the left, and all light comes from there.
 import { C } from './themes.js';
 import { SKINS, R, TAU, rgba, hash, tone, path } from './skins.js';
+import { rnd, mix, lit, busy, faces, fill, solid } from './shade.js';
 
-const SUN = [-.56, .72, -.41], NAVY = [18, 52, 86], CLOTH = [255, 249, 236], GREY = [150, 166, 182];
-const rnd = s => { const v = Math.sin((hash(s) + s.length) * 7919.3) * 43758.5; return v - Math.floor(v); };      // names that are nearly the same give numbers that are not
-const mix = (a, b, u) => a.map((v, i) => Math.round(v + (b[i] - v) * u));
-const lit = (c, x, y, z) => { const l = x * SUN[0] + y * SUN[1] + z * SUN[2]; return tone(c, l > 0 ? 1 + .26 * l : 1 + .42 * l); };
-const busy = s => s.state === 'working' || s.state === 'command';
-// How much a surface with this normal faces the viewer.
-const faces = (h, x, y, z) => y * h.sp - (x * h.sy + z * h.cy) * h.cp;
-const fill = (g, pts, c, a = 1) => { path(g, pts); g.fillStyle = rgba(c, a); g.fill(); };
-const solid = (g, pts, c) => { fill(g, pts, c); g.strokeStyle = rgba(c, 1); g.lineWidth = .8; g.stroke(); };        // its own edge, so that no gap shows between two sides
+const NAVY = [18, 52, 86], CLOTH = [255, 249, 236], GREY = [150, 166, 182];
 
 // ---- clouds: three sheets of white paper on each other ----
 

@@ -2,6 +2,7 @@
 import { C } from './themes.js';
 import { SKINS, R, TAU, rgba, hash } from './skins.js';
 import './aloft.js';
+import './steam.js';
 
 const OCT = { v: [[1, 0, 0], [-1, 0, 0], [0, 1.7, 0], [0, -1.7, 0], [0, 0, 1], [0, 0, -1]], f: [[0, 2, 4], [4, 2, 1], [1, 2, 5], [5, 2, 0], [0, 3, 4], [4, 3, 1], [1, 3, 5], [5, 3, 0]] };
 const HEX = { v: [], f: [[0, 2, 4, 6, 8, 10], [1, 3, 5, 7, 9, 11]] };
@@ -66,8 +67,8 @@ export class Holo {
     if (n === 2) { out[machines[local].id] = { x: -300, z: 60 }; out[rest[0].id] = { x: 300, z: 60 }; return [out, 1350]; }
     if (n === 3) { out[machines[local].id] = { x: 0, z: -360 }; rest.forEach((m, i) => { out[m.id] = { x: i ? 430 : -430, z: 230 }; }); return [out, 1500]; }
     const r = Math.max(470, 270 * n / Math.PI);
-    [machines[local], ...rest].forEach((m, i) => { const a = -Math.PI / 2 + i * TAU / n; out[m.id] = { x: r * 1.12 * Math.cos(a), z: r * .9 * Math.sin(a) }; });
-    return [out, 1000 + r * 1.25];
+    [machines[local], ...rest].forEach((m, i) => { const a = -Math.PI / 2 + i * TAU / n; out[m.id] = { x: r * 1.12 * Math.cos(a), z: r * (n > 5 ? 1.06 : .9) * Math.sin(a) }; });
+    return [out, 1000 + r * (n > 5 ? 1.75 : 1.25)];                   // from farther away when there are many, so that none stands behind the lists
   }
 
   place(s, m, i, n, t) {
@@ -201,7 +202,7 @@ export class Holo {
       const p = pos.get(a), q = pos.get(b), dist = Math.hypot(p[0] - q[0], p[2] - q[2]), top = Math.max(p[1], q[1]) + 60 + dist * .32, fresh = d.now - at < 900 ? 1 : .45;
       const way = SKINS[C.id]?.route?.(p, q, Math.max(p[1], q[1])), f = u => { if (way) return this.pr(...way(u)); const v = 1 - u; return this.pr(v * v * p[0] + u * v * (p[0] + q[0]) + u * u * q[0], v * v * p[1] + 2 * u * v * top + u * u * q[1], v * v * p[2] + u * v * (p[2] + q[2]) + u * u * q[2]); };
       const pts = Array.from({ length: 33 }, (_, i) => f(i / 32));
-      this.line(pts, C.holo, .1 * fresh, 6); this.line(pts, C.holo, .5 * fresh, 1.1);
+      if (SKINS[C.id]?.pipe) SKINS[C.id].pipe.call(this, pts, fresh); else { this.line(pts, C.holo, .1 * fresh, 6); this.line(pts, C.holo, .5 * fresh, 1.1); }
       for (let k = 0; k < (fresh === 1 ? 3 : 1); k++) {
         const u = (t * .17 + k / 3 + n * .13) % 1, back = k === 1, c = C[tool[back ? b : a]], carry = SKINS[C.id]?.carry;
         if (carry) { carry.call(this, f(back ? 1 - u : u), f(back ? 1 - u + .02 : u - .02), c); continue; }
@@ -233,9 +234,9 @@ export class Holo {
     for (const m of d.machines) {
       const s = M[m.id], e = this.pr(s.x, -22, s.z - R - 12), n = on[m.id].length;
       g.textAlign = 'center'; g.font = C.wide + ', Saira, sans-serif'; const sign = SKINS[C.id]?.sign, say = !m.up ? 'not connected' : m === land ? this.drag?.on ? 'go on here with its answer' : 'start something here' : n + (n === 1 ? ' session' : ' sessions');
-      if (sign) sign.call(this, e[0], e[1] + 4, Math.max(52, g.measureText(m.name).width / 2 + 13, say.length * 3.6 + 8), m.up);
+      if (sign) { sign.call(this, e[0], e[1] + 4, Math.max(52, g.measureText(m.name).width / 2 + 13, say.length * 3.6 + 8), m.up); g.shadowBlur = 0; }
       g.fillStyle = m.up ? C.names || rgba(C.holo, 1) : C.wrong; g.fillText(m.name, e[0], e[1] + 22);
-      g.font = `500 14px ${C.ui}, sans-serif`; g.fillStyle = C.small; g.fillText(say, e[0], e[1] + 41);
+      g.font = `500 14px ${C.ui}, sans-serif`; g.fillStyle = m.up && C.says || C.small; g.fillText(say, e[0], e[1] + 41); g.shadowBlur = 8;
       const w = Math.max(70, m.name.length * 7); taken.push([e[0] - w, e[1] + 4, e[0] + w, e[1] + 48]);
     }
     for (const [, , e] of list) taken.push([e[0] - 15, e[1] - 24, e[0] + 15, e[1] + 24]);
