@@ -25,6 +25,7 @@ from .officer import Officer
 from .outside import Outside
 from .push import Push
 from .relay import Relay
+from .revive import Revive
 from .services import Services
 from .standing import Standing
 from .team import Team
@@ -57,8 +58,8 @@ async def serve(c):
     console = Console(hub, gate, Memory(c["data"] / "state.json"), tls.own_names(c["names"]), authority, ROOT / "build" / "Pandemonium.zip")
     console.missions, console.officer, console.team, console.relay, console.night, console.push = missions, officer, team, relay, night, push
     console.standing, console.services, console.effort, console.why, console.evening = standing, services, effort, why, evening
-    console.house, console.ends = House(hub, console), Ends(hub)
-    hub.parts += [console.house, console.ends]
+    console.house, console.ends, console.revive = House(hub, console), Ends(hub), Revive(hub, c["data"] / "revive.json", missions)
+    hub.parts += [console.house, console.ends, console.revive]
     runner = web.AppRunner(console.app(), access_log=None, shutdown_timeout=2)
     await runner.setup()
     await web.TCPSite(runner, c["listen"], c["port"], ssl_context=tls.context(crt, key)).start()

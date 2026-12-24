@@ -115,7 +115,7 @@ export function foldersOf(machine, old = closed || []) {
   return [...seen].slice(0, 14);
 }
 
-const RULES = {
+export const RULES = {
   claude: [['', 'As set up there', 'What Claude does by itself on that machine'], ['ask', 'Ask before commands', 'You approve each one'], ['edits', 'Accept edits', 'Asks for the rest'], ['plan', 'Plan first', 'Nothing changes yet'], ['auto', 'Auto', 'Claude checks its own actions'], ['all', 'Never ask', 'Everything is allowed']],
   codex: [['', 'As set up there', 'What Codex does by itself on that machine'], ['ask', 'Ask before commands', 'Reads only until you say yes'], ['edits', 'Work in the folder', 'Asks to go beyond it'], ['all', 'Never ask', 'Everything is allowed']],
 };

@@ -14,9 +14,10 @@ import uuid
 from . import screen
 
 SERVER = "pandemonium"
-FIELDS = ("session_name", "pane_id", "pane_tty", "pane_pid", "pane_dead", "session_created", "session_attached", "window_width", "window_height", "pane_current_path")
+FIELDS = ("session_name", "pane_id", "pane_tty", "pane_pid", "pane_dead", "session_created", "session_attached", "window_width", "window_height", "pid", "start_time", "pane_current_path")
 SIZE = (160, 90)                    # of a window nobody looks at: large, so that a long question fits on it
-OPTIONS = ("set -g status off", "set -g mouse on", "set -g history-limit 50000", "set -g default-terminal screen-256color", "set -g escape-time 10",
+STAYS = "set -s exit-empty off"     # when its last session ends, the server goes on: only a crash or a restart ends it
+OPTIONS = (STAYS, "set -g status off", "set -g mouse on", "set -g history-limit 50000", "set -g default-terminal screen-256color", "set -g escape-time 10",
            "set -g focus-events on", "set -g window-size latest", "set -g remain-on-exit failed", "set -ga terminal-overrides ,*:Tc")
 PATHS = ("~/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", "~/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin")
 KEYS = {"escape": "Escape", "enter": "Enter", "up": "Up", "down": "Down", "left": "Left", "right": "Right", "tab": "Tab", "space": "Space"}
@@ -44,6 +45,7 @@ class Mux:
     def __init__(self, server=SERVER):
         self.server, self.env = server, environment()
         self.tmux = shutil.which("tmux", path=self.env["PATH"])
+        self.running = ""                       # which server of ours runs, "" when none does: its number and when it started
 
     async def run(self, *args, given=None, own=True):
         """A tmux command. Returns its output, or raises Refused with what tmux said."""
@@ -67,14 +69,36 @@ class Mux:
         for own in (True, False):
             try:
                 text = await self.run("list-panes", "-a", "-F", "|".join("#{%s}" % f for f in FIELDS), own=own)
-            except Refused:
+            except Refused as e:
+                if own:
+                    await self.which(str(e))
                 continue                        # no such server
             for row in text.splitlines():
                 v = row.split("|", len(FIELDS) - 1)
                 if len(v) == len(FIELDS):
+                    if own and not out:
+                        await self.met("%s|%s" % (v[9], v[10]))
                     out.append({"name": v[0], "id": v[1], "tty": v[2].replace("/dev/", ""), "pid": int(v[3] or 0), "dead": v[4] == "1",
-                                "created": int(v[5] or 0), "attached": v[6] not in ("", "0"), "size": (int(v[7] or 0), int(v[8] or 0)), "cwd": v[9], "own": own})
+                                "created": int(v[5] or 0), "attached": v[6] not in ("", "0"), "size": (int(v[7] or 0), int(v[8] or 0)), "cwd": v[11], "own": own})
         return out
+
+    async def which(self, why):
+        """Which server of ours runs, when it has no sessions. What went wrong for a moment changes nothing."""
+        if re.search(r"no server running|error connecting", why):
+            self.running = ""
+        elif "does not answer" not in why and "not installed" not in why:
+            try:
+                await self.met((await self.run("display-message", "-p", "#{pid}|#{start_time}")).strip())
+            except Refused:
+                pass
+
+    async def met(self, server):
+        if server != self.running and re.fullmatch(r"\d+\|\d+", server):
+            self.running = server
+            try:
+                await self.run(*STAYS.split(" "))
+            except Refused:
+                pass                            # it ended just now
 
     async def capture(self, pane, colors=False):
         # tmux scrolls up to write "Pane is dead", which can push the reason off the screen

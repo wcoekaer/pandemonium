@@ -8,13 +8,15 @@ import threading
 import time
 import uuid
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from pandemonium.agent.claude import Sessions
+from pandemonium.agent.claude import Reader, Sessions
 from pandemonium.agent.codex import Codex
-from pandemonium.agent.machine import Machine
+from pandemonium.agent.machine import OURS, Machine
 from pandemonium.agent.mux import Mux, Pasted, Refused
+from pandemonium.revive import Revive
 
 pytestmark = pytest.mark.skipif(not shutil.which("tmux") and not os.path.exists("/opt/homebrew/bin/tmux"), reason="tmux is not installed")
 
@@ -183,6 +185,32 @@ def test_looking_at_a_session_the_moment_it_starts(tmp_path):
     machine(tmp_path, "plain", work)
 
 
+def test_when_the_tmux_server_ends_its_sessions_are_offered_again(tmp_path):
+    async def work(m, shop):
+        x = Revive(SimpleNamespace(links={}, changed=lambda: None), tmp_path / "revive.json")
+        link = SimpleNamespace(id="here", up=True, state={})
+
+        async def told():
+            await m.look()
+            link.state = m.state()
+            x.look(link)
+            return list(x.machines["here"]["offer"].values())
+        a, b = [await m.start("claude", shop, words="Hello", mode=mode) for mode in ("plan", "all")]
+        await until(m, lambda: all(m.sessions.get(i, {}).get("kept") and m.sessions[i]["state"] == "turn" for i in (a, b)))
+        assert await told() == [] and m.boot and [m.sessions[i]["mode"] for i in (a, b)] == ["plan", "all"]
+        await m.mux.run("kill-server")
+        end = time.monotonic() + 8
+        while len(await told()) < 2:
+            assert time.monotonic() < end
+            await asyncio.sleep(.1)
+        got = {r["id"]: r for r in await told()}
+        assert set(got) == {a, b} and [x.back(got[i]) for i in (a, b)] == ["plan", "ask"]
+        await m.reopen(b, mode=x.back(got[b]))
+        await until(m, lambda: m.sessions.get(b, {}).get("pid"))
+        assert [r["id"] for r in await told()] == [a] and "--permission-mode manual" in m.procs[m.sessions[b]["pid"]]["args"] and m.sessions[b]["mode"] == "ask"
+    machine(tmp_path, "chat", work)
+
+
 def test_opening_twice_keeps_both_messages(tmp_path):
     async def work(m, shop):
         sid = await m.start("claude", shop, words="one")
@@ -260,3 +288,15 @@ def test_going_back_searching_and_pictures(tmp_path):
 def test_it_starts_with_nothing_given():
     m = Machine()
     assert m.codex.left.path == m.desk.closed_file and m.codexes[""] is m.codex
+
+
+def test_the_rules_of_a_session():
+    """The transcript says what counts now; how it was started counts only until then."""
+    r = Reader()
+    assert Machine.rules("claude --permission-mode acceptEdits", r) == "edits" and Machine.rules("claude --dangerously-skip-permissions", None) == "all" and Machine.rules("claude", r) == ""
+    r.feed(b'{"type":"permission-mode","permissionMode":"bypassPermissions"}')
+    assert Machine.rules("claude --permission-mode plan", r) == "all"
+    r.feed(b'{"type":"user","uuid":"a","permissionMode":"default","message":{"content":"Hello"}}')
+    assert Machine.rules("claude --dangerously-skip-permissions", r) == "ask"
+    r.mode = "something new"
+    assert Machine.rules("claude", r) == "" and set(OURS.values()) == {"ask", "edits", "plan", "auto", "look", "all"}

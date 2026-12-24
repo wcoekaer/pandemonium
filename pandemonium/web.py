@@ -57,7 +57,7 @@ MACHINE = {"older": 45, "fork": 120, "send": 45, "answer": 30, "key": 20, "start
 LOOK = {"ping", "state", "closed", "older", "search", "brief", "history", "log", "read", "watch", "leave", "mission_get", "mission_patch", "place", "officer", "replay", "last_words", "night", "services", "services_now", "effort", "evening", "ends", "ends_now"}
 WORK = LOOK | {"start", "send", "key", "reopen", "stop", "rename", "folders", "fork", "pass_on", "pass_stop"}
 YOURS = {"pass_list", "pass_invite", "pass_remove", "pass_open", "devices", "sign_off", "add_key", "sign_in", "sign_in_code", "sign_in_state", "sign_in_cancel", "sign_out", "add_profile", "remember", "officer_set", "night_set", "night_probe", "night_now", "night_thanks", "here", "push", "push_on", "push_off", "push_try",
-         "shell", "shell_set", "standing_new", "standing_end", "why_hide", "evening_make", "evening_thanks", "door_shut"}
+         "shell", "shell_set", "standing_new", "standing_end", "why_hide", "evening_make", "evening_thanks", "door_shut", "revive_open", "revive_drop"}
 # What is written down, because it changes something.
 NOTED = {"pass_invite", "pass_remove", "pass_open", "answer", "send", "key", "start", "reopen", "takeover", "stop", "rename", "fork", "sign_in_code", "sign_out", "add_profile", "sign_off", "add_key", "officer_set", "pass_on", "night_set", "night_now", "push_on", "push_off",
          "mission_new", "mission_approve", "mission_pick", "mission_tell", "mission_skip", "mission_deliver", "mission_change", "mission_retry", "mission_stop", "mission_discard",
@@ -119,7 +119,7 @@ class Console:
         self.hub, self.gate, self.memory, self.names, self.authority, self.app_zip = hub, gate, memory, {n.lower() for n in names}, authority, app
         self.open = {}                          # device id -> its open sockets
         self.missions = self.officer = self.team = self.relay = self.night = self.push = self.outside = None
-        self.standing = self.services = self.effort = self.why = self.evening = self.house = self.ends = None
+        self.standing = self.services = self.effort = self.why = self.evening = self.house = self.ends = self.revive = None
         self.warnings = set()
         self.byes = weakref.WeakKeyDictionary() # sockets that are being closed from here
         self.wires = weakref.WeakKeyDictionary()
@@ -459,6 +459,10 @@ class Console:
             return self.ends.all()
         if what == "ends_now":
             return await self.ends.now()
+        if what == "revive_open":
+            return self.revive.open(d, device["name"])
+        if what == "revive_drop":
+            return self.revive.drop(d)
         if what == "effort":
             return self.effort.get(d.get("days", 7))
         if what == "evening":

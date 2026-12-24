@@ -97,6 +97,17 @@ class Thread:
         self.status = info.get("status") or {}
         self.last = info.get("updatedAt") or 0
 
+    def settings(self, got):
+        self.info.update({k: got[k] for k in ("model", "reasoningEffort", "approvalPolicy") if got.get(k)})
+        box = got.get("sandboxPolicy") or got.get("sandbox")
+        if box:
+            self.info["sandbox"] = str(box.get("type") if isinstance(box, dict) else box).lower().replace("-", "")
+
+    def rules(self):
+        """What it may do without asking, in our words, or "" when it is none of them."""
+        have = (self.info.get("approvalPolicy"), self.info.get("sandbox"))
+        return next((k for k, m in MODES.items() if have == (m["approvalPolicy"], m["sandbox"].replace("-", ""))), "")
+
     def put(self, e, first=False):
         if e["id"] not in self.entries:
             if first:
@@ -254,7 +265,7 @@ class Codex:
                     self.threads[tid] = t
                 # Joining changes nothing about the thread: no settings are passed.
                 got = await self.ask("thread/resume", {"threadId": tid, "excludeTurns": True})
-                t.info.update({k: got[k] for k in ("model", "reasoningEffort") if got.get(k)})
+                t.settings(got)
                 t.joined = True
                 await self.fill(t)
             except Refused:
@@ -332,7 +343,7 @@ class Codex:
             t.info["name"] = p.get("threadName") or p.get("name")
         elif method == "thread/settings/updated":
             s = p.get("threadSettings") or p.get("settings") or p
-            t.info.update({k: s[k] for k in ("model", "reasoningEffort") if s.get(k)})
+            t.settings(s)
         elif method == "thread/closed":
             t.joined = False
         elif method == "turn/started":
@@ -434,13 +445,13 @@ class Codex:
                     raise
         t.turn = (await self.ask("turn/start", {"threadId": tid, "input": given}))["turn"]["id"]
 
-    async def open(self, tid):
-        """Makes sure a thread is open in the service, also when it was closed before."""
+    async def open(self, tid, mode=""):
+        """Makes sure a thread is open in the service, also when it was closed before. `mode` counts only when this opens it."""
         self.left.change(tid)
         if tid not in self.threads:
-            got = await self.ask("thread/resume", dict({"threadId": tid, "excludeTurns": True}, **({"config": self.extra(tid)} if self.extra(tid) else {})), 60)
+            got = await self.ask("thread/resume", dict({"threadId": tid, "excludeTurns": True}, **MODES.get(mode or "", {}), **({"config": self.extra(tid)} if self.extra(tid) else {})), 60)
             t = Thread(got["thread"])
-            t.info.update({k: got[k] for k in ("model", "reasoningEffort") if got.get(k)})
+            t.settings(got)
             t.joined = True
             self.threads[tid] = t
             await self.fill(t)
@@ -484,7 +495,7 @@ class Codex:
 
     def add(self, got, filled=True):
         t = Thread(got["thread"])
-        t.info.update({k: got[k] for k in ("model", "reasoningEffort") if got.get(k)})
+        t.settings(got)
         t.joined, t.filled = True, filled
         self.threads[t.info["id"]] = t
         self.changed()

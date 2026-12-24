@@ -155,7 +155,11 @@ class Link:
         try:
             self.process.stdin.write((json.dumps(dict(more, id=ident, do=do)) + "\n").encode())
             await self.process.stdin.drain()
-            return await asyncio.wait_for(f, seconds)
+            got = await asyncio.wait_for(f, seconds)
+            if do == "stop":
+                for part in self.hub.parts:
+                    part.stopped(self, more.get("session"))
+            return got
         except asyncio.TimeoutError:
             raise Trouble("%s did not answer in time." % self.name)
         except OSError:

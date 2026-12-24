@@ -27,8 +27,20 @@ from .shell import Shell
 
 MODES = {"ask": "manual", "edits": "acceptEdits", "plan": "plan", "auto": "auto", "look": "dontAsk"}      # "all" needs its own switch
 KNOWN = ("manual", "acceptEdits", "plan", "auto", "dontAsk")
+OURS = dict({v: k for k, v in MODES.items()}, default="ask", bypassPermissions="all")
 SPINNER = re.compile(r"^\s*[^\w\s❯⎿⏺│─>]\s+(\S.*…\s*(?:\(.*\))?)\s*$")
 SIGN_IN = "sign-in"
+
+
+def boot():
+    """What is different after every start of this machine, or "" when it cannot be told."""
+    try:
+        if sys.platform == "darwin":
+            return subprocess.run(["/usr/sbin/sysctl", "-n", "kern.bootsessionuuid"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=5).stdout.decode().strip()
+        with open("/proc/sys/kernel/random/boot_id") as f:
+            return f.read().strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
 
 
 def flag(args, name):
@@ -235,7 +247,7 @@ class Machine:
         self.sending = {}                   # id -> a lock: one thing at a time for each session
         self.opening = asyncio.Lock()       # sessions are opened again one at a time
         self.since, self.asking, self.live = {}, {}, {}
-        self.tools = {}
+        self.tools, self.boot = {}, boot()
 
     # ---- looking ----
 
@@ -412,7 +424,7 @@ class Machine:
              "state": {"busy": "working", "shell": "command", "waiting": "asks"}.get(status, "turn"),
              "where": "tmux" if pane else "terminal", "write": bool(pane), "window": pane["name"] if pane and pane["own"] else "", "asks_you": bool(r) and T.asks(r.said),
              "attach": self.attach(pane), "helpers": self.claude.helpers(sid, now), "account": r.account if r else "", "profile": d.get("profile", ""),
-             "touched": self.touched(r.touched if r else {}, now)}
+             "mode": self.rules(p["args"], r), "asked_model": flag(p["args"], "model"), "kept": bool(r and r.last_at), "touched": self.touched(r.touched if r else {}, now)}
         if pane and (status == "waiting" or sid in self.watched):
             text = await self.mux.capture(pane)
             s["ask"] = screen.parse(text)
@@ -460,7 +472,12 @@ class Machine:
                 "branch": (i.get("gitInfo") or {}).get("branch") or "", "model": i.get("model") or "", "effort": i.get("reasoningEffort") or "", "context": t.context, "window_size": t.window,
                 "say": T.line(said or t.error, 220), "doing": running["title"] if running and state == "working" else "", "last": t.last, "since": t.last, "ask": ask, "live": "", "state": state,
                 "where": "codex", "write": True, "window": window["name"] if window else "", "asks_you": T.asks(said), "attach": profiles.shell(self.home, "codex", c.profile, "resume " + tid), "helpers": helpers, "account": "", "profile": c.profile,
-                "touched": self.touched(t.touched, time.time())}
+                "mode": t.rules(), "asked_model": "", "kept": bool(t.order), "touched": self.touched(t.touched, time.time())}
+
+    @staticmethod
+    def rules(args, r):
+        """What a Claude may do without asking, in our words: what its transcript says, or how it was started. "" when that is not known."""
+        return OURS.get(r.mode, "") if r and r.mode else "all" if "--dangerously-skip-permissions" in args else OURS.get(flag(args, "permission-mode"), "")
 
     @staticmethod
     def touched(files, now):
@@ -512,7 +529,7 @@ class Machine:
             load = os.getloadavg()[0] / (os.cpu_count() or 1)
         except OSError:
             load = 0
-        return {"sessions": list(self.sessions.values()), "links": self.links(), "accounts": accounts, "load": round(load, 2), "up": up, "home": T.HOME,
+        return {"sessions": list(self.sessions.values()), "links": self.links(), "accounts": accounts, "load": round(load, 2), "up": up, "home": T.HOME, "boot": self.boot, "server": self.mux.running,
                 "tmux": bool(self.mux.tmux), "codex": self.codex.on, "claude": bool(self.which("claude")), "models": self.codex.models}
 
     def which(self, name):
@@ -866,7 +883,7 @@ class Machine:
     async def open_again(self, sid, model, mode, words, profile):
         if self.kind(sid) == "codex":
             c = await self.keeper(sid)
-            await c.open(sid)
+            await c.open(sid, mode)
             if words.strip():
                 await c.send(sid, words)
             return sid

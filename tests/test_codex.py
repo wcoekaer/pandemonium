@@ -107,6 +107,21 @@ def test_history_comes_in_pages():
     run(work)
 
 
+def test_its_rules_and_opening_it_with_others():
+    async def work(c, s, t):
+        assert t.rules() == ""
+        t.settings({"approvalPolicy": "never", "sandbox": {"type": "dangerFullAccess"}})
+        assert t.rules() == "all"
+        t.settings({"approvalPolicy": "on-request", "sandboxPolicy": {"type": "workspaceWrite", "writableRoots": []}})
+        assert t.rules() == "edits"
+        await c.open(TID, "all")                                        # it is open: nothing is changed under it
+        assert not [p for m, p in s.heard if m == "thread/resume" and "sandbox" in p]
+        c.threads.pop(TID)
+        await c.open(TID, "ask")
+        assert [p for m, p in s.heard if m == "thread/resume"][-1] == {"threadId": TID, "excludeTurns": True, "approvalPolicy": "untrusted", "sandbox": "read-only"}
+    run(work)
+
+
 def test_text_arrives_in_pieces():
     async def work(c, s, t):
         for piece in ("Hel", "lo"):

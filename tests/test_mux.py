@@ -100,6 +100,36 @@ def test_a_command_that_fails_leaves_its_message(tmp_path):
     asyncio.run(main())
 
 
+def test_which_server_runs(tmp_path):
+    """The server outlives its last session, so that its end means a crash or a restart."""
+    async def main():
+        mux = Mux("pandtest-" + uuid.uuid4().hex[:8])
+        try:
+            await mux.panes()
+            assert mux.running == ""
+            await mux.run("start-server", ";", "new-session", "-d", "-s", "x", "sleep 60")        # started without our options, as from a shell
+            await mux.panes()
+            first = mux.running
+            assert first.count("|") == 1 and first.replace("|", "").isdigit()
+            await mux.run("kill-session", "-t", "=x")
+            assert [p for p in await mux.panes() if p["own"]] == [] and mux.running == first
+            again = Mux(mux.server)                                     # another agent program finds the same one
+            await again.panes()
+            assert again.running == first
+            again.tmux = "/usr/bin/false"
+            await again.panes()
+            await mux.run("kill-server")
+            await asyncio.sleep(.2)
+            await mux.panes()
+            assert mux.running == ""
+        finally:
+            try:
+                await mux.run("kill-server")
+            except Refused:
+                pass
+    asyncio.run(main())
+
+
 def test_two_messages_at_once_do_not_swap_places(tmp_path):
     async def work(mux, pane, log):
         others = []

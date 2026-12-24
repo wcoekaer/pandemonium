@@ -62,6 +62,9 @@ class Part:
     async def called(self, link, d):
         return None
 
+    def stopped(self, link, sid):
+        """A session was closed through the console, by you or by a part."""
+
     async def step(self):
         pass
 

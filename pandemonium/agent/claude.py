@@ -86,6 +86,7 @@ class Reader:
         self.pending = {}                   # calls without a result yet: id -> [title, since]
         self.talks = []                     # messages from and to other agents
         self.touched = {}                   # file -> when it was changed last
+        self.mode = ""                      # what it may do without asking, in Claude's words
 
     def put(self, entry):
         if entry["id"] not in self.entries:
@@ -100,7 +101,7 @@ class Reader:
             return []
         head = raw[:4000]
         # Most lines are records of requests, large and of no interest; do not parse those.
-        if not any(k in raw for k in (b'"type":"user"', b'"type":"assistant"', b'"type":"system"', b'-title"', b'"session-owner"', b'"queued_command"')) \
+        if not any(k in raw for k in (b'"type":"user"', b'"type":"assistant"', b'"type":"system"', b'-title"', b'"permission-mode"', b'"session-owner"', b'"queued_command"')) \
                 or b'"type":"api-request' in head or b'"type":"data-flow' in head:
             return []
         try:
@@ -114,6 +115,9 @@ class Reader:
         if kind == "session-owner":
             self.account = d.get("accountUuid") or self.account
             return []
+        if kind == "permission-mode":
+            self.mode = str(d.get("permissionMode") or self.mode)
+            return []
         if kind in ("ai-title", "custom-title"):
             self.title = T.line(d.get("customTitle") or d.get("aiTitle"), 90) or self.title
             return []
@@ -121,6 +125,8 @@ class Reader:
             return []
         self.last_at = max(self.last_at, at)
         self.cwd, self.branch = d.get("cwd") or self.cwd, d.get("gitBranch") or self.branch
+        if kind == "user" and isinstance(d.get("permissionMode"), str):
+            self.mode = d["permissionMode"]
         if kind == "assistant":
             return self.answer(d, at, uid)
         if kind == "user":
