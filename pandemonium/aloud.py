@@ -17,7 +17,7 @@ def spelled(*letters):
 
 HEY = "(?:(?:hey|hay|hei|hi|ok|okay|okey)" + GAP + ")"
 WAKE = re.compile("siri|alexa|(?<![a-z])(?:%s)(?![a-z])" % "|".join((
-    spelled("s", "i+", "r+", "i+"), "[sc][iye]+r+(?:[iy]e?|ee|ey)", HEY + "[sc][iyeu]+r+(?:[iy]e?|ee|ey)", HEY + spelled("g", "o+", "o*", "g+", "[aeou]?", "l+", "e?"),
+    spelled("s", "i+", "r+", "i+"), "[sc][iye]+r+(?:[iy]e?|ee|ey)", HEY + "(?:s[iyeu]|c[iye])[iye]*r+(?:[iy]e?|ee|ey)", HEY + spelled("g", "o+", "o*", "g+", "[aeou]?", "l+", "e?"),
     spelled("[ae]", "l+", "[ei]", "(?:x+|c?k" + GAP + "s)", "a"))))
 
 

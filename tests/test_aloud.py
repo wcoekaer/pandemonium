@@ -9,7 +9,7 @@ def test_what_wakes_a_speaker(text):
     assert wakes(text) and name(text) == "A session"
 
 
-@pytest.mark.parametrize("text", ["A series of storms over Syria", "Yes sir, she is here.", "Google shares rose", "The cereal is sir's", "an eerie serious sire", "make test", "desired", "a lexer", "Paris I rise", "", None])
+@pytest.mark.parametrize("text", ["A series of storms over Syria", "Yes sir, she is here.", "Okay, curry for dinner.", "Hi, sorry I am late.", "OK, sure.", "Google shares rose", "The cereal is sir's", "an eerie serious sire", "make test", "desired", "a lexer", "Paris I rise", "", None])
 def test_ordinary_words(text):
     assert not wakes(text)
 
