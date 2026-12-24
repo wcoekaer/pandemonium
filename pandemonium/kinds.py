@@ -77,7 +77,7 @@ def start(words):
         raise No("%s is always asked about" % name[:40])
     count = STARTS[name]
     if count == "all":
-        found = [a for a in args if not FREE.match(a)]                  # with all other options, in this order: "-C build test" is not "build test"
+        found = [a for a, b in zip(args, [""] + args) if not FREE.match(a) and not (a.isdigit() and b in ("-j", "--jobs"))]       # with all other options, in this order: "-C build test" is not "build test"
         if not any(not a.startswith("-") for a in found) or any(ASSIGN.match(a) or getattr(a, "glob", False) for a in words[1:]):
             raise No("I cannot tell what it does")
         return [str(name)] + found
@@ -194,6 +194,16 @@ def shape(words, begin):
     return out
 
 
+def kept(words, begin):
+    """The options after `begin` that FREE does not know, each with its value. Behind "--" they are for another program."""
+    out, words, far = [], words[len(begin):], False
+    for a, after in zip(words, words[1:] + [""]):
+        far = far or a == "--"
+        if a.startswith("-") and a not in ("-", "--") and (not FREE.match(a.split("=")[0]) or begin[0] == "tsc" and a.startswith(("-p", "--project"))):
+            out += ["--"] * (far and "--" not in out) + [str(a)] + ([str(after)] if after and "=" not in a and not after.startswith("-") else [])
+    return out
+
+
 def rule(at, words, folder):
     """The rule that one command makes. Raises No with the reason when there is none."""
     given, rest = env(words)
@@ -208,7 +218,7 @@ def rule(at, words, folder):
     if fine(rest, folder):
         try:
             begin = start(rest)
-            stay = [] if STARTS.get(begin[0]) == "all" else sorted({a.split("=")[0] for a in flags(rest) if a not in begin} - {a for a in {a.split("=")[0] for a in flags(rest)} if FREE.match(a)})
+            stay = [] if STARTS.get(begin[0]) == "all" else kept(rest, begin)
             return {"link": link, "at": at, "env": given, "any": begin + stay}
         except No:
             if given:
@@ -228,8 +238,15 @@ def shows(words, folder):
 
 
 def rules(command, folder, at=""):
-    """The rules of a line, in its order."""
-    return [rule(where, words, folder) for where, words in pieces(command, folder, at) if not shows(words, folder)]
+    """The rules of a line, in its order. What only shows something is free at the end. Before another command it may decide whether that one runs, so it stays."""
+    got, out = [(where, words, shows(words, folder)) for where, words in pieces(command, folder, at)], []
+    while got and got[-1][2]:
+        got.pop()
+    for (where, words, show), after in zip(got, [x[1].link for x in got[1:]] + [""]):
+        if show and any(getattr(a, "glob", False) for a in words):
+            raise No("the shell puts file names into it")
+        out.append({"link": words.link, "at": where, "env": [], "same": ["echo", TEXT] if words[0] == "echo" and after != "|" else [str(a) for a in words], "looks": True} if show else rule(where, words, folder))
+    return out
 
 
 def kind(command, folder, at=""):

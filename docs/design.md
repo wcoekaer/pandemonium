@@ -150,11 +150,12 @@ that lasts longer than this once, and it never touches trust questions, sign-ins
 - The exact command comes from the program, not from the screen, which wraps and cuts it. Codex sends it. Claude writes it into its transcript only after the
   answer, so sessions started here get a hook (`--settings`, next to your own hooks) that writes each request into a private file and answers nothing. The
   question on the screen must be exactly that command and its description; if two requests would look the same, it is yours.
-- The screen shows a description, a dashed line and the command, and a note has to match both parts. Spaces and line ends do not count, because the screen wraps, so two
-  commands can look alike. Then nobody decides: when two notes of a session fit the same question but want different things, or a part of the notes cannot be read, the
-  question is yours. This matters because several helpers of one session may ask at once, and their notes are there before their questions are.
-- Each note counts for one question, never for a later one that looks like it, since a question can be on the screen before its note is written. What the screen does not
-  show (a folder outside that of the session, a command that goes on in the background) makes the question yours as well.
+- The screen shows a description, a dashed line and the command, and a note has to match both parts. A terminal wraps lines and may lose characters, so another note does not
+  have to match to spoil it: if one that may still wait has the same letters and digits but wants something else, holds characters that a terminal does not print, or cannot be
+  read, the question is yours. This matters because several helpers of one session may ask at once, and their notes are there before their questions are.
+- A note counts for one question, never for a later one that looks like it. It has to be there for two looks, and not much later than its question. A question that already
+  waited when Pandemonium connected is yours. So is one with something that the screen does not show (a folder outside that of the session, a command that goes on in the
+  background).
 - The question is checked again right before the answer. If it changed while the model was reading, nothing is sent.
 - What remains: a build or a test runs the code of the project, and that code can do anything. The README says so.
 

@@ -125,7 +125,7 @@ def parse(text):
     body = above[:-1]
     title = body.pop(0) if body and top >= 0 else ""
     # On the right of it stand a hint and "1 of 2", which changes while the question waits.
-    title = re.sub(r"\s+(·\s*)?\d+ of \d+$", "", re.split(r"\s{3,}|\s+ctrl\+", title)[0]).strip()
+    title = re.sub(r"\s+(·\s*)?\d+ of \d+$", "", re.sub(r"\s+ctrl\+\w.*", "", title)).strip()
     # What stands between the dashed lines: the description, the command, and what comes after it. Nobody but Claude can say where one ends.
     parts = [[]]
     for x in rows[1 if title else 0:]:
