@@ -281,3 +281,29 @@ put together without a model. The text of an agent is a draft for you and starts
 - A lesson can be replaced only by the session that wrote it, and every one written is in "What happened".
 - Limits: 1000 lessons, 12 written and 30 questions for each session in an hour. The session that asks does not find itself.
 - Agents that were started by an agent, missions and the night shift do not get these tools.
+
+### Patrol
+
+`patrol.py` walks over what the hub knows already, once a minute, without a model. What it needs from a conversation comes from `agent/trail.py`, which reads the last entries of a session on
+its own machine, at most every five seconds and only when something changed.
+
+- A false alarm is worse than a miss. Commands that only look or wait (`grep`, `diff`, `test`, `sleep`) and refusals never count for circles, and neither does anything before your last
+  message. Whether a test failed is judged by the same rules as for Loose ends, and what nobody can judge is left alone.
+- A finding belongs to a state of the session: when that is another one now, it is gone at once, also between two walks.
+- "Not a problem" remembers which case it was (the command, the question, since when), so a new case of the same kind is shown again.
+- Left out: sessions of missions, pathfinders, machines that cannot be reached, and two agents of which one directs the other.
+- It decides nothing but what is shown. `brief()` gets one sentence with a project and a machine, because that is read aloud. The nudge has fixed words, says that it comes from
+  Pandemonium, and by itself it goes out once in the life of a session.
+
+### Pathfinder
+
+`pathfinder.py` starts an ordinary session with the rules of a mission's lead: reading tools and `git diff`, `log`, `show` and `status`, and everything that writes, starts agents or asks is
+denied. Codex gets its read-only sandbox instead.
+
+- What it is told about the stuck session was written by agents and programs. It is masked, cut, put between marks with a random number, and introduced as information.
+- Its route comes back through a tool and is checked on the way in: one to three ways, at most eight steps and eight places each, every text cut to a length and to one line. Only the session
+  that we sent can hand in a route, and only one.
+- The route is a draft for you. It goes on as text, with a sender that says it was written by an agent that could only read, or between marks to the lead of a mission. The page asks for a
+  mission with the number of the route, never with its text. Check and setup commands of a mission are never taken from it.
+- Limits: three at once, one for each session, 15 minutes, one reminder. By itself: three in 24 hours, once for each circle, and only when an account is known to have more left than you set.
+- Who may: `look` keys read, sending one needs what starting a session needs, and the two switches, "not a problem" and changing the words of a route need you.

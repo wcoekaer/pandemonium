@@ -110,20 +110,26 @@ class Lessons(Part):
         self.hub.log.put(by="agent", who=new["title"] or "An agent", do="lesson", machine=link.id, session=sid, title=new["title"], note=problem[:200])
         return "Written down%s." % (", in place of what stood there for the same problem" if same else "")
 
-    async def solved(self, link, sid, given):
-        problem = one(given.get("problem") or "", 600)
-        ask = words(problem + " " + one(given.get("words") or "", 200))
-        if not ask:
-            raise Trouble("Say what the problem is, with the exact words of the error.")
-        me = self.hub.session(link.id, sid) or {}
-        mine = project(self.hub.config["projects"], me.get("repo") or "", me.get("folder") or "") if me else ""
+    def fitting(self, ask, mine):
+        """The lessons that have enough of these words, the best first; those of the same project count a little more."""
         ranked = []
         for x in self.all:
             p, both = set(words(x["problem"])), set(words(x["problem"] + " " + x["solution"]))
             hits = sum(w in both for w in ask) + sum(w in p for w in ask)
             if hits >= max(2, .5 * len(ask)):
                 ranked.append((hits + (1 if x["project"] == mine else 0), x["at"], x))
-        lessons = [x for _, _, x in sorted(ranked, key=lambda r: r[:2], reverse=True)[:5]]
+        return [x for _, _, x in sorted(ranked, key=lambda r: r[:2], reverse=True)[:5]]
+
+    def as_text(self, x):
+        return "Lesson%s, %s: %s\n  What solved it: %s" % (" from " + x["project"] if x["project"] else "", self.old(x["at"]), x["problem"], x["solution"])
+
+    async def solved(self, link, sid, given):
+        problem = one(given.get("problem") or "", 600)
+        ask = words(problem + " " + one(given.get("words") or "", 200))
+        if not ask:
+            raise Trouble("Say what the problem is, with the exact words of the error.")
+        me = self.hub.session(link.id, sid) or {}
+        lessons = self.fitting(ask, project(self.hub.config["projects"], me.get("repo") or "", me.get("folder") or "") if me else "")
         look, hits, away = words(given.get("words") or "")[:4], [], []
         if look:
             try:
@@ -135,9 +141,7 @@ class Lessons(Part):
                 away = ["the search"]
         if not lessons and not hits:
             return "Nothing like that was written down%s." % ((" or said in past sessions" if look else ". Past sessions were not searched, because you gave no words") + (" (no answer from %s)" % ", ".join(away) if away else ""))
-        out = []
-        for x in lessons:
-            out.append("Lesson%s, %s: %s\n  What solved it: %s" % (" from " + x["project"] if x["project"] else "", self.old(x["at"]), x["problem"], x["solution"]))
+        out = [self.as_text(x) for x in lessons]
         for s in hits:
             name = self.hub.links[s["machine"]].name
             out.append('Said in the session "%s" (%s, on %s, %s):' % (one(s.get("title") or "", 90), s.get("project") or "", name, self.old(s["last"])) + "".join("\n  %s: %s" % ("the user" if h["who"] == "you" else "the agent", one(h["text"], 280)) for h in s["hits"]))

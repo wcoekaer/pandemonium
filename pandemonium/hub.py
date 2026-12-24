@@ -281,6 +281,7 @@ class Hub:
             for one in s.get("sessions") or []:
                 sessions.append(dict(one, machine=x.id, project=project(self.config["projects"], one["repo"], one["folder"])))
                 sessions[-1].pop("touched", None)
+                sessions[-1].pop("trail", None)                 # patrol reads it here; the pages get what patrol makes of it
             links += [dict(one, machine=x.id) for one in s.get("links") or []]
         out = {"machines": machines, "sessions": sessions, "links": links, "projects": [p["name"] for p in self.config["projects"]], "accounts": list(self.accounts.values()), "clashes": self.clashes()}
         for part in self.parts:

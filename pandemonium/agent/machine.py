@@ -24,6 +24,7 @@ from .desk import Desk
 from .ends import Ends
 from .mux import Mux, Pasted, Refused
 from .shell import Shell
+from .trail import Trail
 
 MODES = {"ask": "manual", "edits": "acceptEdits", "plan": "plan", "auto": "auto", "look": "dontAsk"}      # "all" needs its own switch
 KNOWN = ("manual", "acceptEdits", "plan", "auto", "dontAsk")
@@ -239,7 +240,7 @@ class Machine:
         self.wake = asyncio.Event()
         self.home = self.claude.home
         self.desk, self.code = Desk(self.home, hub, send), Code(self.mux.env)
-        self.shell, self.notes, self.ends = Shell(self.home), Notes(self.desk), Ends(self.home)
+        self.shell, self.notes, self.ends, self.trail = Shell(self.home), Notes(self.desk), Ends(self.home), Trail()
         self.codex = codex or Codex(changed=self.wake.set, left=self.desk.closed_file)
         self.codexes = {"": self.codex}     # profile -> its service
         self.codex.extra = self.extra
@@ -400,6 +401,7 @@ class Machine:
                 self.since[s["id"]] = old = (s["state"], now if old else s.get("since") or now)
             s["since"] = old[1]
         self.sessions = out
+        self.trail.keep(set(out))
         self.claude.forget(set(registry) | {h["id"] for s in out.values() for h in s["helpers"]} | self.watched)
         for sid, words in list(self.unsent.items()):
             if sid not in out or out[sid]["state"] != "turn" or screen.composer(await self.capture(sid)) == "empty":
@@ -430,6 +432,8 @@ class Machine:
              "where": "tmux" if pane else "terminal", "write": bool(pane), "window": pane["name"] if pane and pane["own"] else "", "asks_you": bool(r) and T.asks(r.said),
              "attach": self.attach(pane), "helpers": self.claude.helpers(sid, now), "account": r.account if r else "", "profile": d.get("profile", ""),
              "mode": self.rules(p["args"], r), "asked_model": flag(p["args"], "model"), "kept": bool(r and r.last_at), "touched": self.touched(r.touched if r else {}, now)}
+        if t:
+            s["trail"] = self.trail.of(sid, t.recent, "", (s["state"], r.last_at, len(r.order), len(r.pending)), now)
         if pane and (status == "waiting" or sid in self.watched):
             text = await self.mux.capture(pane)
             s["ask"] = screen.parse(text)
@@ -473,11 +477,12 @@ class Machine:
         window = next((x for x in self.panes if x["own"] and x["name"] == "codex-" + tid[-12:]), None)
         helpers = [{"id": h, "name": x.info.get("agentNickname") or "Helper", "doing": T.line(next((x.entries[e].get("title") or "" for e in reversed(x.order) if x.entries[e]["kind"] == "tool"), "Thinking"), 80), "at": x.last}
                    for h, x in c.threads.items() if x.helper and x.status.get("type") == "active" and tid in (x.info.get("parentThreadId"), x.info.get("sessionId"))]
+        found = self.trail.of(tid, lambda: [t.entries[x] for x in t.order[-200:]], t.error if state == "failed" else "", (state, t.last, t.error), time.time())
         return {"id": tid, "tool": "codex", "pid": 0, "title": T.line(i.get("name") or i.get("preview"), 90) or "New session", "cwd": i["cwd"], "folder": T.short(i["cwd"]), "repo": T.repo(i["cwd"]),
                 "branch": (i.get("gitInfo") or {}).get("branch") or "", "model": i.get("model") or "", "effort": i.get("reasoningEffort") or "", "context": t.context, "window_size": t.window,
                 "say": T.line(said or t.error, 220), "doing": running["title"] if running and state == "working" else "", "last": t.last, "since": t.last, "ask": ask, "live": "", "state": state,
                 "where": "codex", "write": True, "window": window["name"] if window else "", "asks_you": T.asks(said), "attach": profiles.shell(self.home, "codex", c.profile, "resume " + tid), "helpers": helpers, "account": "", "profile": c.profile,
-                "mode": t.rules(), "asked_model": "", "kept": bool(t.order), "touched": self.touched(t.touched, time.time())}
+                "mode": t.rules(), "asked_model": "", "kept": bool(t.order), "touched": self.touched(t.touched, time.time()), "trail": found}
 
     @staticmethod
     def rules(args, r):

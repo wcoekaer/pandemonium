@@ -17,9 +17,9 @@ KEPT = ("id", "tool", "title", "cwd", "folder", "repo", "profile", "mode", "aske
 
 
 class Revive(Part):
-    def __init__(self, hub, path, missions=None, clock=time.time, tools=list, team=None):
+    def __init__(self, hub, path, missions=None, clock=time.time, tools=list, team=None, scouts=tuple):
         self.hub, self.path, self.missions, self.clock, self.tools = hub, path, missions, clock, tools
-        self.team = team
+        self.team, self.scouts = team, scouts               # `scouts`: other sessions that are not offered
         self.machines = {m: d for m, d in load(path, {}).items() if isinstance(d, dict) and isinstance(d.get("open"), dict) and isinstance(d.get("offer"), dict)}
         self.busy, self.wrong, self.saved = {}, {}, 0.0      # machine -> which one opens now; (machine, session) -> why it did not open
         self.dirty = False
@@ -66,7 +66,7 @@ class Revive(Part):
     def look(self, x):
         m, now, boot, server = self.of(x.id), self.clock(), x.state["boot"], x.state.get("server") or ""
         here = {s["id"]: s for s in x.state.get("sessions") or []}
-        pids, theirs = {s["pid"] for s in here.values() if s.get("pid")}, {sid for q in (self.missions.all.values() if self.missions else ()) for machine, sid in self.missions.sessions(q) if machine == x.id}
+        pids, theirs = {s["pid"] for s in here.values() if s.get("pid")}, {sid for q in (self.missions.all.values() if self.missions else ()) for machine, sid in self.missions.sessions(q) if machine == x.id} | {sid for machine, sid in self.scouts() if machine == x.id}
         before = len(m["offer"])
         for sid, r in list(m["open"].items()):
             if sid in here:

@@ -54,14 +54,17 @@ MACHINE = {"older": 45, "fork": 120, "send": 45, "answer": 30, "key": 20, "start
 
 
 # What a key may do. Not even one for everything can change who has access, or an account.
-LOOK = {"ping", "state", "closed", "older", "search", "brief", "history", "log", "read", "watch", "leave", "mission_get", "mission_patch", "place", "officer", "replay", "last_words", "night", "services", "services_now", "effort", "evening", "ends", "ends_now", "lessons"}
-WORK = LOOK | {"start", "send", "key", "reopen", "stop", "rename", "folders", "fork", "pass_on", "pass_stop"}
+LOOK = {"ping", "state", "closed", "older", "search", "brief", "history", "log", "read", "watch", "leave", "mission_get", "mission_patch", "place", "officer", "replay", "last_words", "night", "services", "services_now", "effort", "evening", "ends", "ends_now", "lessons",
+        "patrol", "path_get"}
+WORK = LOOK | {"start", "send", "key", "reopen", "stop", "rename", "folders", "fork", "pass_on", "pass_stop", "patrol_nudge", "path_send", "path_show", "path_away"}
 YOURS = {"pass_list", "pass_invite", "pass_remove", "pass_open", "devices", "sign_off", "add_key", "sign_in", "sign_in_code", "sign_in_state", "sign_in_cancel", "sign_out", "add_profile", "remember", "officer_set", "night_set", "night_probe", "night_now", "night_thanks", "here", "push", "push_on", "push_off", "push_try",
-         "shell", "shell_set", "standing_new", "standing_end", "why_hide", "evening_make", "evening_thanks", "door_shut", "revive_open", "revive_drop", "handover_write", "handover_get", "lessons_set", "lesson_drop"}
+         "shell", "shell_set", "standing_new", "standing_end", "why_hide", "evening_make", "evening_thanks", "door_shut", "revive_open", "revive_drop", "handover_write", "handover_get", "lessons_set", "lesson_drop",
+         "patrol_hush", "patrol_set", "path_set", "path_change"}
 # What is written down, because it changes something.
 NOTED = {"pass_invite", "pass_remove", "pass_open", "answer", "send", "key", "start", "reopen", "takeover", "stop", "rename", "fork", "sign_in_code", "sign_out", "add_profile", "sign_off", "add_key", "officer_set", "pass_on", "night_set", "night_now", "push_on", "push_off",
          "mission_new", "mission_approve", "mission_pick", "mission_tell", "mission_skip", "mission_deliver", "mission_change", "mission_retry", "mission_stop", "mission_discard",
-         "shell_set", "standing_new", "standing_end", "door_shut", "handover_write", "lessons_set", "lesson_drop"}
+         "shell_set", "standing_new", "standing_end", "door_shut", "handover_write", "lessons_set", "lesson_drop",
+         "patrol_nudge", "patrol_hush", "patrol_set", "path_send", "path_change", "path_show", "path_away", "path_set"}
 
 
 # What needs you at home: a thief who has an open page outside must not get a way in that lasts.
@@ -119,7 +122,7 @@ class Console:
         self.hub, self.gate, self.memory, self.names, self.authority, self.app_zip = hub, gate, memory, {n.lower() for n in names}, authority, app
         self.open = {}                          # device id -> its open sockets
         self.missions = self.officer = self.team = self.relay = self.night = self.push = self.outside = None
-        self.standing = self.services = self.effort = self.why = self.evening = self.house = self.ends = self.revive = self.handover = self.lessons = None
+        self.standing = self.services = self.effort = self.why = self.evening = self.house = self.ends = self.revive = self.handover = self.lessons = self.patrol = self.pathfinder = None
         self.warnings = set()
         self.byes = weakref.WeakKeyDictionary() # sockets that are being closed from here
         self.wires = weakref.WeakKeyDictionary()
@@ -332,15 +335,15 @@ class Console:
             raise Trouble("The door is closed.")
         if not allowed(device, d):
             raise Trouble("This key may not do that.")
-        if any(d.get(k) is not None and (not isinstance(d[k], str) or len(d[k]) > 300) for k in ("machine", "session", "ask", "day", "mission")):
+        if any(d.get(k) is not None and (not isinstance(d[k], str) or len(d[k]) > 300) for k in ("machine", "session", "ask", "day", "mission", "path")):
             raise Trouble("There is no such thing.")
         if what not in NOTED:
             return await self.carry_out(d, device)
         if what == "pass_on" and isinstance(d.get("a"), dict) and isinstance(d.get("b"), dict):
             s = dict(self.hub.session(d["b"].get("machine"), d["b"].get("session")) or {}, giver=(self.hub.session(d["a"].get("machine"), d["a"].get("session")) or {}).get("title"))
         else:
-            s = self.hub.session(d.get("machine"), d.get("session")) or (self.missions.all.get(d.get("mission")) if self.missions and what.startswith("mission_") else None) or {}
-        about = {"by": "key" if device["kind"] == "key" else "you", "who": device["name"], "do": what, "machine": d.get("machine") or s.get("machine"), "session": d.get("session") or s.get("id") if what == "pass_on" else d.get("session"),
+            s = self.route(d) or self.hub.session(d.get("machine"), d.get("session")) or (self.missions.all.get(d.get("mission")) if self.missions and what.startswith("mission_") else None) or {}
+        about = {"by": "key" if device["kind"] == "key" else "you", "who": device["name"], "do": what, "machine": d.get("machine") or s.get("machine"), "session": d.get("session") or s.get("id") if what == "pass_on" else d.get("session") or s.get("session") if what.startswith("path_") else d.get("session"),
                  "title": str(s.get("title") or d.get("title") or d.get("name") or "")[:200] or None, "note": self.detail(d, s)}
         try:
             got = await self.carry_out(d, device)
@@ -349,6 +352,10 @@ class Console:
             raise
         self.hub.log.put(**dict(about, session=about["session"] or (got or {}).get("session")))
         return got
+
+    def route(self, d):
+        """The route that a request is about, for the log."""
+        return self.pathfinder.all.get(d["path"]) if self.pathfinder and d["do"].startswith("path_") and isinstance(d.get("path"), str) else None
 
     @staticmethod
     def detail(d, s):
@@ -379,6 +386,12 @@ class Console:
             return " ".join(str((s.get("ask") or {}).get("command") or "").split())[:300]
         if d["do"] == "officer_set":
             return "on" if d.get("on") else "off"
+        if d["do"] == "patrol_hush":
+            return "%s%s" % ("shown again: " if d.get("on") is False else "", str(d.get("kind"))[:20])
+        if d["do"] == "patrol_set":
+            return "on" if d.get("nudge") is True else "off"
+        if d["do"] == "path_set":
+            return "on" if d.get("send") is True else "off"
         return str(d.get("tool") or "") + (" " + str(d["profile"]) if d.get("profile") else "") if d["do"].startswith(("sign", "add")) else ""
 
     async def carry_out(self, d, device):
@@ -413,8 +426,34 @@ class Console:
             if not name or d.get("may") not in LEVELS:
                 raise Trouble("Say what the key is for, and what it may do.")
             return {"key": self.gate.add(name, kind="key", may=d["may"])}
+        if what == "mission_new":                                   # what a pathfinder said comes from here, not from the page
+            d = dict(d, route=self.pathfinder.for_mission(d) if d.get("path") else "")
+            got = await self.missions.do("new", d)
+            if d.get("path"):
+                self.pathfinder.went(d)
+            return got
         if what.startswith("mission_"):
             return await self.missions.do(what[8:], d)
+        if what == "patrol":
+            return self.patrol.get()
+        if what == "patrol_nudge":
+            return await self.patrol.nudge(d)
+        if what == "patrol_hush":
+            return self.patrol.hush(d)
+        if what == "patrol_set":
+            return self.patrol.change(d)
+        if what == "path_send":
+            return self.pathfinder.send(d)
+        if what == "path_get":
+            return self.pathfinder.get(d)
+        if what == "path_change":
+            return self.pathfinder.change(d)
+        if what == "path_show":
+            return await self.pathfinder.show(d)
+        if what == "path_away":
+            return await self.pathfinder.away(d)
+        if what == "path_set":
+            return self.pathfinder.set(d)
         if what == "replay":
             return self.hub.replay(d.get("since") or time.time() - 3600, d.get("until"))
         if what == "last_words":

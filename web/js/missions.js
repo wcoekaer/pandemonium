@@ -201,13 +201,15 @@ export const missions = {
 const RULES = [['edits', 'Accept edits', 'They ask you before other commands'], ['auto', 'Auto', 'Claude checks its own actions; Codex works in its folder'], ['all', 'Never ask', 'Everything is allowed, also outside the copy']];
 const TEAMS = [[['claude', 'codex'], 'Claude against Codex'], [['claude', 'claude'], 'Two times Claude'], [['codex', 'codex'], 'Two times Codex'], [['claude', 'codex', 'claude'], 'Two times Claude, one Codex']];
 
-export function newMission({ text = '' } = {}) {
+// form: how it was filled in before a pathfinder went ahead; route: what that one brought back, {id, way, title}.
+export function newMission({ text = '', form, route } = {}) {
   let last = {};
   try { last = JSON.parse(store.get('mission')) || {}; } catch { /* first time */ }
   const here = A.by.get(A.cur), able = m => m.up && (m.claude && m.tmux || m.codex), up = A.machines.filter(able), can = m => ({ claude: m.claude && m.tmux, codex: m.codex });
   const pick = { kind: 'plan', machine: here && up.some(m => m.id === here.machine) ? here.machine : up[0]?.id, tools: ['claude', 'codex'], rivals: 0, rules: last.rules === 'all' ? 'edits' : last.rules || 'edits', atonce: last.atonce || 3 }, places = [];
+  if (form) { for (const k of ['kind', 'rules', 'atonce', 'rivals']) if (form[k] !== undefined) pick[k] = form[k]; if (form.tools?.length) pick.tools = form.tools; if (!TEAMS[pick.rivals]) pick.rivals = 0; if (up.some(m => m.id === form.places[0]?.machine)) pick.machine = form.places[0].machine; }
   const words = h('textarea', { 'aria-label': 'The goal', placeholder: 'What should be achieved? Say how you will know that it is right.', value: text, style: 'height:110px' }), folder = h('input', { type: 'text', 'aria-label': 'Another folder', placeholder: 'Another folder, then Return', autocomplete: 'off', spellcheck: false });
-  const root = h('div', { class: 'p live' }), body = h('div'), where = h('div', { class: 'spots' }), fire = h('button', { class: 'b holo' }, 'Start the mission'), wrong = h('p', { class: 'bad', role: 'alert' });
+  const root = h('div', { class: 'p live' }), body = h('div'), where = h('div', { class: 'spots' }), fire = h('button', { class: 'b holo' }, 'Start the mission'), ahead = h('button', { class: 'b' }, 'Send a pathfinder first'), wrong = h('p', { class: 'bad', role: 'alert' });
   const option = (on, label, small, onclick, more) => h('button', { type: 'button', 'aria-pressed': String(on), onclick, ...more }, label, small && h('small', null, small));
   const set = more => { Object.assign(pick, more); draw(); };
 
@@ -239,27 +241,44 @@ export function newMission({ text = '' } = {}) {
       h('div', null, h('h2', null, 'Machine'), A.machines.map(x => option(x.id === pick.machine, x.name, x.up ? `load ${Math.round(100 * x.load)}%` : 'not connected', () => set({ machine: x.id }), { disabled: !able(x) }))),
       h('div', null, h('h2', null, 'Folder'), h('div', { class: 'many' }, list.map(([cwd, [project]]) => option(chosen(cwd), project, cwd, () => add(pick.machine, cwd)))), folder),
       h('div', null, h('h2', null, 'Rules'), RULES.map(([id, n, d]) => option(pick.rules === id, n, d, () => set({ rules: id }))), pick.kind === 'plan' && h('select', { 'aria-label': 'How many at a time', onchange: e => { pick.atonce = +e.target.value; } }, [1, 2, 3, 4, 5, 6, 8].map(n => h('option', { value: String(n), selected: n === pick.atonce }, n === 1 ? 'One agent at a time' : `Up to ${n} agents at a time`))))),
-    where, h('div', { class: 'fire' }, h('span', null, 'They work in copies. Your branch changes only when you say so.', wrong), fire));
+    where, ...(route ? [h('div', { class: 'line yours' }, h('b', null, 'With the route of a pathfinder'), h('p', { style: 'color:var(--soft)' }, `${route.title}. ${pick.kind === 'plan' ? 'The lead gets' : 'The agents get'} it as information.`), h('button', { class: 'more', onclick: () => { route = null; draw(); } }, 'Leave it out'))] : []),
+    h('div', { class: 'fire' }, h('span', null, 'They work in copies. Your branch changes only when you say so.', wrong), h('div', { class: 'btns', style: 'margin:0' }, A.paths && !route && ahead, fire)));
     spots();
   };
   folder.addEventListener('keydown', e => { if (e.key === 'Enter' && folder.value.trim()) { e.preventDefault(); add(pick.machine, folder.value.trim()); folder.value = ''; } });
-  fire.addEventListener('click', async () => {
+  // What is filled in, when that is enough.
+  const ready = async () => {
     wrong.textContent = '';
     if (folder.value.trim()) { const f = folder.value.trim(); folder.value = ''; await add(pick.machine, f); }
     const ok = places.filter(p => !p.bad);
-    if (!words.value.trim()) { wrong.textContent = 'Say what should be achieved.'; words.focus(); return; }
-    if (!ok.length) { wrong.textContent = 'Choose the folder with the code.'; return; }
+    if (!words.value.trim()) { wrong.textContent = 'Say what should be achieved.'; words.focus(); return null; }
+    if (!ok.length) { wrong.textContent = 'Choose the folder with the code.'; return null; }
+    return ok;
+  };
+  const known = ok => { for (const p of ok) if (p.root) A.remember('place:' + p.machine + ':' + p.root, p.check || p.setup ? { check: p.check, setup: p.setup } : null); };
+  ahead.addEventListener('click', async () => {
+    const ok = await ready();
+    if (!ok) return;
+    ahead.disabled = true;
+    try {
+      await A.link.ask('path_send', { machine: ok[0].machine, text: words.value.trim(), form: { kind: pick.kind, tools: pick.tools, rivals: pick.rivals, rules: pick.rules, atonce: pick.atonce, places: ok.map(p => ({ machine: p.machine, folder: p.folder })) } });
+      known(ok); close(); toast('A pathfinder is on its way. When it is back, you can start the mission with its route.');
+    } catch (e) { wrong.textContent = e.message; ahead.disabled = false; }
+  });
+  fire.addEventListener('click', async () => {
+    const ok = await ready();
+    if (!ok) return;
     fire.disabled = true; fire.textContent = 'Starting…';
     try {
-      const got = await A.link.ask('mission_new', { goal: words.value.trim(), kind: pick.kind, tools: pick.tools, rivals: TEAMS[pick.rivals][0], rules: pick.rules, atonce: pick.kind === 'plan' ? pick.atonce : 4, places: ok.map(p => ({ machine: p.machine, folder: p.folder, check: p.check, setup: p.setup })) });
+      const got = await A.link.ask('mission_new', { goal: words.value.trim(), kind: pick.kind, tools: pick.tools, rivals: TEAMS[pick.rivals][0], rules: pick.rules, atonce: pick.kind === 'plan' ? pick.atonce : 4, places: ok.map(p => ({ machine: p.machine, folder: p.folder, check: p.check, setup: p.setup })), path: route?.id, way: route?.way });
       store.set('mission', JSON.stringify({ rules: pick.rules, atonce: pick.atonce }));
-      for (const p of ok) if (p.root) A.remember('place:' + p.machine + ':' + p.root, p.check || p.setup ? { check: p.check, setup: p.setup } : null);
-      close(); missions.open(got.mission);
+      known(ok); close(); missions.open(got.mission);
     } catch (e) { wrong.textContent = e.message; fire.disabled = false; fire.textContent = 'Start the mission'; }
   });
   words.addEventListener('keydown', e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) fire.click(); });
   root.append(shut(), h('h1', { style: 'margin-bottom:16px' }, 'Start a mission'), body);
   draw(); open(root, { focus: words });
+  for (const p of form?.places || []) if (A.machine(p.machine).up) add(p.machine, p.folder);
 }
 
 const whose = (machine, tool) => { const a = A.machine(machine).accounts.find(x => x.tool === tool && !x.profile); return a ? whoIs(a) : ''; };

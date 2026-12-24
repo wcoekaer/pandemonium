@@ -164,7 +164,7 @@ class Reader:
                 continue
             if b.get("type") == "text" and str(b.get("text") or "").strip():
                 self.said = b["text"]
-                out.append(self.put({"id": "%s:%d" % (uid, n), "at": at, "kind": "say", "text": b["text"]}))
+                out.append(self.put(dict({"id": "%s:%d" % (uid, n), "at": at, "kind": "say", "text": b["text"]}, **({"wrong": str(d.get("error") or "error")[:60]} if d.get("isApiErrorMessage") else {}))))
             elif b.get("type") == "tool_use":
                 out.append(self.put(self.call(str(b.get("id")), str(b.get("name")), b.get("input") or {}, at)))
         return out

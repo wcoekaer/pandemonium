@@ -125,7 +125,7 @@ def test_from_the_goal_to_your_branch(tmp_path):
         x = m.all[ident]
         await until(lambda: x["state"] == "ready")
         assert (x["title"], x["note"], len(x["tasks"])) == ("Prices", "Careful", 3) and h.links["here"].count == 1 and not (root / ".claude").exists()
-        assert h.links["here"].log[1][1]["how"]["deny"] == ["Edit", "Write", "NotebookEdit"] and h.links["here"].log[1][1]["mode"] == "look"
+        assert h.links["here"].log[1][1]["how"]["deny"][:4] == ["Edit", "Write", "NotebookEdit", "Bash(git *--output*)"] and h.links["here"].log[1][1]["mode"] == "look"
         assert "plan for Prices is ready" in h.brief()["text"]
         await m.do("approve", {"mission": ident})
         await until(lambda: x["state"] == "done")

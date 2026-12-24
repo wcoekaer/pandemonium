@@ -67,6 +67,10 @@ const grid = {
     for (let j = 0; j < 3; j++) { const u = j * TAU / 3 + t * .12; this.line(this.ring(m, R * .9, 0, u, u + 1.5, 30), c, .5 * a, 7); this.line(this.ring(m, R * .8, 0, u + .3, u + 1.9, 30), c, .8 * a, 1.2); }
     this.glow(this.ring(m, R * .34, 0, 0, TAU, 40), c, .8 * a, 1.6); this.line(this.ring(m, R * .24, 0, 0, TAU, 36), c, .4 * a, 4);
   },
+  flag(x, z, high, t, last) {
+    const g = this.g, foot = this.pr(x, 0, z), top = this.pr(x, high, z), k = top[2], w = (last ? 17 : 11) * k;
+    this.glow([foot, top], C.ask, 1, 1.6); g.fillStyle = rgba(C.ask, last ? .85 : .45); g.fillRect(top[0], top[1], w, w); g.strokeStyle = rgba(C.ask, 1); g.lineWidth = 1.2; g.strokeRect(top[0], top[1], w, w); this.orb(foot[0], foot[1], 18 * k, C.ask, .6);
+  },
   route(p, q, high) { const y = high + 26; return u => along([p, [p[0], y, p[2]], [q[0], y, p[2]], [q[0], y, q[2]], q], u); },
   agent(s, p, e, t) {
     const c = C[s.tool], k = e[2], a = faint(s), w0 = hash(s.key) * TAU, rot = t * (busy(s) ? 1.7 : .22) + w0;
@@ -146,6 +150,23 @@ const dungeon = {
   },
 };
 
+// A pennant on a stick; the last one of a way has a torch beside it.
+const pennant = (h, x, z, high, t, cloth, wood, last, edge) => {
+  const g = h.g, foot = h.pr(x, 0, z), top = h.pr(x, high, z), k = top[2], long = (last ? 30 : 21) * k, deep = (last ? 19 : 14) * k, tip = [top[0] + long, top[1] + deep / 2 + 1.6 * k * Math.sin(t * 2.6)];
+  h.line([foot, top], wood, 1, 2.2 * Math.max(.8, k)); path(g, [top, tip, [top[0], top[1] + deep]]); g.fillStyle = rgba(cloth, .98); g.fill(); g.strokeStyle = rgba(edge, .9); g.lineWidth = 1; g.stroke();
+};
+// Around an agent that patrol found: drawn by hand on the map.
+function inked(h, p, e, kind, c, t) {
+  const g = h.g, r = 41 * e[2];
+  g.strokeStyle = rgba(c, .95); g.lineWidth = 2.4; g.beginPath();
+  for (let i = 0; i <= 44; i++) { const u = i / 44 * TAU * 1.07 - 1.2, o = r * (1 + .035 * Math.sin(u * 3 + 1) + .05 * i / 44); g.lineTo(e[0] + o * 1.08 * Math.cos(u), e[1] + o * .95 * Math.sin(u)); }
+  g.stroke(); if (kind === 'circles') h.around({ x: p[0], z: p[2] }, c, t);
+}
+Object.assign(dungeon, {
+  flag(x, z, high, t, last) { pennant(this, x, z, high, t, [196, 44, 30], [150, 104, 58], last, [255, 208, 150]); if (last) torch(this, x - 12, 22, z, t, x, .7); },
+  stuck(p, e, kind, t) { const low = [p[0], p[1] - 34, p[2]]; inked(this, low, this.pr(...low), kind, kind === 'circles' || kind === 'stopped' ? [255, 96, 74] : C.ask, t); },
+});
+
 // ---- war room: every session is a squad with its flag, on a map with contour lines ----
 
 // A little plastic soldier. x, y: where its feet are; k: how tall; step: how far through a stride, or null when it stands.
@@ -204,6 +225,7 @@ const war = {
     g.beginPath(); if (s.tool === 'claude') { g.moveTo(e[0] - w, y - h2); g.lineTo(e[0] + w, y + h2); g.moveTo(e[0] + w, y - h2); g.lineTo(e[0] - w, y + h2); } else g.ellipse(e[0], y, w * .62, h2 * .52, 0, 0, TAU); g.stroke();
     men.filter(m => !back.includes(m)).sort((x, y) => x.f[2] - y.f[2]).forEach(draw);
   },
+  flag(x, z, high, t, last) { pennant(this, x, z, high, t, last ? C.ask : [214, 84, 52], [220, 214, 184], last, [250, 240, 210]); },
   // The login: a radar.
   iris(t, W, H) {
     const g = this.g, x = W / 2, y = H / 2, m = Math.min(W, H), sweep = t * .7;

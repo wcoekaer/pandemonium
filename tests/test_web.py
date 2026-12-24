@@ -1,9 +1,11 @@
 import asyncio
 import json
 import os
+import re
 import ssl
 import sys
 import time
+from pathlib import Path
 
 import pytest
 from aiohttp import ClientSession, CookieJar, TCPConnector, WSMsgType, WSServerHandshakeError, web
@@ -228,7 +230,8 @@ def test_what_keys_may_do_and_the_log(tmp_path):
         for key, fine, refused in ((look, ("state", "brief", "log"), ("send", "start", "answer", "stop")), (work_, ("state", "send", "start"), ("answer", "takeover")), (all_, ("answer", "takeover"), ())):
             for what in fine:
                 assert "ok" in await do(key, do=what, machine="a", session="s1", ask="q", option=0), what
-            for what in refused + ("devices", "add_key", "sign_off", "sign_out", "sign_in", "add_profile", "remember", "door_shut", "pass_open", "revive_open", "revive_drop", "handover_write", "handover_get", "lessons_set", "lesson_drop"):
+            for what in refused + ("devices", "add_key", "sign_off", "sign_out", "sign_in", "add_profile", "remember", "door_shut", "pass_open", "revive_open", "revive_drop", "handover_write", "handover_get", "lessons_set", "lesson_drop",
+                                   "patrol_hush", "patrol_set", "path_set", "path_change"):
                 assert await do(key, do=what, machine="a", session="s1", name="x", may="all") == no, what
         for more in ({"do": "start", "mode": "all"}, {"do": "start", "mode": "bypassPermissions"}, {"do": "reopen", "mode": "bypassPermissions"}, {"do": "fork", "mode": ["all"]}, {"do": "start", "direct": "here"},
                      {"do": "key", "key": "enter"}, {"do": "key", "key": "down"}, {"do": "key"}, {"do": "send", "text": " !rm x"}, {"do": "start", "text": "!rm x"},
@@ -251,6 +254,37 @@ def test_what_keys_may_do_and_the_log(tmp_path):
     site(tmp_path, work)
 
 
+def test_who_may_use_patrol_and_pathfinders():
+    from pandemonium.web import allowed
+    key = lambda may, what, **d: allowed({"kind": "key", "may": may}, dict({"do": what}, **d))
+    everything = {"patrol": "look", "path_get": "look", "patrol_nudge": "work", "path_send": "work", "path_show": "work", "path_away": "work", "patrol_hush": "", "patrol_set": "", "path_set": "", "path_change": "", "mission_new": "all"}
+    levels = ["brief", "house", "look", "work", "all"]
+    for what, least in everything.items():
+        for may in levels:
+            assert key(may, what) == bool(least and levels.index(may) >= levels.index(least)), (may, what)
+        assert allowed({"kind": "device"}, {"do": what})
+    assert not key("work", "path_send", text="! rm x") and not key("work", "path_send", mode="all") and not key("work", "path_send", direct="all")
+
+
+def test_the_log_knows_a_route_by_its_session(tmp_path):
+    async def work(s):
+        await enter(s)
+        class Paths:
+            all = {"p1": {"title": "Cart", "machine": "a", "session": "s1"}}
+            seen = []
+
+            async def show(self, d):
+                self.seen.append(d)
+                return {}
+        s.console.pathfinder = Paths()
+        for path, fine in (("p1", True), (["p1"], False), ("x" * 400, False)):
+            async with s.http.post(s.url + "/api/do", json={"do": "path_show", "path": path}, headers=s.origin) as r:
+                assert ("ok" in await r.json()) == fine
+        n = s.hub.log.read()[-1]
+        assert (n["do"], n["title"], n["machine"], n["session"]) == ("path_show", "Cart", "a", "s1") and len(Paths.seen) == 1
+    site(tmp_path, work)
+
+
 def test_a_key_that_only_asks_what_needs_you(tmp_path):
     async def work(s):
         await enter(s)
@@ -270,3 +304,9 @@ def test_a_key_that_only_asks_what_needs_you(tmp_path):
             async with phone.get(s.url + "/sw.js") as r:
                 assert r.status == 200 and "javascript" in r.headers["Content-Type"]
     site(tmp_path, work)
+
+
+def test_pages_make_no_html_of_text():
+    """What agents say becomes text nodes. Nothing in the pages can turn a string into elements."""
+    for f in sorted((Path(__file__).parent.parent / "web" / "js").glob("*.js")):
+        assert not re.search(r"innerHTML|outerHTML|insertAdjacentHTML|document\.write|createContextualFragment|srcdoc|\beval\(|new Function", f.read_text()), f.name
