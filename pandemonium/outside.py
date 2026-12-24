@@ -76,7 +76,7 @@ class Outside:
         keep(self.path, self.set)
 
     def get(self):
-        return {"address": self.address, "open": self.set["open"], "keys": [{k: x[k] for k in ("id", "name", "since", "seen")} for x in self.set["keys"]]}
+        return {"address": self.address, "open": not self.closed, "shut": bool(self.set.get("shut")), "keys": [{k: x[k] for k in ("id", "name", "since", "seen")} for x in self.set["keys"]]}
 
     # ---- questions: nothing is kept for those who only ask ----
 
@@ -218,8 +218,19 @@ class Outside:
         self.set["keys"] = [x for x in self.set["keys"] if x["id"] != ident]
         self.save()
 
+    @property
+    def closed(self):
+        """Whether nobody gets in: you closed the door, or it was shut in a hurry."""
+        return self.set["open"] is not True or self.set.get("shut") is not None and self.set["shut"] is not False
+
     def turn(self, on):
-        self.set["open"] = bool(on)
+        """Your own switch. Opening it ends a shutting as well."""
+        self.set.update({"open": True, "shut": False} if on else {"open": False})
+        self.save()
+
+    def lock(self, shut):
+        """Shut in a hurry, by a home assistant or from the settings. Lifting that does not open a door you closed yourself."""
+        self.set["shut"] = bool(shut)
         self.save()
 
 

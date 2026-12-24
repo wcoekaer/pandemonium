@@ -15,7 +15,9 @@ from aiohttp import web
 from . import config, tls
 from .auth import LEVELS, Gate
 from .effort import Effort
+from .ends import Ends
 from .evening import Evening
+from .house import House
 from .hub import Hub
 from .missions import Missions
 from .night import Night
@@ -55,6 +57,8 @@ async def serve(c):
     console = Console(hub, gate, Memory(c["data"] / "state.json"), tls.own_names(c["names"]), authority, ROOT / "build" / "Pandemonium.zip")
     console.missions, console.officer, console.team, console.relay, console.night, console.push = missions, officer, team, relay, night, push
     console.standing, console.services, console.effort, console.why, console.evening = standing, services, effort, why, evening
+    console.house, console.ends = House(hub, console), Ends(hub)
+    hub.parts += [console.house, console.ends]
     runner = web.AppRunner(console.app(), access_log=None, shutdown_timeout=2)
     await runner.setup()
     await web.TCPSite(runner, c["listen"], c["port"], ssl_context=tls.context(crt, key)).start()
@@ -68,7 +72,7 @@ async def serve(c):
         path.parent.chmod(0o700)
         await web.UnixSite(runners[1], str(path)).start()
         os.chmod(path, 0o600)
-        logging.info("From outside: %s, with passkeys, %s", c["outside"], "open" if console.outside.set["open"] else "closed")
+        logging.info("From outside: %s, with passkeys, %s", c["outside"], "closed" if console.outside.closed else "open")
     hub.start()
     logging.info("Pandemonium answers on https://localhost:%d, certificate authority %s", c["port"], tls.fingerprint(authority))
     done = asyncio.Event()
@@ -85,7 +89,7 @@ def main():
     p.add_argument("--config", default=str(ROOT / "config.yaml"))
     p.add_argument("what", nargs="?", default="run", choices=["run", "key", "devices", "fingerprint"])
     p.add_argument("name", nargs="?", help="for key: what the key is for")
-    p.add_argument("--may", default="look", choices=LEVELS, help="for key: only ask what needs you (brief), look (the default), also work with sessions, or all")
+    p.add_argument("--may", default="look", choices=LEVELS, help="for key: only ask what needs you (brief), also bring back a spoken answer (house), look (the default), also work with sessions, or all")
     a = p.parse_args()
     to = {}
     if a.what == "run" and os.environ.get("XPC_SERVICE_NAME", "").startswith("app.pandemonium"):       # as a service, nobody else keeps the log small

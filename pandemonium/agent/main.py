@@ -78,6 +78,10 @@ class Agent:
             return m.shell.state() if d.get("on") is None else m.shell.set(d["on"] is True)
         if what == "services":
             return {"services": await look_at([x for x in d.get("list") or [] if isinstance(x, dict)])}
+        if what == "ends":
+            return await m.loose()
+        if what == "ends_one":
+            return {"repo": await m.ends.one(str(d["folder"]))}
         if what == "codex_may":
             return m.codex_may()
         if what == "folders":

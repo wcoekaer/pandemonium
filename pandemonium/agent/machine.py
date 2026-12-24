@@ -21,6 +21,7 @@ from .claude import Sessions
 from .code import Code, picture
 from .codex import Codex
 from .desk import Desk
+from .ends import Ends
 from .mux import Mux, Pasted, Refused
 from .shell import Shell
 
@@ -221,7 +222,7 @@ class Machine:
         self.wake = asyncio.Event()
         self.home = self.claude.home
         self.desk, self.code = Desk(self.home, hub, send), Code(self.mux.env)
-        self.shell, self.notes = Shell(self.home), Notes(self.desk)
+        self.shell, self.notes, self.ends = Shell(self.home), Notes(self.desk), Ends(self.home)
         self.codex = codex or Codex(changed=self.wake.set, left=self.desk.closed_file)
         self.codexes = {"": self.codex}     # profile -> its service
         self.codex.extra = self.extra
@@ -658,6 +659,18 @@ class Machine:
             if s:
                 found.append(dict({k: s.get(k, "") for k in ("title", "cwd", "folder", "repo", "branch", "profile")}, **x))
         return dict(got, found=found)
+
+    # ---- what was left behind ----
+
+    async def loose(self):
+        """What sessions left in the folders where they worked: see ends.py."""
+        got = await self.ends.look(list(self.claude.projects), [os.path.join(profiles.folder(self.home, "codex", n), "sessions") for n in self.codexes], self.sessions, self.claude.path)
+        for w in [w for r in got["repos"] for w in r["who"] if not w["title"]]:
+            try:
+                w["title"] = (await self.about(w["id"], w["tool"]) or {}).get("title", "")
+            except Refused:
+                pass
+        return got
 
     async def about(self, sid, tool):
         """Title and folder of a closed session."""

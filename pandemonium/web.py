@@ -54,20 +54,22 @@ MACHINE = {"older": 45, "fork": 120, "send": 45, "answer": 30, "key": 20, "start
 
 
 # What a key may do. Not even one for everything can change who has access, or an account.
-LOOK = {"ping", "state", "closed", "older", "search", "brief", "history", "log", "read", "watch", "leave", "mission_get", "mission_patch", "place", "officer", "replay", "last_words", "night", "services", "services_now", "effort", "evening"}
+LOOK = {"ping", "state", "closed", "older", "search", "brief", "history", "log", "read", "watch", "leave", "mission_get", "mission_patch", "place", "officer", "replay", "last_words", "night", "services", "services_now", "effort", "evening", "ends", "ends_now"}
 WORK = LOOK | {"start", "send", "key", "reopen", "stop", "rename", "folders", "fork", "pass_on", "pass_stop"}
 YOURS = {"pass_list", "pass_invite", "pass_remove", "pass_open", "devices", "sign_off", "add_key", "sign_in", "sign_in_code", "sign_in_state", "sign_in_cancel", "sign_out", "add_profile", "remember", "officer_set", "night_set", "night_probe", "night_now", "night_thanks", "here", "push", "push_on", "push_off", "push_try",
-         "shell", "shell_set", "standing_new", "standing_end", "why_hide", "evening_make", "evening_thanks"}
+         "shell", "shell_set", "standing_new", "standing_end", "why_hide", "evening_make", "evening_thanks", "door_shut"}
 # What is written down, because it changes something.
 NOTED = {"pass_invite", "pass_remove", "pass_open", "answer", "send", "key", "start", "reopen", "takeover", "stop", "rename", "fork", "sign_in_code", "sign_out", "add_profile", "sign_off", "add_key", "officer_set", "pass_on", "night_set", "night_now", "push_on", "push_off",
          "mission_new", "mission_approve", "mission_pick", "mission_tell", "mission_skip", "mission_deliver", "mission_change", "mission_retry", "mission_stop", "mission_discard",
-         "shell_set", "standing_new", "standing_end"}
+         "shell_set", "standing_new", "standing_end", "door_shut"}
 
 
 # What needs you at home: a thief who has an open page outside must not get a way in that lasts.
-HOME = {"add_key", "pass_invite"}
+HOME = {"add_key", "pass_invite", "door_shut"}
 
 
+# A key that opens one address and nothing else. Nothing else opens that of the house either.
+ONLY = {"brief": "/api/brief", "house": "/api/house"}
 SHELL = re.compile(r"[\s\x00-\x1f\x7f-\x9f\u200b-\u200f\u2060\ufeff]*[!\uff01]")
 MODES = ("", "ask", "edits", "plan", "auto", "look")
 
@@ -78,8 +80,8 @@ def allowed(device, d):
     if device["kind"] != "key":
         return True
     may = device.get("may", "look")
-    if may == "brief":
-        return what == "brief"
+    if may in ONLY:
+        return may == what == "brief"
     if what in YOURS or may == "all":
         return what not in YOURS
     # Whoever may not say yes to commands may not get around the question either: by a session that never asks, by pressing Return in
@@ -117,7 +119,7 @@ class Console:
         self.hub, self.gate, self.memory, self.names, self.authority, self.app_zip = hub, gate, memory, {n.lower() for n in names}, authority, app
         self.open = {}                          # device id -> its open sockets
         self.missions = self.officer = self.team = self.relay = self.night = self.push = self.outside = None
-        self.standing = self.services = self.effort = self.why = self.evening = None
+        self.standing = self.services = self.effort = self.why = self.evening = self.house = self.ends = None
         self.warnings = set()
         self.byes = weakref.WeakKeyDictionary() # sockets that are being closed from here
         self.wires = weakref.WeakKeyDictionary()
@@ -134,7 +136,7 @@ class Console:
         if request.app[DOOR]:
             if request.host.lower() != self.outside.host:
                 raise web.HTTPForbidden(text="Not here.")
-            if not self.outside.set["open"]:
+            if self.outside.closed:
                 raise web.HTTPServiceUnavailable(text="Closed.")
         elif public(request.remote):
             raise web.HTTPForbidden(text="Not from the internet.")
@@ -155,8 +157,11 @@ class Console:
             d = None
         if not d or given and (d["kind"] != "key" or request.app[DOOR]):
             raise web.HTTPUnauthorized(text="Sign in first.")
-        if d.get("may") == "brief" and request.path != "/api/brief":        # it lies in a Shortcut, so it opens nothing else
-            raise web.HTTPForbidden(text="This key may only ask what needs you, at /api/brief.")
+        only = ONLY.get(d.get("may")) if d["kind"] == "key" else None
+        if only and request.path != only:                   # it lies in a Shortcut or on a shelf, so it opens nothing else
+            raise web.HTTPForbidden(text="This key may only ask what needs you, at %s." % only)
+        if request.path == ONLY["house"] and only != ONLY["house"]:
+            raise web.HTTPForbidden(text="This address is for a key of the house. Make one in Settings.")
         return d
 
     @web.middleware
@@ -206,6 +211,7 @@ class Console:
         if not 0 < (request.content_length or 0) <= 20000:
             raise web.HTTPRequestEntityTooLarge(max_size=20000, actual_size=0)
         address, body, d = self.address(request), await request.read(), {}
+        self.guard(request)                                         # the door may have been shut while this came in, slowly
         try:
             d = self.outside.careful(lambda: json.loads(body), address, wait=False)
             return work(d if isinstance(d, dict) else {}, address)
@@ -243,9 +249,24 @@ class Console:
         r.set_cookie(COOKIE, token, max_age=self.gate.life, path="/", secure=True, httponly=True, samesite="Strict")
         return r
 
-    def tell(self, words, **about):
+    def lock(self, shut):
+        """Shuts the door to the outside, or lifts that. Whatever happens to the file, whoever is inside goes out."""
+        try:
+            self.outside.lock(shut)
+        finally:
+            if self.outside.closed:
+                self.all_out()
+            self.hub.changed()
+
+    def all_out(self):
+        """Everyone from outside is cut off, and needs a passkey again."""
+        for x in [x["id"] for x in self.gate.devices.values() if x.get("door")]:
+            self.cut(x, 4401, b"closed")
+        self.gate.expire()
+
+    def tell(self, words, by="you", **about):
         """Written down, and sent to every device that gets notifications."""
-        self.hub.log.put(by="you", **about)
+        self.hub.log.put(by=by, **about)
         if self.push:
             job = asyncio.ensure_future(self.push.warn(words))
             self.warnings.add(job)
@@ -307,6 +328,8 @@ class Console:
     async def do(self, d, device):
         """One request, from the WebSocket or from a script. Returns the answer or raises Trouble."""
         what = str(d.get("do"))
+        if device.get("door") and self.outside.closed:          # on its way out
+            raise Trouble("The door is closed.")
         if not allowed(device, d):
             raise Trouble("This key may not do that.")
         if any(d.get(k) is not None and (not isinstance(d[k], str) or len(d[k]) > 300) for k in ("machine", "session", "ask", "day", "mission")):
@@ -344,6 +367,8 @@ class Console:
             return ("on, " if d.get("on") else "off, ") + "%d rules" % len(d.get("rules") or [])
         if d["do"] == "pass_open":
             return "open" if d.get("on") is True else "closed"
+        if d["do"] == "door_shut":
+            return "shut" if d.get("shut") is True else "no longer shut"
         if d["do"] == "shell_set":
             return "on" if d.get("on") is True else "off"
         if d["do"] == "standing_new":
@@ -430,6 +455,10 @@ class Console:
             return self.services.all()
         if what == "services_now":
             return await self.services.now()
+        if what == "ends":
+            return self.ends.all()
+        if what == "ends_now":
+            return await self.ends.now()
         if what == "effort":
             return self.effort.get(d.get("days", 7))
         if what == "evening":
@@ -458,11 +487,21 @@ class Console:
                 await self.sign_off(x)
             return {}
         if what == "pass_open":
-            self.outside.turn(d.get("on") is True)
-            if not self.outside.set["open"]:
-                self.gate.expire()
-                for x in [x["id"] for x in self.gate.devices.values() if x.get("door")]:
-                    self.cut(x, 4401, b"closed")
+            if d.get("on") is True and device.get("door"):
+                raise Trouble("Only at home, or over your VPN.")
+            try:
+                self.outside.turn(d.get("on") is True)
+            finally:
+                if self.outside.closed:
+                    self.all_out()
+                self.hub.changed()
+            return {}
+        if what == "door_shut":
+            if not self.outside:
+                raise Trouble("There is no door to the outside.")
+            if not isinstance(d.get("shut"), bool):
+                raise Trouble("Say whether it should be shut.")
+            self.lock(d["shut"])
             return {}
         if what == "remember":
             key, value = str(d.get("key"))[:200], d.get("value")
@@ -496,13 +535,35 @@ class Console:
         self.device(request)
         return web.Response(text=self.hub.brief()["text"])
 
+    async def house_get(self, request):
+        """For a home assistant: what needs you, the question that waits longest, and the door."""
+        return web.json_response(self.house.get(self.device(request)["id"]))
+
+    async def house_do(self, request):
+        """A spoken answer, or the door. A refusal is a sentence as well, so that it can be read aloud."""
+        device = self.device(request)
+        if not 0 < (request.content_length or 0) <= 4000:
+            raise web.HTTPRequestEntityTooLarge(max_size=4000, actual_size=0)
+        try:
+            d = await request.json()
+        except ValueError:
+            d = None
+        if not isinstance(d, dict):
+            raise web.HTTPBadRequest(text="Send a JSON object with a do.")
+        try:
+            return web.json_response(await self.house.do(d, device))
+        except Trouble as e:
+            return web.json_response({"ok": False, "text": str(e)})
+
     async def paste(self, request):
         """A picture for a message, kept on the machine of the session."""
         device = self.device(request)
         if not allowed(device, {"do": "send"}):
             raise web.HTTPForbidden(text="This key may not do that.")
+        data = await request.read()
+        self.guard(request)                         # the door may have been shut while this came in
         try:
-            return web.json_response({"ok": await self.hub.link(request.query.get("machine")).ask("paste", 60, data=base64.b64encode(await request.read()).decode())})
+            return web.json_response({"ok": await self.hub.link(request.query.get("machine")).ask("paste", 60, data=base64.b64encode(data).decode())})
         except Trouble as e:
             return web.json_response({"error": str(e)}, status=409)
 
@@ -559,6 +620,8 @@ class Console:
         state(self.hub.state())
         try:
             async for m in ws:
+                if device.get("door") and self.outside.closed:      # it is being closed: nothing more is taken from there
+                    break
                 if m.type != WSMsgType.TEXT:
                     continue
                 try:
@@ -639,6 +702,8 @@ class Console:
             a.router.add_post("/api/login", self.login)
             a.router.add_post("/api/do", self.script)
             a.router.add_get("/api/brief", self.brief)
+            a.router.add_get(ONLY["house"], self.house_get)
+            a.router.add_post(ONLY["house"], self.house_do)
             a.router.add_get("/app.zip", self.download)
             if self.authority:
                 a.router.add_get("/pandemonium.crt", self.certificate)

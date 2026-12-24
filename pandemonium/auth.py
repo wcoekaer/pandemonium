@@ -72,7 +72,7 @@ class Slow(Exception):
         self.seconds = seconds
 
 
-LEVELS = ("brief", "look", "work", "all")
+LEVELS = ("brief", "house", "look", "work", "all")
 HOURS = 12                                  # from outside, a passkey is asked for again after this long
 
 
@@ -135,7 +135,7 @@ class Gate:
             return self.add(device, address)
 
     def add(self, device, address="", kind="computer", may=""):
-        """`may` is what a key is good for: brief, look, work or all."""
+        """`may` is what a key is good for: one of LEVELS."""
         token, now = secrets.token_urlsafe(32), int(self.clock())
         self.devices[self.digest(token)] = {"id": secrets.token_hex(6), "name": device[:80] or "A computer", "kind": kind, "since": now, "seen": now, "address": address}
         if kind == "key":

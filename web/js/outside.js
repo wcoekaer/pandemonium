@@ -69,7 +69,7 @@ export function gateway() {
   const remove = async k => { if (await sure({ title: 'Remove this passkey?', text: `Whoever signed in with the passkey of “${k.name}” is signed out, and it opens nothing anymore.`, yes: 'Remove it' })) again(A.link.ask('pass_remove', { passkey: k.id })); else gateway(); };
   const shutIt = async () => { if (await sure({ title: 'Close the door to the outside?', text: OUTSIDE ? 'You are cut off here at once, and can open it again only at home or over your VPN.' : 'Everyone who signed in from outside is cut off at once. The passkeys stay.', yes: 'Close it' })) again(A.link.ask('pass_open', { on: false })); else gateway(); };
   const draw = () => A.link.ask('pass_list').then(r => body.replaceChildren(...[
-    h('p', { style: 'color:#c9dadb' }, r.open ? h('span', null, 'Open at ', h('b', null, r.address), `, only with a passkey. You stay signed in for ${r.hours} hours, then it asks for the passkey again.`) : 'Closed. Nobody can sign in from the internet.'),
+    h('p', { style: 'color:#c9dadb' }, r.open ? h('span', null, 'Open at ', h('b', null, r.address), `, only with a passkey. You stay signed in for ${r.hours} hours, then it asks for the passkey again.`) : r.shut ? 'Shut in a hurry. Nobody can come in from the internet, and everyone there was signed out.' : 'Closed. Nobody can sign in from the internet.'),
     h('div', { class: 'hosts', style: 'margin-top:14px' }, r.keys.length ? r.keys.map(k => h('div', { class: 'host', style: 'grid-template-columns:minmax(0,1fr) auto' }, h('span', null, h('b', null, k.name), h('small', { style: 'display:block;color:var(--dim)' }, `Passkey made ${at(k.since)}, used ${at(k.seen)}`)),
       h('button', { class: 'b', onclick: () => remove(k) }, 'Remove'))) : h('p', { class: 'none' }, 'There is no passkey yet, so nobody can come in.')),
     link && h('div', { class: 'reach', style: 'margin:16px 0 0' }, h('p', null, 'Open this link on the device that should get in, within 10 minutes. It works once. Devices that share their passkeys, such as those with your Apple Account, need only one.'),
@@ -78,4 +78,19 @@ export function gateway() {
     h('div', { class: 'btns', style: 'margin-top:18px' }, r.open && !OUTSIDE && !link && h('button', { class: 'b' + (r.keys.length ? '' : ' holo'), onclick: invite }, 'Add a passkey'),
       r.open ? h('button', { class: 'b', onclick: shutIt }, 'Close the door') : h('button', { class: 'b holo', onclick: () => again(A.link.ask('pass_open', { on: true })) }, 'Open the door'))].filter(Boolean))).catch(e => body.replaceChildren(h('p', { class: 'bad' }, e.message)));
   open(h('div', { class: 'p', style: 'width:min(640px,94vw)' }, shut(), h('h1', null, 'From outside'), body)); draw();
+}
+
+// Shut in a hurry, here or by a voice at home. Only devices at home can do it, or lift it.
+const turnDoor = on => A.link.ask('door_shut', { shut: on }).catch(trouble);
+export function doorSwitch() {
+  if (OUTSIDE || !A.door) return null;
+  const box = h('div', { class: 'reach' }), draw = () => box.replaceChildren(h('p', null, A.door.shut ? 'The door to the outside is shut. Nobody can come in from the internet.' : 'The door to the outside is open, for your passkeys.'),
+    h('button', { class: 'b' + (A.door.shut ? ' holo' : ''), onclick: async e => { e.target.disabled = true; const on = !A.door.shut; await (on ? turnDoor(true) : A.link.ask('pass_open', { on: true }).catch(trouble)); A.door = { ...A.door, shut: on }; draw(); } }, A.door.shut ? 'Open it again' : 'Shut it now'));
+  draw();
+  return box;
+}
+export function doorCard() {
+  if (A.memory.doorshut && A.door && !A.door.shut) A.remember('doorshut', null);
+  const on = !OUTSIDE && A.door?.shut && !A.memory.doorshut;
+  return { mark: !!on, build: () => on ? [h('div', { class: 'p q' }, h('h3', null, 'The door to the outside is shut'), h('p', { class: 'words' }, 'Nobody can come in from the internet, not even you.'), h('div', { class: 'btns' }, h('button', { class: 'b', onclick: () => A.link.ask('pass_open', { on: true }).catch(trouble) }, 'Open it again'), h('button', { class: 'b', onclick: () => A.remember('doorshut', true) }, 'Leave it shut')))] : [] };
 }
