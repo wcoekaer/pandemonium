@@ -21,7 +21,7 @@ def world(tmp_path, work):
         h = hub.Hub(config.complete({"machines": [{"id": "here", "name": "Studio"}], "data": str(tmp_path)}))
         h.links = {"here": Link(h, "here", None)}
         h.links["here"].name = "Studio"
-        now, console = [1000.0], SimpleNamespace(outside=None)
+        now, console = [1000.0], SimpleNamespace(outside=None, gate=None)
         x = house.House(h, console, lambda: now[0], 0)
         await work(x, h.links["here"], now)
     asyncio.run(main())
@@ -457,3 +457,14 @@ def test_an_answer_that_would_wake_a_speaker_is_not_read(tmp_path, monkeypatch):
         got = await x.do({"do": "answer"}, HOUSE)
         assert got["ok"] and not wakes(got["text"])
     world(tmp_path, work)
+
+
+def test_what_could_not_be_written_down_is_tried_again():
+    said = []
+
+    def fails():
+        said.append("gate")
+        raise OSError(28, "No space left on device")
+    x = house.House(SimpleNamespace(links={}), SimpleNamespace(gate=SimpleNamespace(again=fails), outside=SimpleNamespace(again=lambda: said.append("outside"))))
+    asyncio.run(x.step())
+    assert said == ["gate", "outside"]                              # one that fails does not keep the other from it

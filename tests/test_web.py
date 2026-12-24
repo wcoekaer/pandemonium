@@ -336,6 +336,46 @@ def test_a_full_disk_locks_nobody_out(tmp_path, monkeypatch):
     assert "Other" not in [d["name"] for d in g.devices.values()]
 
 
+def test_who_comes_from_outside_is_never_written_down_as_somebody_at_home(tmp_path, monkeypatch):
+    f = tmp_path / "devices.json"
+    g, write, count = Gate(f, "you"), Gate.save, []
+
+    def once(self):
+        count.append(1)
+        if len(count) > 1:
+            full()
+        write(self)
+    monkeypatch.setattr(Gate, "save", once)
+    token, new = g.prove({"id": "p1", "name": "Phone"}, "Phone", "192.0.2.1")
+    after = Gate(f, "you")                                          # the disk was full from then on, and the console starts again
+    assert new["door"] == "outside" and not after.who(token) and after.who(token, door="outside")["pass"] == "p1"
+
+
+def test_who_was_signed_out_stays_out_as_soon_as_there_is_room(tmp_path, monkeypatch):
+    f = tmp_path / "devices.json"
+    g = Gate(f, "you")
+    key, phone = g.add("Script", kind="key", may="all"), g.prove({"id": "p1", "name": "Phone"}, "Phone", "192.0.2.1")[0]
+    with monkeypatch.context() as m:
+        m.setattr("pandemonium.auth.json.dump", full)
+        for change in (lambda: g.remove(g.who(key)["id"]), g.expire, g.again):
+            with pytest.raises(OSError):
+                change()
+        assert not g.who(key) and not g.who(phone, door="outside") and Gate(f, "you").who(key)      # the file does not know yet
+    g.again()
+    assert not Gate(f, "you").who(key) and not Gate(f, "you").who(phone, door="outside")
+    other = Gate(f, "you")                                          # another process has read the file ...
+    late = g.add("Late", kind="key")
+    other.merge()
+    assert g.remove(g.who(late)["id"])
+    other.save()                                                    # ... and writes back what it had read
+    assert Gate(f, "you").who(late)
+    g.again()
+    assert not Gate(f, "you").who(late) and not g.who(late)
+    was = f.stat().st_mtime_ns
+    g.again()
+    assert f.stat().st_mtime_ns == was, "nothing to write, so nothing is written"
+
+
 def test_a_line_that_cannot_be_written_stops_nothing(tmp_path, monkeypatch):
     d = Diary(tmp_path / "log", 5)
     with monkeypatch.context() as m:

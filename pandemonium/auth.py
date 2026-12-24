@@ -84,6 +84,7 @@ class Gate:
         self.wrong = {}                     # address -> [count, when the next try is allowed]
         self.lock = asyncio.Lock()
         self.devices, self.removed, self.version = {}, set(), None
+        self.unsaved = False                # something counts here that the file does not say yet
         self.merge()
         self.saved = 0
 
@@ -95,11 +96,14 @@ class Gate:
                 for k, d in json.loads(self.path.read_text()).items():
                     if k not in self.removed:
                         self.devices.setdefault(k, d)
+                    else:                           # another process has written it back
+                        self.unsaved = True
                 self.version = version
         except (OSError, ValueError):
             pass
 
     def save(self):
+        self.unsaved = True
         self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.merge()
         new = self.path.with_suffix(".new")
@@ -107,7 +111,7 @@ class Gate:
             json.dump(self.devices, f, indent=1)
         os.replace(new, self.path)
         self.version = os.stat(self.path).st_mtime_ns
-        self.saved = self.clock()
+        self.saved, self.unsaved = self.clock(), False
 
     def try_save(self):
         """For what counts in memory as well: a full disk must not keep you out. After a restart it is not known."""
@@ -116,6 +120,12 @@ class Gate:
         except OSError:
             self.saved = self.clock()                               # not again with every request
             log.exception("The list of signed-in computers cannot be written down now")
+
+    def again(self):
+        """Writes down what could not be written before: that somebody was signed out, or needs the passkey again. Otherwise a restart would undo it."""
+        self.merge()
+        if self.unsaved:
+            self.save()
 
     @staticmethod
     def digest(token):
@@ -144,10 +154,10 @@ class Gate:
             self.wrong.pop("*", None)
             return self.add(device, address)
 
-    def add(self, device, address="", kind="computer", may=""):
-        """`may` is what a key is good for: one of LEVELS."""
+    def add(self, device, address="", kind="computer", may="", **more):
+        """`may` is what a key is good for: one of LEVELS. `more` is written down in the same moment as the rest."""
         token, now = secrets.token_urlsafe(32), int(self.clock())
-        self.devices[self.digest(token)] = {"id": secrets.token_hex(6), "name": device[:80] or "A computer", "kind": kind, "since": now, "seen": now, "address": address}
+        self.devices[self.digest(token)] = {"id": secrets.token_hex(6), "name": device[:80] or "A computer", "kind": kind, "since": now, "seen": now, "address": address, **more}
         if kind == "key":
             self.devices[self.digest(token)]["may"] = may if may in LEVELS else "look"
             try:
@@ -164,17 +174,17 @@ class Gate:
         keeps its notifications. Returns the new token, and the device when it was not known before."""
         was = self.devices.get(self.digest(old)) if old else None
         now, known = int(self.clock()), bool(was and was.get("pass") == passkey["id"] and self.kept(was) > 0)
-        if not known:
-            token = self.add(device, address)
-            was = self.devices[self.digest(token)]
-        else:
-            token = secrets.token_urlsafe(32)
-            self.removed.add(self.digest(old))
-            del self.devices[self.digest(old)]
-            self.devices[self.digest(token)] = was
-        was.update({"door": "outside", "pass": passkey["id"], "proved": now, "known": now, "seen": now, "address": address})
+        proof = {"door": "outside", "pass": passkey["id"], "proved": now, "known": now}
+        if not known:                       # never written down without its door: after a restart it would count at home, and for a month
+            token = self.add(device, address, **proof)
+            return token, self.devices[self.digest(token)]
+        token = secrets.token_urlsafe(32)
+        self.removed.add(self.digest(old))
+        del self.devices[self.digest(old)]
+        self.devices[self.digest(token)] = was
+        was.update(proof, seen=now, address=address)
         self.try_save()
-        return token, None if known else was
+        return token, None
 
     def who(self, token, address="", door=""):
         """The device a token belongs to, or None. What was signed in at one door is worth nothing at the other."""
