@@ -3,7 +3,8 @@ import json
 
 import pytest
 
-from pandemonium import config, hub
+from pandemonium import config, hub, missions
+from pandemonium.parts import Part
 from pandemonium.revive import Revive
 
 
@@ -27,6 +28,7 @@ class Link:
             raise hub.Trouble(self.wrong[more["session"]])
         if do == "reopen":
             self.state["sessions"].append(s(more["session"], mode=more["mode"]))
+            assert more.pop("tool") in ("claude", "codex")
         return {}
 
 
@@ -112,9 +114,11 @@ def test_what_you_closed_is_not_offered(tmp_path):
         x = new()
         link.set(s("a"), s("b", pid=7), s("c"), s("d"))
         await step(x)
-        link.state["sessions"] = [s("b2", pid=7), s("c"), s("d")]    # `a` was left in its terminal; `b` went on under a new id, after /clear
+        link.state["sessions"] = [s("b", pid=7), s("c"), s("d")]     # `a` was left in its terminal
         await step(x)
         await step(x, 100)
+        link.state["sessions"] = [s("b2", pid=7), s("c"), s("d")]    # `b` went on under a new id, after /clear
+        await step(x)
         x.stopped(link, "c")                                        # closed from a page, in the moment before the machine went down
         link.set(boot="b2")
         assert sorted(await step(x)) == ["b2", "d"]
@@ -161,6 +165,7 @@ def test_only_tmux_ended(tmp_path):
 def test_what_closes_a_session_tells_the_parts(tmp_path):
     """Whoever closes one through the console: a page, a mission, the night shift."""
     async def work(h, link, new, step, now):
+        assert issubclass(missions.Missions, Part)              # which came before the parts, and hears of it as well
         x, real = new(), hub.Link(h, {"id": "mac", "name": "Mac"})
         link.set(s("a"))
         await step(x)

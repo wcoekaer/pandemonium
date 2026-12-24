@@ -1,0 +1,69 @@
+"""Finds what looks like a password, a key or a token, so that it is not written down and not shown to another agent.
+
+It can only know the usual shapes. It would rather take a harmless string for a secret than miss one.
+"""
+
+import re
+import unicodedata
+
+GONE = "[removed: it looks like a secret]"
+SHAPES = [
+    ("a private key", re.compile(r"-----BEGIN [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----.*?(?:-----END [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----|\Z)", re.S)),
+    ("a token", re.compile(r"\b(?:sk-[\w-]{16,}|gh[pousr]_\w{16,}|github_pat_\w{16,}|glpat-[\w-]{16,}|xox[abeprs]-[\w-]{10,}|(?:AKIA|ASIA)[0-9A-Z]{12,}|AIza[\w-]{30,}|ya29\.[\w-]{16,}|npm_\w{30,}|hf_\w{30,}|SG\.[\w-]{16,}\.[\w-]{16,}|[rsp]k_(?:live|test)_\w{10,}|dop_v1_\w{30,})")),
+    ("a token", re.compile(r"\beyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]*")),
+    ("a password in an address", re.compile(r"://[^\s/:@]{0,100}:([^\s/@]{1,200})@")),
+    ("a token", re.compile(r"(?i)\b(?:bearer|basic)\s+([\w.~+/=-]{12,})")),
+    ("a password", re.compile(r"(?i)(?:\bsshpass\s+-p\s*|\s(?:-u|--user)[ =]+[\"']?[^\s:\"']{1,100}:)([^\s\"']{3,})")),
+    ("a password", re.compile(r"(?i)--[\w-]{0,30}(?:password|passwd|pass|token|secret|key)[ =]+[\"']?([^\s\"']{4,})")),
+    ("a password", re.compile(r"(?i)(?:password|passwd|passphrase|passcode|pwd|secret|token|api[_ -]?key|access[_ -]?key|private[_ -]?key|credentials?)[\w-]{0,30}[\"'`]?\s{0,3}(?:=>|:=|=|:|\bis\b|\bwas\b)\s{0,3}[\"'`]?([^\s\"'`,;)}\]]{4,})")),
+    ("a password", re.compile(r"(?i)\bpass(?:word|phrase|code)?\s+[\"'`]?((?=[^\s\"'`]*\d)[^\s\"'`,;)]{6,})")),
+]
+# Said after "password =" without being one.
+HARMLESS = re.compile(r"(?i)(?:\$[A-Z_{(]\S*|<[^>]*>?|\*+|x{3,}|\.{3}|…|(?:os|process|settings|config|cfg|self|req|request|args|env|secrets)\.\S+|(?:os\.)?getenv\S*|env\S{0,2}|(?:none|null|nil|true|false|undefined|str|string|text|bytes|int|number|bool|boolean|any|object|required|optional|missing|empty|unset|invalid|expired|wrong|rejected|refused|needed|stored|read|taken|passed|sent|given|kept|used|only|with|from|that|this|then|when|also|never|always|still|being|where)[.:!?)]*)\Z")
+WORD = re.compile(r"(?<![\w+=-])[A-Za-z0-9+/_=-]{20,}(?![\w+=-])")
+HEX = re.compile(r"(?<![\w:-])(?:[0-9a-fA-F]{32}|[0-9a-fA-F]{48,})(?![\w-])")
+
+
+def kind(c):
+    return "a" if c.islower() else "A" if c.isupper() else "0" if c.isdigit() else "-"
+
+
+def random_(w):
+    """Whether a long word looks drawn by lot: letters large and small and digits, changing all the time. Paths and names do not."""
+    if not (re.search(r"[a-z]", w) and re.search(r"[A-Z]", w) and len(re.findall(r"\d", w)) >= 2):
+        return False
+    return not re.search(r"[a-z]{5}", w) or sum(kind(a) != kind(b) for a, b in zip(w, w[1:])) > .47 * len(w)
+
+
+def spans(text):
+    out = []
+    for name, shape in SHAPES:
+        for m in shape.finditer(text):
+            a, b = m.span(1) if m.re.groups and m.group(1) is not None else m.span()
+            if m.re.groups and HARMLESS.match(text[a:b]):
+                continue
+            out.append((a, b, name))
+    out += [(m.start(), m.end(), "a long random text") for m in WORD.finditer(text) if random_(m.group())]
+    out += [(m.start(), m.end(), "a long random number") for m in HEX.finditer(text) if len(set(m.group())) > 6]
+    return sorted(out, key=lambda s: (s[0], -s[1]))
+
+
+def plain(text):
+    """Without what nobody sees: letters of no width, and other forms of the same letters."""
+    return "".join(c for c in unicodedata.normalize("NFKC", str(text)) if unicodedata.category(c) != "Cf")
+
+
+def found(text):
+    """What kind of secret seems to be in a text, or ""."""
+    return next((name for _, _, name in spans(plain(text))), "")
+
+
+def mask(text):
+    text, out, at = plain(text), [], 0
+    for a, b, _ in spans(text):
+        if b <= at:
+            continue
+        if a >= at:
+            out += [text[at:a], GONE]
+        at = b
+    return "".join(out) + text[at:]

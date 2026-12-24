@@ -208,6 +208,9 @@ def test_nothing_of_the_repository_runs_and_nothing_is_written(tmp_path):
     (r / ".gitattributes").write_text("*.py filter=evil diff=evil\n")
     git(r, "add", ".gitattributes")
     git(r, "commit", "-qm", "Attributes")
+    head = git(r, "cat-file", "commit", "HEAD").replace("\n\n", "\ngpgsig -----BEGIN PGP SIGNATURE-----\n \n AAAA\n -----END PGP SIGNATURE-----\n\n", 1)
+    signed = subprocess.run(["git", "-C", str(r), "hash-object", "-t", "commit", "-w", "--stdin"], input=head.encode(), stdout=subprocess.PIPE, check=True).stdout.decode().strip()
+    git(r, "reset", "-q", "--soft", signed)
     for k in ("core.fsmonitor", "filter.evil.clean", "filter.evil.smudge", "filter.evil.process", "diff.evil.textconv", "diff.external", "gpg.program", "core.pager", "core.sshCommand", "credential.helper"):
         git(r, "config", k, str(bad))
     git(r, "config", "filter.evil.required", "true")
@@ -248,7 +251,9 @@ def test_a_slow_git_and_a_strange_repository(tmp_path, monkeypatch):
 def test_a_program_that_hangs_ends_with_everything_it_started(tmp_path):
     mark = "ends-%d" % os.getpid()
     source = "import subprocess,time,json\nprint(json.dumps({'a':1}),flush=True)\nsubprocess.Popen(['/bin/sh','-c','sleep 71; : %s'])\ntime.sleep(60)" % mark
+    began = time.time()
     got = asyncio.run(ends.program(source, {}, 1))
+    assert time.time() - began < 20
     assert got == [{"a": 1}, {"late": True}]
     time.sleep(.3)
     assert mark.encode() not in subprocess.run(["ps", "-axo", "args="], stdout=subprocess.PIPE).stdout

@@ -37,8 +37,8 @@ NAMES = {t["name"] for t in TOOLS}
 
 
 class Team(Part):
-    def __init__(self, hub, path):
-        self.hub, self.path = hub, path
+    def __init__(self, hub, path, more=list):
+        self.hub, self.path, self.more = hub, path, more        # `more` gives the tools that every session gets
         self.all = load(path, {})           # "machine/session" -> {reach, mode, agents: {a1: {...}}, started, sent}
         self.waiting = set()
 
@@ -54,7 +54,7 @@ class Team(Part):
         x = self.hub.link(d.get("machine"))
         if d.get("direct") not in ("here", "all"):
             raise Trouble("Say where it may start agents.")
-        got = await x.ask("start", 90, tools=TOOLS, **{k: d.get(k) for k in ("tool", "cwd", "text", "model", "mode", "title", "profile") if d.get(k)})
+        got = await x.ask("start", 90, tools=TOOLS + self.more(), **{k: d.get(k) for k in ("tool", "cwd", "text", "model", "mode", "title", "profile") if d.get(k)})
         self.all[x.id + "/" + got["session"]] = {"reach": d["direct"], "mode": d.get("mode") or "", "cwd": d.get("cwd") or "~", "agents": {}, "started": [], "sent": [], "at": int(time.time())}
         self.save()
         return got

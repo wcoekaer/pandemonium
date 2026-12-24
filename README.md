@@ -15,8 +15,11 @@ where you were.
 - **Night shift**: missions that start by themselves, at a time, when a command fails or when it prints something new.
 - **Phone**: the whole console on a small screen, with notifications when an agent needs you, and a question for Siri.
 - **From outside**: an optional second door for the road that opens only with a passkey.
-- **Reports**: what your agents did today, where their time and your budget went, which of your live services run and how far behind they are, and why agents
-  keep asking the same.
+- **Reports**: what your agents did today, what they left uncommitted or not pushed, where their time and your budget went, which of your live services run and how
+  far behind they are, and why agents keep asking the same.
+- **After a restart**: the sessions that were open on a machine are offered again, with one click.
+- **Hand over**: when a budget runs out, Codex goes on where Claude stopped, or the other way around.
+- **Shared memory**: agents can ask whether a problem was solved before, on any machine.
 - **Four themes**: sci-fi, a dungeon, a grid of light, and a war room.
 - **Launch**: start Claude Code or Codex on any machine, or open a closed session again.
 - **Accounts**: who is signed in where, how much budget is left, switching through the tools' own sign-in, and several accounts
@@ -75,6 +78,9 @@ A sign-in from outside lasts 12 hours, then the device needs its passkey again. 
 Passkeys and script keys can only be added at home. *Close the door*, on any device, cuts everyone outside off at once; it opens again only from home. The name
 is public: certificates are listed, so strangers will find the sign-in page.
 
+**In a hurry**, *Shut it now* in Settings at home does the same, and so does a [home assistant](#on-your-phone) when you tell it to. Whoever comes from outside then
+reads "Closed.", you too. It stays shut after a restart, and a card on the bridge says so until you open it again.
+
 ## How sessions work
 
 | | Read | Write | Terminal |
@@ -109,6 +115,25 @@ changed. It also never sends a message while there is unsent text in the session
 **Pictures**: paste one into the reply, or drop it there. **Go back to here**, next to each of your messages, opens a new session with
 the conversation up to that point; the old one stays as it is. **Search**: Command-K also finds what was said, on every machine.
 **What happened** in Settings lists everything that was done from the console, and by whom.
+
+### After a restart
+
+When a machine restarted, or its tmux server ended, a card on the bridge offers the sessions that were open there. Open all of them with one click, or choose. They come
+back with their conversation, folder and account. Those that did things without asking come back asking, unless you give them that back yourself. Nothing opens by
+itself, and what you had closed is not offered.
+
+### Hand over
+
+*Hand over to Codex* (or Claude), next to a session, starts the other tool in the same folder with a text about the work: what you want, what is done, what is not, and
+what to watch for. The agent writes it, when it has budget left. Without it, the text is put together from the conversation and from git. You read and change it before
+anything starts, and the old session stays. When an account is nearly used up, the session suggests it.
+
+### Shared memory
+
+Switch it on in Settings, *Shared memory*. Sessions that you start or open again from the console then get two tools: one asks "was this solved before?" and looks through
+the lessons and the past conversations on all machines, the other writes down a problem and what solved it. What looks like a password or a key is refused, and is left
+out of what agents read; that is a net with holes, not a guarantee. You can read, search and throw away the lessons on the same page. Think about whether agents of
+one project may read about another before you switch it on: there is no wall between projects.
 
 ## Missions
 
@@ -179,10 +204,13 @@ Such a command runs code of the project, and the agent may have changed that cod
 
 ## Reports
 
-All of them are under Settings and Command-K, and the first three at the bottom of the map.
+All of them are under Settings and Command-K, and three of them at the bottom of the map.
 
 - **The day**: for each project what was finished, what is open and what waits for you, put into words by a small model (Claude Haiku, with your own sign-in) from what the
   agents said last. It comes once a day when you set `evening: "18:00"` in `config.yaml`, and whenever you ask.
+- **Loose ends**: for every machine, the folders with changes that are not committed or commits that are not pushed, how old they are, which session left them, and how
+  the last tests ended that an agent ran there. Open that session, or start a new one with a text that is written for you and that you can change. Pandemonium reads the
+  transcripts and asks git; it runs no tests, fetches nothing and writes nothing. "Not pushed" is what git knew after its last fetch.
 - **Where the effort goes**: how long agents worked for each project, how long they waited for you, and what that took of your budget. The budget is an estimate: what an
   account used, divided by how long each project worked with it.
 - **Live services**: name your services in `config.yaml` (see `config.example.yaml`), and see whether each one runs and answers, which version it is, and what is on the main
@@ -226,6 +254,23 @@ Other voice assistants can use the same address:
 ```bash
 curl --cacert pandemonium.crt -H "Authorization: Bearer $KEY" https://studio.local:8796/api/brief
 ```
+
+**Your home assistant.** Settings, *New key for a script*, *Home assistant*, makes a key for a voice in your house. It reads aloud what an agent asks and brings your
+answer back. A spoken yes counts only for commands that are known to be harmless in full, such as `make test`; for edits and everything else it says that you have to
+look yourself. A no is always possible for a permission question. The key works on your home network only, at this one address:
+
+```bash
+.venv/bin/python -m pandemonium key kitchen --may house
+curl --cacert pandemonium.crt -H "Authorization: Bearer $KEY" https://studio.local:8796/api/house
+# {"text": "One agent waits for you. ...", "waiting": 1,
+#  "question": {"id": "...", "text": "Fix the cart, on Studio, wants to run: make test", "yes": true, "why": ""},
+#  "door": {"known": true, "shut": false}}
+curl ... -d '{"do": "answer", "id": "...", "answer": "yes"}'      # {"ok": true, "text": "..."}, a sentence to read aloud
+curl ... -d '{"do": "door", "shut": true}'                        # shuts the door to the outside; false opens it again
+```
+
+An `id` works once, for three minutes, and only while the same question is on the screen. Whoever can speak to your assistant can say yes to harmless commands and
+shut or open that door, so do not give this key to one that strangers can reach.
 
 ## Two accounts on one machine
 
@@ -277,9 +322,9 @@ curl --cacert pandemonium.crt -H "Authorization: Bearer $KEY" -H "Content-Type: 
 ```
 
 `state`, `brief` (what needs you, in sentences), `read`, `search`, `closed`, `start`, `send`, `answer`, `key`, `reopen`, `takeover`,
-`stop`, `rename`, `history`, `log`, `services`, `effort` and `evening` are the useful ones. Entries of a conversation are described in [docs/entries.md](docs/entries.md).
+`stop`, `rename`, `history`, `log`, `services`, `effort`, `evening` and `ends` are the useful ones. Entries of a conversation are described in [docs/entries.md](docs/entries.md).
 
-A key may only ask what needs you (`brief`), `look`, `work` (also start sessions and write to them) or do `all` with sessions (also say yes to commands). You can make and
+A key may only ask what needs you (`brief`), be a voice in your house (`house`), `look`, `work` (also start sessions and write to them) or do `all` with sessions (also say yes to commands). You can make and
 delete keys in Settings too. No key can change accounts, make keys or sign computers out. Guard them like your password.
 
 ## How it is built

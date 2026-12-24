@@ -51,7 +51,7 @@ class Agent:
             return {"session": await m.start(d.get("tool"), str(d.get("cwd") or ""), str(d.get("text") or ""), str(d.get("model") or ""), str(d.get("mode") or ""), str(d.get("title") or ""), profile=str(d.get("profile") or ""),
                                              tools=d.get("tools"), how=d.get("how"))}
         if what == "reopen":
-            return {"session": await m.reopen(sid, str(d.get("model") or ""), str(d.get("mode") or ""), str(d.get("text") or ""), str(d.get("profile") or ""))}
+            return {"session": await m.reopen(sid, str(d.get("model") or ""), str(d.get("mode") or ""), str(d.get("text") or ""), str(d.get("profile") or ""), d.get("tools"), str(d.get("tool") or ""))}
         if what == "takeover":
             return {"session": await m.takeover(sid, bool(d.get("sure")), None if d.get("profile") is None else str(d["profile"]))}
         if what == "fork":

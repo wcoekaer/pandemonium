@@ -17,8 +17,8 @@ KEPT = ("id", "tool", "title", "cwd", "folder", "repo", "profile", "mode", "aske
 
 
 class Revive(Part):
-    def __init__(self, hub, path, missions=None, clock=time.time):
-        self.hub, self.path, self.missions, self.clock = hub, path, missions, clock
+    def __init__(self, hub, path, missions=None, clock=time.time, tools=list):
+        self.hub, self.path, self.missions, self.clock, self.tools = hub, path, missions, clock, tools
         self.machines = {m: d for m, d in load(path, {}).items() if isinstance(d, dict) and isinstance(d.get("open"), dict) and isinstance(d.get("offer"), dict)}
         self.busy, self.wrong, self.saved = {}, {}, 0.0      # machine -> which one opens now; (machine, session) -> why it did not open
         self.dirty = False
@@ -142,7 +142,7 @@ class Revive(Part):
                 self.hub.changed()
                 try:
                     if not self.hub.session(x.id, sid):
-                        await x.ask("reopen", 90, session=sid, mode=mode, model=r["asked_model"], profile=r["profile"])
+                        await x.ask("reopen", 90, session=sid, tool=r["tool"], mode=mode, model=r["asked_model"], profile=r["profile"], **({"tools": self.tools()} if self.tools() else {}))
                     m["offer"].pop(sid, None)
                     self.wrong.pop((x.id, sid), None)
                     self.hub.log.put(**about)

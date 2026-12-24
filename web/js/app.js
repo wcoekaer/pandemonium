@@ -15,11 +15,13 @@ import { kindFor, offerFor, standing } from './kinds.js';
 import { OUTSIDE, passForm, thisDevice, doorCard } from './outside.js';
 import { looseEnds, endsCard } from './ends.js';
 import { reviveCard } from './revive.js';
+import { handOver, handoverCard, nearly, other } from './handover.js';
+import { lessons } from './lessons.js';
 import { missions, newMission, members, says, needs, cards } from './missions.js';
 
 const B = document.body, link = new Link(), talks = new Talks(link), native = window.webkit?.messageHandlers?.pandemonium;
 export const A = {
-  link, native, machines: [], sessions: [], links: [], clashes: [], missions: null, team: null, talks: null, officer: null, night: null, standing: null, services: null, why: null, evening: null, door: null, ends: null, revive: null, members: new Map(), accounts: [], projects: [], memory: {}, skew: 0, by: new Map(), past: new Map(), cur: null, loaded: false,
+  link, native, machines: [], sessions: [], links: [], clashes: [], missions: null, team: null, talks: null, officer: null, night: null, standing: null, services: null, why: null, evening: null, door: null, ends: null, revive: null, handover: null, lessons: null, members: new Map(), accounts: [], projects: [], memory: {}, skew: 0, by: new Map(), past: new Map(), cur: null, loaded: false,
   now: () => Date.now() / 1000 + A.skew,
   machine: id => A.machines.find(m => m.id === id) || { id, name: id, up: false, accounts: [], models: [], folders: [] },
   session: key => A.by.get(key) || A.past.get(key),
@@ -104,7 +106,7 @@ export const gateOf = (s, title) => gate(s, { answer: answer(s), title, officer:
 function drawQueue() {
   const live = A.sessions.filter(s => A.machine(s.machine).up), busyTalking = new Set((A.talks || []).filter(t => t.state === 'talking').flatMap(t => [t.a, t.b].map(x => x.machine + '/' + x.session)));
   const asks = live.filter(s => s.state === 'asks').sort((a, b) => a.since - b.since), wrong = live.filter(s => s.state === 'failed'),
-    mine = cards(), duo = talking(), dawn = morning(), more = reports(), kinds = standing(), cards_ = [doorCard(), reviveCard(), endsCard()], away = A.away && live.filter(s => s.last > A.away).length, turn = live.filter(s => unseen(s) && !A.members.has(s.key) && !busyTalking.has(s.key)).sort((a, b) => b.asks_you - a.asks_you || b.last - a.last).slice(0, 10), down = A.machines.filter(m => !m.up && A.loaded);
+    mine = cards(), duo = talking(), dawn = morning(), more = reports(), kinds = standing(), cards_ = [doorCard(), reviveCard(), handoverCard(), endsCard()], away = A.away && live.filter(s => s.last > A.away).length, turn = live.filter(s => unseen(s) && !A.members.has(s.key) && !busyTalking.has(s.key)).sort((a, b) => b.asks_you - a.asks_you || b.last - a.last).slice(0, 10), down = A.machines.filter(m => !m.up && A.loaded);
   const n = asks.length + mine.mark.length, clash = A.clashes.filter(c => !(A.memory['clash:' + c.machine + '/' + c.a + '/' + c.b] >= c.at)).map(c => ({ ...c, one: A.by.get(c.machine + '/' + c.a), two: A.by.get(c.machine + '/' + c.b) })).filter(c => c.one && c.two);
   document.title = n ? `(${n}) Pandemonium` : 'Pandemonium';
   if (A.native && A.badge !== n) { A.badge = n; A.native.postMessage({ type: 'badge', count: n }); }
@@ -113,7 +115,7 @@ function drawQueue() {
     ...mine.build(),
     ...asks.map(s => s.ask ? gateOf(s, who(s)) : h('div', { class: 'p q asks' }, who(s), h('p', null, 'It waits for an answer.'))),
     ...wrong.map(s => h('div', { class: 'p q' }, who(s), h('p', { class: 'words bad' }, s.say || 'It stopped with an error.'), h('div', { class: 'btns' }, h('button', { class: 'b', onclick: () => openSession(s) }, 'Open'), h('button', { class: 'b', onclick: () => A.call('stop', s).catch(trouble) }, 'Close it')))),
-    ...cards_.slice(0, 2).flatMap(c => c.build()), ...kinds.build(), ...more.build(), ...cards_.slice(2).flatMap(c => c.build()), ...dawn.build(), ...duo.build(),
+    ...cards_.slice(0, 3).flatMap(c => c.build()), ...kinds.build(), ...more.build(), ...cards_.slice(3).flatMap(c => c.build()), ...dawn.build(), ...duo.build(),
     away > 1 && h('div', { class: 'p q' }, h('h3', null, 'While you were away'), h('p', { class: 'words' }, `${away} sessions moved on since ${clock(A.away)}.`), h('div', { class: 'btns' }, h('button', { class: 'b', onclick: () => { const at = A.away; A.away = 0; render(); replay.open(at); } }, 'Play it back'), h('button', { class: 'b', onclick: () => { A.away = 0; render(); } }, 'Not now'))),
     ...clash.map(c => h('div', { class: 'p q clash' }, h('h3', null, 'Two agents changed the same file'), h('p', { class: 'words' }, c.files.slice(0, 3).map(f => f.split('/').pop()).join(', ') + (c.files.length > 3 ? ` and ${c.files.length - 3} more` : '')), who(c.one), who(c.two), h('div', { class: 'btns' }, h('button', { class: 'b', onclick: () => { A.remember('clash:' + c.machine + '/' + c.a + '/' + c.b, c.at); render(); } }, 'That is fine')))),
     ...turn.map(s => h('div', { class: 'p q' }, who(s), h('p', { class: 'words' }, s.say || 'It is your turn.'), h('div', { class: 'btns' }, h('button', { class: 'b', onclick: () => openSession(s) }, s.asks_you ? 'Reply' : 'Read it'), h('button', { class: 'b', onclick: () => { A.remember('seen:' + s.key, Math.ceil(s.last)); render(); } }, 'Not now')))),
@@ -201,7 +203,9 @@ const desk = {
     const facts = [['Model', model(s.model) + (s.effort ? ', ' + s.effort : '')], ['Context used', s.context ? Math.min(100, Math.round(100 * s.context / full)) + '%' : ''], ['Account', a?.name], ['Profile', s.profile], ['Folder', s.folder], ['Helpers', s.helpers?.length || ''], ['Last activity', s.last ? clock(s.last) : '']].filter(x => x[1]);
     const changed = [...files].reverse().slice(0, 12), job = (A.missions || []).find(x => x.id === A.members.get(s.key)),
       mine = (A.team || []).find(t => t.machine + '/' + t.session === s.key), boss = (A.team || []).find(t => t.agents.some(a => a.machine + '/' + a.session === s.key)), above = boss && A.by.get(boss.machine + '/' + boss.session), crew = (mine?.agents || []).map(a => [a, A.by.get(a.machine + '/' + a.session)]).filter(([, o]) => o);
-    put($('#side'), JSON.stringify([s.key, s.state === 'closed', s.write, facts, s.helpers, [...chats], changed, s.attach, job?.title, !!mine, above?.title, crew.map(([a, o]) => [a.id, o.title, status(o)])]), () => [
+    const low = nearly(s), to = !job && s.state !== 'closed' && other(s), toName = to === 'codex' ? 'Codex' : 'Claude';
+    put($('#side'), JSON.stringify([s.key, s.state === 'closed', s.write, facts, s.helpers, [...chats], changed, s.attach, job?.title, nearly(s), other(s), (A.handover || []).find(o => o.key === s.key)?.state, !!mine, above?.title, crew.map(([a, o]) => [a.id, o.title, status(o)])]), () => [
+      low !== null && to && h('div', { class: 'p' }, h('h2', null, `Its account has ${low}% left`), h('p', { class: 'none' }, `${toName} has more there.`), h('div', { class: 'btns' }, h('button', { class: 'b go', onclick: () => handOver(s).catch(trouble) }, `Hand over to ${toName}`))),
       mine && h('div', { class: 'p' }, h('h2', null, 'Directs other agents'), crew.length ? crew.map(([, o]) => h('button', { class: 'net', onclick: () => openSession(o) }, h('b', null, o.title), h('small', null, `${A.machine(o.machine).name}, ${status(o)}`))) : h('p', { class: 'none' }, `It may start agents ${mine.reach === 'all' ? 'on every machine' : 'on ' + m.name}. None is open now.`)),
       above && h('div', { class: 'p' }, h('h2', null, 'Started by an agent'), h('button', { class: 'net', onclick: () => openSession(above) }, h('b', null, above.title), h('small', null, status(above)))),
       job && h('div', { class: 'p' }, h('h2', null, 'Part of a mission'), h('button', { class: 'net', onclick: () => missions.open(job.id) }, h('b', null, job.title), h('small', null, says(job)))),
@@ -210,7 +214,7 @@ const desk = {
       changed.length ? h('div', { class: 'p' }, h('h2', null, 'Changed files'), changed.map(([f, [x, y]]) => h('div', { class: 'kv', title: f }, h('span', null, f.split('/').pop()), h('b', null, `+${x} −${y}`)))) : null,
       h('div', { class: 'p' }, h('h2', null, 'Runs on ' + m.name), facts.map(([k, v]) => h('div', { class: 'kv' }, h('span', null, k), h('b', null, String(v)))),
         s.attach && h('button', { class: 'copyline', title: `Opens the same session from any shell on ${m.name}. Click to copy.`, onclick: () => navigator.clipboard.writeText(s.attach).then(() => toast('Copied. Run it in any shell on ' + m.name + '.')) }, s.attach),
-        s.state !== 'closed' && h('div', { class: 'btns' }, s.write && h('button', { class: 'b', onclick: () => rename(s) }, 'Rename'), A.talks && h('button', { class: 'b', onclick: () => passOn(s) }, 'Pass its answer on'), s.tool === 'claude' && others(s).length > 0 && h('button', { class: 'b', onclick: () => move(s) }, 'Use another account'), h('button', { class: 'b', onclick: () => stop(s) }, 'Close it'))),
+        s.state !== 'closed' && h('div', { class: 'btns' }, s.write && h('button', { class: 'b', onclick: () => rename(s) }, 'Rename'), A.talks && h('button', { class: 'b', onclick: () => passOn(s) }, 'Pass its answer on'), to && low === null && h('button', { class: 'b', onclick: () => handOver(s).catch(trouble) }, `Hand over to ${toName}`), s.tool === 'claude' && others(s).length > 0 && h('button', { class: 'b', onclick: () => move(s) }, 'Use another account'), h('button', { class: 'b', onclick: () => stop(s) }, 'Close it'))),
     ]);
   },
 };
@@ -397,7 +401,7 @@ link.addEventListener('state', ({ detail: { state, now } }) => {
   const before = A.by;
   A.skew = now - Date.now() / 1000;
   const was = A.missions;
-  Object.assign(A, { missions: state.missions || null, team: state.team || null, talks: state.talks || null, night: state.night || null, officer: state.officer || null, standing: state.standing || null, services: state.services || null, why: state.why || null, evening: state.evening || null, door: state.door || null, ends: state.ends || null, revive: state.revive || null, clashes: state.clashes || [], machines: state.machines, links: state.links, projects: state.projects, accounts: state.accounts });
+  Object.assign(A, { missions: state.missions || null, team: state.team || null, talks: state.talks || null, night: state.night || null, officer: state.officer || null, standing: state.standing || null, services: state.services || null, why: state.why || null, evening: state.evening || null, door: state.door || null, ends: state.ends || null, revive: state.revive || null, handover: state.handover || null, lessons: state.lessons || null, clashes: state.clashes || [], machines: state.machines, links: state.links, projects: state.projects, accounts: state.accounts });
   A.sessions = state.sessions.map(s => ({ ...s, key: s.machine + '/' + s.id, quiet: s.state === 'turn' && now - s.last > 86400 }));
   A.by = new Map(A.sessions.map(s => [s.key, s]));
   A.members = members(A.missions || []);
@@ -486,7 +490,7 @@ $('#deck').addEventListener('submit', e => { e.preventDefault(); start($('#ask')
 $('#budget').addEventListener('click', () => accounts());
 $('#more').addEventListener('click', () => settings());
 $('#calm').addEventListener('click', () => { const on = !B.classList.contains('calm'); calm(on); A.remember('calm', on || null); });
-const COMMANDS = { new: () => start(), jump: () => jump(), flip: () => flip(), bridge: () => go('bridge'), session: () => go('session'), wall: () => go('wall'), missions: () => A.missions && go('missions'), accounts: () => accounts(), settings: () => settings(), today: () => today(), services: () => services(), effort: () => effort(), asking: () => asking(), ends: () => looseEnds(), open: key => { const s = A.session(key); if (s) openSession(s); else if (A.missions?.some(m => m.id === key)) missions.open(key); } };
+const COMMANDS = { new: () => start(), jump: () => jump(), flip: () => flip(), bridge: () => go('bridge'), session: () => go('session'), wall: () => go('wall'), missions: () => A.missions && go('missions'), accounts: () => accounts(), settings: () => settings(), today: () => today(), services: () => services(), effort: () => effort(), asking: () => asking(), ends: () => looseEnds(), lessons: () => lessons(), open: key => { const s = A.session(key); if (s) openSession(s); else if (A.missions?.some(m => m.id === key)) missions.open(key); } };
 window.pandemonium = (what, arg) => { if (A.loaded && B.dataset.view !== 'login') COMMANDS[what]?.(arg); };       // the menu of the Mac app
 addEventListener('keydown', e => {
   if (/login|wait/.test(B.dataset.view)) return;

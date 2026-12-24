@@ -228,7 +228,7 @@ def test_what_keys_may_do_and_the_log(tmp_path):
         for key, fine, refused in ((look, ("state", "brief", "log"), ("send", "start", "answer", "stop")), (work_, ("state", "send", "start"), ("answer", "takeover")), (all_, ("answer", "takeover"), ())):
             for what in fine:
                 assert "ok" in await do(key, do=what, machine="a", session="s1", ask="q", option=0), what
-            for what in refused + ("devices", "add_key", "sign_off", "sign_out", "sign_in", "add_profile", "remember"):
+            for what in refused + ("devices", "add_key", "sign_off", "sign_out", "sign_in", "add_profile", "remember", "door_shut", "pass_open", "revive_open", "revive_drop", "handover_write", "handover_get", "lessons_set", "lesson_drop"):
                 assert await do(key, do=what, machine="a", session="s1", name="x", may="all") == no, what
         for more in ({"do": "start", "mode": "all"}, {"do": "start", "mode": "bypassPermissions"}, {"do": "reopen", "mode": "bypassPermissions"}, {"do": "fork", "mode": ["all"]}, {"do": "start", "direct": "here"},
                      {"do": "key", "key": "enter"}, {"do": "key", "key": "down"}, {"do": "key"}, {"do": "send", "text": " !rm x"}, {"do": "start", "text": "!rm x"},

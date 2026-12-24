@@ -54,14 +54,14 @@ MACHINE = {"older": 45, "fork": 120, "send": 45, "answer": 30, "key": 20, "start
 
 
 # What a key may do. Not even one for everything can change who has access, or an account.
-LOOK = {"ping", "state", "closed", "older", "search", "brief", "history", "log", "read", "watch", "leave", "mission_get", "mission_patch", "place", "officer", "replay", "last_words", "night", "services", "services_now", "effort", "evening", "ends", "ends_now"}
+LOOK = {"ping", "state", "closed", "older", "search", "brief", "history", "log", "read", "watch", "leave", "mission_get", "mission_patch", "place", "officer", "replay", "last_words", "night", "services", "services_now", "effort", "evening", "ends", "ends_now", "lessons"}
 WORK = LOOK | {"start", "send", "key", "reopen", "stop", "rename", "folders", "fork", "pass_on", "pass_stop"}
 YOURS = {"pass_list", "pass_invite", "pass_remove", "pass_open", "devices", "sign_off", "add_key", "sign_in", "sign_in_code", "sign_in_state", "sign_in_cancel", "sign_out", "add_profile", "remember", "officer_set", "night_set", "night_probe", "night_now", "night_thanks", "here", "push", "push_on", "push_off", "push_try",
-         "shell", "shell_set", "standing_new", "standing_end", "why_hide", "evening_make", "evening_thanks", "door_shut", "revive_open", "revive_drop"}
+         "shell", "shell_set", "standing_new", "standing_end", "why_hide", "evening_make", "evening_thanks", "door_shut", "revive_open", "revive_drop", "handover_write", "handover_get", "lessons_set", "lesson_drop"}
 # What is written down, because it changes something.
 NOTED = {"pass_invite", "pass_remove", "pass_open", "answer", "send", "key", "start", "reopen", "takeover", "stop", "rename", "fork", "sign_in_code", "sign_out", "add_profile", "sign_off", "add_key", "officer_set", "pass_on", "night_set", "night_now", "push_on", "push_off",
          "mission_new", "mission_approve", "mission_pick", "mission_tell", "mission_skip", "mission_deliver", "mission_change", "mission_retry", "mission_stop", "mission_discard",
-         "shell_set", "standing_new", "standing_end", "door_shut"}
+         "shell_set", "standing_new", "standing_end", "door_shut", "handover_write", "lessons_set", "lesson_drop"}
 
 
 # What needs you at home: a thief who has an open page outside must not get a way in that lasts.
@@ -119,7 +119,7 @@ class Console:
         self.hub, self.gate, self.memory, self.names, self.authority, self.app_zip = hub, gate, memory, {n.lower() for n in names}, authority, app
         self.open = {}                          # device id -> its open sockets
         self.missions = self.officer = self.team = self.relay = self.night = self.push = self.outside = None
-        self.standing = self.services = self.effort = self.why = self.evening = self.house = self.ends = self.revive = None
+        self.standing = self.services = self.effort = self.why = self.evening = self.house = self.ends = self.revive = self.handover = self.lessons = None
         self.warnings = set()
         self.byes = weakref.WeakKeyDictionary() # sockets that are being closed from here
         self.wires = weakref.WeakKeyDictionary()
@@ -367,6 +367,10 @@ class Console:
             return ("on, " if d.get("on") else "off, ") + "%d rules" % len(d.get("rules") or [])
         if d["do"] == "pass_open":
             return "open" if d.get("on") is True else "closed"
+        if d["do"] == "handover_write":
+            return "for " + {"claude": "Claude", "codex": "Codex"}.get(str(d.get("to")), "another tool")
+        if d["do"] == "lessons_set":
+            return "on" if d.get("on") is True else "off"
         if d["do"] == "door_shut":
             return "shut" if d.get("shut") is True else "no longer shut"
         if d["do"] == "shell_set":
@@ -385,6 +389,8 @@ class Console:
             more = {k: v for k, v in d.items() if k not in ("id", "do", "machine", "seconds", "tools", "how", "with")}      # tools and limits are given out here, not asked for
             if what == "start" and d.get("direct"):
                 return await self.team.start(dict(more, machine=d.get("machine")))
+            if what in ("start", "reopen") and self.lessons and self.lessons.tools():
+                more["tools"] = self.lessons.tools()
             return await self.hub.link(d.get("machine")).ask(what, MACHINE[what], **more)
         if what == "ping":
             return {}
@@ -459,6 +465,16 @@ class Console:
             return self.ends.all()
         if what == "ends_now":
             return await self.ends.now()
+        if what == "handover_write":
+            return self.handover.write(d)
+        if what == "handover_get":
+            return self.handover.get(d)
+        if what == "lessons":
+            return self.lessons.get()
+        if what == "lessons_set":
+            return self.lessons.turn(d.get("on"))
+        if what == "lesson_drop":
+            return self.lessons.drop(d.get("lesson"))
         if what == "revive_open":
             return self.revive.open(d, device["name"])
         if what == "revive_drop":

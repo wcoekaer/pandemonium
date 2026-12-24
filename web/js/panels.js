@@ -10,6 +10,7 @@ import { reach } from './reach.js';
 import { today, services, effort, asking, shells, room } from './reports.js';
 import { gateway, OUTSIDE, doorSwitch } from './outside.js';
 import { looseEnds } from './ends.js';
+import { lessons } from './lessons.js';
 import { THEMES, C, wear } from './themes.js';
 
 const over = $('#over');
@@ -121,12 +122,13 @@ export const RULES = {
 };
 const CLAUDE = [['', 'Its default model'], ['fable', 'Fable'], ['opus', 'Opus'], ['sonnet', 'Sonnet'], ['haiku', 'Haiku']];
 
-export function launch({ text = '', machine, cwd } = {}) {
+export function launch({ text = '', machine, cwd, tool } = {}) {
   let last = {};
   try { last = JSON.parse(store.get('launch')) || {}; } catch { /* first time */ }
   const here = A.by.get(A.cur), up = A.machines.filter(m => m.up);
   const pick = { machine: up.some(m => m.id === last.machine) ? last.machine : here && A.machine(here.machine).up ? here.machine : up[0]?.id, tool: last.tool || 'claude', mode: last.mode && last.mode !== 'all' ? last.mode : '', model: '', cwd: '', profile: last.profile || '' };
   if (machine && up.some(m => m.id === machine)) pick.machine = machine;
+  if (tool && tool !== pick.tool) Object.assign(pick, { tool, mode: '', model: '', profile: '' });
   if (cwd) pick.cwd = cwd; else if (last.cwd && last.machine === pick.machine) pick.cwd = last.cwd;
   let old = [], tab = 'new';
   const words = h('textarea', { 'aria-label': 'First message', placeholder: 'What should it do? You can also leave this empty and start talking later.', value: text });
@@ -286,7 +288,7 @@ export function settings() {
   const keys = [['⌘K', 'Jump to a session'], ['⌘J', 'Conversation or terminal'], [A.native ? '⌘N' : '⌥N', 'New session'], ['⌥1  ⌥2  ⌥3  ⌥4', 'Bridge, session, side by side, missions'], ['⏎  ⇧⏎', 'Send, new line']];
   const looks = h('div', { class: 'looks', role: 'group', 'aria-label': 'Theme' }, Object.values(THEMES).map(t => h('button', { 'aria-pressed': String(t === C), style: `--lv:${t.void};--li:${t.ink};--lf:${t.wide},sans-serif`, onclick: e => { choose(t); [...looks.children].forEach(b => b.setAttribute('aria-pressed', String(b === e.currentTarget))); } },
     h('b', null, t.name), h('small', null, t.about), [t.holo, t.claude, t.codex, t.ask].map(c => h('i', { style: `background:rgb(${c})` })))));
-  root.append(shut(), h('h1', null, 'Settings'), h('div', { class: 'btns', style: 'margin:18px 0' }, h('button', { class: 'b', onclick: () => accounts() }, 'Accounts and budget'), quiet, A.app && !A.native && h('a', { class: 'b', href: '/app.zip' }, 'Get the Mac app'), !OUTSIDE && h('a', { class: 'b', href: '/pandemonium.crt' }, 'Get the certificate'), A.outside && h('button', { class: 'b', onclick: () => gateway() }, 'From outside'), A.officer && h('button', { class: 'b', onclick: () => officer() }, 'First officer'), A.night && h('button', { class: 'b', onclick: () => nightShift() }, 'Night shift'), h('button', { class: 'b', onclick: () => shells() }, 'Claude in every shell'), !OUTSIDE && h('button', { class: 'b', onclick: () => newKey(true) }, 'Ask Siri'), !OUTSIDE && h('button', { class: 'b', onclick: () => newKey() }, 'New key for a script')), h('h2', { class: 'sub' }, 'Reports'), h('div', { class: 'btns', style: 'margin:8px 0 18px' }, [['The day', today], ['Loose ends', looseEnds], ['Live services', services], ['Where the effort goes', effort], ['Why agents keep asking', asking], ['What happened', log]].map(([n, f]) => h('button', { class: 'b', onclick: () => f() }, n))), doorSwitch(), reach(),
+  root.append(shut(), h('h1', null, 'Settings'), h('div', { class: 'btns', style: 'margin:18px 0' }, h('button', { class: 'b', onclick: () => accounts() }, 'Accounts and budget'), quiet, A.app && !A.native && h('a', { class: 'b', href: '/app.zip' }, 'Get the Mac app'), !OUTSIDE && h('a', { class: 'b', href: '/pandemonium.crt' }, 'Get the certificate'), A.outside && h('button', { class: 'b', onclick: () => gateway() }, 'From outside'), A.officer && h('button', { class: 'b', onclick: () => officer() }, 'First officer'), A.night && h('button', { class: 'b', onclick: () => nightShift() }, 'Night shift'), h('button', { class: 'b', onclick: () => shells() }, 'Claude in every shell'), A.lessons && h('button', { class: 'b', onclick: () => lessons() }, 'Shared memory'), !OUTSIDE && h('button', { class: 'b', onclick: () => newKey(true) }, 'Ask Siri'), !OUTSIDE && h('button', { class: 'b', onclick: () => newKey() }, 'New key for a script')), h('h2', { class: 'sub' }, 'Reports'), h('div', { class: 'btns', style: 'margin:8px 0 18px' }, [['The day', today], ['Loose ends', looseEnds], ['Live services', services], ['Where the effort goes', effort], ['Why agents keep asking', asking], ['What happened', log]].map(([n, f]) => h('button', { class: 'b', onclick: () => f() }, n))), doorSwitch(), reach(),
     looks,
     h('div', { class: 'pick keys' }, h('div', { class: 'desk' }, h('h2', null, 'Keys'), keys.map(([k, n]) => h('div', { class: 'kv' }, h('span', null, n), h('b', null, k)))), h('div', null, h('h2', null, 'Signed-in computers and keys'), list)),
     h('div', { class: 'fire' }, h('span', null, `Pandemonium ${A.version}, signed in as ${A.user}`), h('button', { class: 'b', style: 'font-size:15px', onclick: () => fetch('/api/logout', { method: 'POST' }).catch(trouble) }, 'Sign out here')));

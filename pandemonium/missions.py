@@ -18,6 +18,7 @@ import time
 
 from .agent.text import passed
 from .hub import Away, Trouble
+from .parts import Part
 
 log = logging.getLogger("pandemonium")
 ROUNDS = 2                          # how often a run is sent back before you are asked
@@ -64,7 +65,7 @@ def strangers(m):
             % (mark, mark, mark, m["given"], mark))
 
 
-class Missions:
+class Missions(Part):
     def __init__(self, hub, path):
         self.hub, self.path, self.jobs, self.wake = hub, path, {}, asyncio.Event()
         try:

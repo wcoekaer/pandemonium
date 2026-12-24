@@ -18,6 +18,7 @@ from .parts import Part
 from .standing import open_, yes
 
 GOOD, MOST, HOURLY = 180, 60, 40    # seconds a question can be answered; questions kept for a key; spoken yeses in an hour
+SETTLE = 8                          # seconds until it is known what a new question is about
 ALOUD = 160                         # letters of a command that can still be followed by ear
 PLAIN_NO = re.compile(r"No(, and tell Claude what to do differently\b.*)?\Z")
 OWN_WORDS = re.compile(r"(?i)(type something|chat about)")      # only in questions that an agent made up itself
@@ -42,7 +43,7 @@ def may_yes(s):
     if (s.get("ask") or {}).get("what") == "question":
         return False, "it wants more than a yes or a no"
     if not q:
-        return False, "it is not a command that I know in full"
+        return False, "it changes a file" if re.match(r"Do you want to (make this edit|create|overwrite)", str((s.get("ask") or {}).get("question"))) else "it is not a command that I know in full"
     ok, why = limits(s)
     if not ok:
         return False, re.sub(r"^It is yours, because |\.$", "", why)
@@ -80,9 +81,10 @@ def sentence(s, place):
 
 
 class House(Part):
-    def __init__(self, hub, console, clock=time.time):
+    def __init__(self, hub, console, clock=time.time, settle=SETTLE):
         """`console` holds the door to the outside, when there is one."""
-        self.hub, self.console, self.clock = hub, console, clock
+        self.hub, self.console, self.clock, self.settle = hub, console, clock, settle
+        self.since = {}                                 # (machine, session, question) -> when it was first seen here
         self.given, self.times = {}, []                 # id -> which question it was, and which key heard it
 
     def door(self):
@@ -92,11 +94,26 @@ class House(Part):
     def state(self):
         return {"door": self.door()} if self.console.outside else {}
 
+    def asks(self):
+        """The sessions that ask something, without those of which it is not known yet what it is."""
+        now, out, since = self.clock(), [], {}
+        for x in self.hub.links.values():
+            for s in x.state.get("sessions") or [] if x.up else []:
+                if s["state"] == "asks" and s.get("ask"):
+                    k = (x.id, s["id"], s["ask"].get("id"))
+                    since[k] = self.since.get(k, now)
+                    if s["ask"].get("what") or not s["ask"].get("id") or now - since[k] >= self.settle:
+                        out.append(dict(s, machine=x.id, place=x.name))
+        self.since = since
+        return out
+
+    async def step(self):
+        self.asks()
+
     def get(self, key):
         """What needs you, and the question that has waited longest, for the key with the id `key`."""
-        now, brief = self.clock(), self.hub.brief()
+        now, brief, asks = self.clock(), self.hub.brief(), self.asks()
         self.given = {k: g for k, g in self.given.items() if now - g["at"] <= GOOD}
-        asks = [dict(s, machine=x.id, place=x.name) for x in self.hub.links.values() if x.up for s in x.state.get("sessions") or [] if s["state"] == "asks" and s.get("ask")]
         out = {"text": brief["text"], "waiting": brief["asks"], "question": None, "door": self.door()}
         if asks:
             s = min(asks, key=lambda s: s.get("since") or 0)

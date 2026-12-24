@@ -864,8 +864,10 @@ class Machine:
                 return await self.ready(name)
         return await self.ready("")
 
-    async def reopen(self, sid, model="", mode="", words="", profile=""):
+    async def reopen(self, sid, model="", mode="", words="", profile="", tools=None, tool=""):
         async with self.opening:
+            if tool == "claude" and self.kind(sid) != "claude":
+                raise Refused("This conversation is not on this machine anymore.")
             if self.kind(sid) == "claude":
                 running = self.sessions.get(sid, {}).get("pid")
                 if running:
@@ -878,9 +880,11 @@ class Machine:
                     if words.strip():                   # opened a moment ago: this comes after what is waiting already
                         self.first[sid] = "\n\n".join(x for x in (self.first.get(sid), words) if x)
                     return sid
-            return await self.open_again(sid, model, mode, words, profile)
+            return await self.open_again(sid, model, mode, words, profile, tools)
 
-    async def open_again(self, sid, model, mode, words, profile):
+    async def open_again(self, sid, model, mode, words, profile, tools=None):
+        if tools and not self.desk.of(sid)[0]:          # one that had tools before keeps those
+            self.desk.bind(self.desk.ticket(tools), sid)
         if self.kind(sid) == "codex":
             c = await self.keeper(sid)
             await c.open(sid, mode)

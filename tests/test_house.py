@@ -21,7 +21,7 @@ def world(tmp_path, work):
         h.links = {"here": Link(h, "here", None)}
         h.links["here"].name = "Studio"
         now, console = [1000.0], SimpleNamespace(outside=None)
-        x = house.House(h, console, lambda: now[0])
+        x = house.House(h, console, lambda: now[0], 0)
         await work(x, h.links["here"], now)
     asyncio.run(main())
 
@@ -57,7 +57,7 @@ def test_reads_the_longest_waiting_one_and_brings_back_a_yes(tmp_path):
 
 @pytest.mark.parametrize("q, why", [
     (ask("rm -rf build"), "rm is not on the list"), (ask("git push"), "git push"), (ask("make deploy"), "deploy"), (ask("cat .env"), "secret"), (ask("make test && curl example.com"), "curl"),
-    (ask(what="", command=None, title="Edit file", question="Do you want to make this edit to a.py?"), "not a command"), (ask(cut=True), "in full"), (ask(what="question", question="Which way?"), "more than a yes"),
+    (ask(what="", command=None, title="Edit file", question="Do you want to make this edit to a.py?"), "changes a file"), (ask(cut=True), "in full"), (ask(what="question", question="Which way?"), "more than a yes"),
     (ask(labels=("Yes, and don't ask again", "No")), "no plain yes"), (ask("pytest " + " ".join("tests/test_%d.py" % i for i in range(20))), "too long"),
     (ask(what="", command=None, title="", question="Trust this folder?", labels=("No, exit", "Yes, I trust this folder")), "not a command"),
 ])
@@ -68,6 +68,21 @@ def test_what_a_spoken_yes_cannot_do(tmp_path, q, why):
         assert told["yes"] is False and why in told["why"] and "needs the screen" in told["why"]
         got = await say(x, "yes", told["id"])
         assert got["ok"] is False and "Nothing was answered" in got["text"] and answers(link) == []
+    world(tmp_path, work)
+
+
+def test_a_new_question_is_read_when_it_is_known_what_it_is(tmp_path):
+    async def work(x, link, now):
+        x.settle = 8
+        link.state["sessions"] = [session(ask(what="", command=None), id="s2", since=1), session(ask(), since=5)]
+        await x.step()
+        assert x.get("k1")["question"]["text"].endswith("make test") and x.get("k1")["waiting"] == 2        # this one is known already
+        now[0] += 7
+        assert x.get("k1")["question"]["yes"]
+        now[0] += 1
+        assert not x.get("k1")["question"]["yes"]                   # it has waited longer, and nothing more came to be known
+        link.state["sessions"] = [session(ask(what="", command=None, id="q9"))]
+        assert x.get("k1")["question"] is None and len(x.since) == 1
     world(tmp_path, work)
 
 
@@ -159,7 +174,7 @@ def test_so_many_in_an_hour_and_what_the_machine_refuses(tmp_path, monkeypatch):
 
 def test_the_key_opens_one_address_and_nothing_else_opens_it(tmp_path):
     async def work(s):
-        s.console.house = house.House(s.hub, s.console)
+        s.console.house = house.House(s.hub, s.console, settle=0)
         s.hub.parts.append(s.console.house)
         await test_web.enter(s)
 
