@@ -6,33 +6,154 @@ where you were.
 
 ![The bridge: three machines on a live map with their agents, the list of sessions by project, and two agents that wait for an answer](docs/pictures/bridge.webp)
 
-- **Bridge**: a live map of your machines, the agents on them, their helpers, and who talks to whom, next to a list of what needs you.
-- **Session**: the conversation with its whole history, steps, changes and questions. Write, answer and approve from there.
-  Command-J flips to the real terminal of the same session.
-- **Side by side**: four sessions at once.
-- **Missions**: one goal, several agents. A lead makes a plan, you approve it, Claude and Codex work at the same time in copies of the
-  code, every result is checked and reviewed by the other one, and nothing reaches your branch without your click.
-- **Night shift**: missions that start by themselves, at a time, when a command fails or when it prints something new.
-- **Phone**: the whole console on a small screen, with notifications when an agent needs you, and a question for Siri.
-- **From outside**: an optional second door for the road that opens only with a passkey.
-- **Reports**: what your agents did today, where their time and your budget went, which of your live services run and how far behind they are, and why agents
-  keep asking the same.
-- **Four themes**: sci-fi, a dungeon, a grid of light, and a war room.
-- **Launch**: start Claude Code or Codex on any machine, or open a closed session again.
-- **Accounts**: who is signed in where, how much budget is left, switching through the tools' own sign-in, and several accounts
-  side by side on one machine.
+Coding agents work for hours, on several machines, each in a terminal of its own. One of them has been waiting for a "Yes" since lunch, another finished and nobody
+noticed, and a third went away with the laptop's connection. Pandemonium shows them all in one place, tells you which one needs you, lets you answer from
+any screen, and keeps what you start in it running when you leave. Sessions never depend on the console. Close it, restart it or lose the network, and they go on.
 
-Sessions never depend on the console. Close it, restart it or lose the network, and they go on.
+**On this page:** [What it can do](#what-it-can-do), [A look around](#a-look-around), [Install](#install), [How sessions work](#how-sessions-work),
+[Missions](#missions), [Agents that direct agents](#agents-that-direct-agents), [Talking agents, and the map](#talking-agents-and-the-map),
+[First officer](#first-officer), [Reports](#reports), [Night shift](#night-shift), [On your phone](#on-your-phone),
+[Two accounts](#two-accounts-on-one-machine), [Keys](#keys), [Themes](#themes), [For scripts](#for-scripts), [How it is built](#how-it-is-built)
+
+## What it can do
+
+**See what your agents do**
+
+- **[Bridge](#the-bridge)**: a live map of your machines, the agents on them, their helpers, and who talks to whom, next to a list of what needs you.
+- **[Session](#a-session)**: the conversation with its whole history, every command with its output, every change, and the question it waits with.
+- **[Side by side](#side-by-side)**: four sessions at once, each with its own reply line.
+- **[Search](#find-anything)**: jump to any session, open or closed, or find what was said in one, on every machine.
+- **[Replay](#talking-agents-and-the-map)**: play back the last hour or the last three days on the map, or only what you missed.
+- **[Reports](#reports)**: what was done today, where the time and your budget went, whether your live services run and how far behind they are, and why agents
+  keep asking the same.
+
+**Work with them**
+
+- **[Answer and approve](#a-session)**: questions, permissions and plans, as buttons, from any computer or your phone.
+- **[Write](#a-session)**: messages, slash commands and pictures. Or flip to the real terminal of the same session with Command-J.
+- **[Launch](#start-a-session)**: start Claude Code or Codex on any machine, in any folder, with the model, the rules and the account you choose.
+- **[Take over](#how-sessions-work)**: bring in a Claude that runs in a plain shell, and go on with it here.
+- **[Go back](#how-sessions-work)**: start again from any of your earlier messages, in a new session, also with the code as it was committed then.
+
+**Let them work together**
+
+- **[Missions](#missions)**: one goal, several agents. A lead makes a plan, you approve it, Claude and Codex work at the same time in copies of the
+  code, every result is checked and reviewed by the other one, and nothing reaches your branch without your click.
+- **[Rival solutions](#missions)**: two or three agents solve the same task, and you pick the best.
+- **[Talking agents](#talking-agents-and-the-map)**: drag one agent onto another, to pass an answer on or to let the two agree on something.
+- **[Agents that direct agents](#agents-that-direct-agents)**: a session may start others, write to them and wait for them, within fixed limits, and only when you allow it.
+
+**Be asked less, and be away**
+
+- **[Yes to this kind](#yes-to-this-kind-for-an-hour)**: allow one kind of test or build for an hour, instead of thirty times.
+- **[First officer](#first-officer)**: a small model answers routine questions by rules that you wrote.
+- **[Night shift](#night-shift)**: missions that start by themselves, at a time, when a command fails or when it prints something new.
+- **[Phone](#on-your-phone)**: the whole console on a small screen, with notifications when an agent needs you, and a question for Siri.
+- **[From outside](#from-outside)**: an optional second door for the road that opens only with a passkey.
+
+**Keep it in order**
+
+- **[Accounts](#accounts-and-budget)**: who is signed in where, how much budget is left and how long it will last, and several accounts side by side on one machine.
+- **[What happened](#how-sessions-work)**: a list of everything that was done from the console in the last 30 days, and by whom.
+- **[For scripts](#for-scripts)**: everything the pages can do with sessions is also available over HTTPS, with keys that may do more or less.
+- **[Four themes](#themes)**: sci-fi, a dungeon, a grid of light, and a war room.
+
+### What it does by itself, and what waits for you to turn it on
+
+| | At first | How to turn it on |
+|---|---|---|
+| Showing sessions, the map, search, replay, effort, why agents keep asking | on | |
+| Notifications in the Mac app | on, when macOS allows them | |
+| Notifications on a phone or in a browser | off | Settings, *Notify me*, on that device |
+| Live services | off | name them in `config.yaml` |
+| The day, once a day by itself | off; you can always ask | `evening` in `config.yaml` |
+| Claude in every shell | off | Settings, for each machine |
+| Yes to this kind | off | under a question; ends after an hour |
+| Agents that direct agents | off | in the launch dialog, for that one session |
+| First officer | off | Settings, *First officer* |
+| Night shift | off | Settings, *Night shift* |
+| The door to the internet | does not exist | `outside` in `config.yaml`, and a passkey |
+
+### What it does not do
+
+- The console never switches accounts by itself, never merges without your click, and never pushes.
+- It does not replace Claude Code or Codex. They run on your machines as always, with your sign-in and your settings.
+- It is for one person. Whoever signs in sees and controls everything, so there are no users with different rights. Only keys for scripts have levels.
+- It works with Claude Code and Codex, on Macs and Linux machines. The console itself needs a Mac.
+- It has no cloud service of its own. The console talks to your machines over SSH, and to your browsers. Only this goes further: what the first officer and *The day* give Claude to
+  read, with your own sign-in; notifications, through the push service of your browser's maker; and the request for a certificate, if you open the door to the outside. Your agents
+  themselves talk to Anthropic and OpenAI, as they do without it.
+
+## A look around
+
+### The bridge
+
+The map shows each machine as a place of its own, with its agents on it: Claude in one color, Codex in another, small lights for the helpers they started, lines between agents
+that talk, and one color, yellow in most themes, that only ever means "an agent waits for you". Click an agent to open it, or a machine to start something there.
+
+Beside it is the list of what needs you, with what waits for an answer at the top:
+
+- questions and permissions, with their buttons, so you can answer without opening the session,
+- plans and results of missions that wait for your decision,
+- agents that stopped with an error, and agents that finished and that you have not read yet,
+- two agents that changed the same file, before that turns into a conflict,
+- a live service that is not well, a machine that cannot be reached, a summary that is ready, and what moved on while you were away.
+
+On the left are all open sessions by project. The projects are yours to name in `config.yaml`; everything else is grouped by its repository.
+
+### A session
 
 ![A session: a review from another agent, the change that followed, and a command that waits for approval](docs/pictures/session.webp)
 
-The projects, machines and accounts in these pictures are made up.
+- **Read**: the whole conversation, also what was said before you opened it. Commands, searches and edits are folded into one line each; open one to see its output or its
+  changes in color.
+- **Answer**: the question stands below the conversation with everything it is about. When something does not fit on the agent's own screen, the console says so.
+- **Write**: Return sends, Shift-Return makes a new line. Slash commands such as `/compact` work too. A draft follows you to your other computers. *Stop* interrupts the agent.
+- **At the side**: model, account and folder, how full the context is, the files it changed, its helpers, the agents it talks to, and a line to copy that opens the
+  same session in any shell.
+- **More**: rename it, pass its answer on to another agent, go on with another account, or close it. A closed one keeps its conversation; write to it, and it opens again.
+
+The projects, machines and accounts in the pictures on this page are made up.
+
+### Side by side
+
+Four conversations next to each other, each with its questions and a line to reply. Choose in each place which session it shows; the choice stays, on every computer.
+
+### Start a session
+
+Command-N in the app, Option-N in a browser, or just type what should be done in the line at the bottom of the bridge. You choose the machine (with its load), a folder where you worked before or any
+other, Claude or Codex, the model, and how much it may do without asking:
+
+| | Claude Code | Codex |
+|---|---|---|
+| As set up there | your own settings on that machine | your own settings on that machine |
+| Ask before commands | you approve each one | only reads until you say yes |
+| Accept edits, or work in the folder | asks for the rest | asks to go beyond the folder |
+| Plan first | changes nothing yet | |
+| Auto | Claude checks its own actions | |
+| Never ask | everything is allowed | everything is allowed |
+
+The dialog tells you when another account, or the other tool, has clearly more budget left. The same dialog opens a closed session again.
+
+### Find anything
+
+Command-K finds sessions by title, project, folder or machine, open and closed ones, and the pages and reports of the console. From three letters on it also looks through what was
+said, on all machines at once, and opens the conversation at that place. It begins with the newest conversations; a button looks further back.
+
+### Accounts and budget
+
+The budget that is left stands at the top of every page. A click on it shows each account, on which machines it is in use, when its limits reset, and whether it lasts until then at the
+present pace. You sign in, sign out and switch there, through the tools' own sign-in pages, for any machine and without a terminal. With [two accounts on one machine](#two-accounts-on-one-machine), a
+Claude session can go on with the other one when a budget runs out.
 
 ## Install
 
 You need a Mac with Python 3.9 or newer, and [tmux](https://github.com/tmux/tmux) (`brew install tmux`). Xcode's command line
 tools are needed to build the Mac app. Each other machine needs SSH access with a key, Python 3.9 or newer, and tmux for Claude
 Code. Nothing is installed on them. Where `python3` is older, name a newer one for that machine with `python:` in `config.yaml`.
+
+Claude Code and Codex must be installed and signed in where you want to use them; you can also sign in from the console. Codex sessions need Codex's own background
+service on that machine: `codex app-server daemon start`.
 
 ```bash
 git clone https://github.com/wcoekaer/pandemonium.git
@@ -48,7 +169,8 @@ folder stay.
 
 - **Mac app**: sign in with a browser once and choose Settings, Get the Mac app. Or copy `build/Pandemonium.app` over, for example with
   `scp -r`, which spares you the question about apps from the internet. On the first start it shows the fingerprint of the console's certificate.
-  Compare it with `.venv/bin/python -m pandemonium fingerprint` on the console's Mac.
+  Compare it with `.venv/bin/python -m pandemonium fingerprint` on the console's Mac. The app shows in the Dock how many agents wait. While
+  it is open, it notifies you when one needs you or is done.
 - **Browser**: open `https://<your-mac>.local:8796`. The browser warns about the certificate until you trust the console's own
   authority: Settings, Get the certificate, open it, and set it to "Always Trust" in Keychain Access. That authority can only vouch
   for your console's names and for private addresses.
@@ -253,10 +375,11 @@ Then your history is safe for Claude, because the folder only links to it, but g
 
 | | |
 |---|---|
-| Command-K | Jump to any session, open or closed |
-| Command-J | Conversation or terminal |
+| Command-K, or Control-K | Jump to any session, open or closed, or find what was said |
+| Command-J, or Control-J | Conversation or terminal |
 | Command-N in the app, Option-N in a browser | New session |
 | Option-1 to Option-4 | Bridge, session, side by side, missions |
+| Return, Shift-Return | Send, new line |
 
 ## Themes
 
