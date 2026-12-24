@@ -37,7 +37,8 @@ const still = matchMedia('(prefers-reduced-motion: reduce)');
 
 export const place = s => `${s.project}, on ${A.machine(s.machine).name}`;
 export const status = s => ({ asks: 'needs you', failed: 'stopped with an error', closed: 'closed', command: 'runs a command' })[s.state] || (s.state === 'working' ? 'working, ' + ago(A.now() - s.since) : 'your turn');
-const brief = s => s.state === 'asks' ? 'asks' : s.state === 'failed' ? 'failed' : s.state === 'turn' ? 'idle ' + ago(A.now() - s.last).replace('now', '') : ago(A.now() - s.since).replace('now', 'just now');
+const brief = s => SKINS[C.id]?.board?.(s, stuck().get(s.key), ago(A.now() - (s.state === 'turn' ? s.last : s.since)).replace('now', '').replace(' ', '\u00a0')) || (s.state === 'asks' ? 'asks' : s.state === 'failed' ? 'failed' : s.state === 'turn' ? 'idle ' + ago(A.now() - s.last).replace('now', '') : ago(A.now() - s.since).replace('now', 'just now'));
+const flaps = new Map(), turned = (k, x) => { const y = flaps.get(k) !== undefined && flaps.get(k) !== x; flaps.set(k, x); return y; };        // what has changed since the list was drawn last
 const unseen = s => s.state === 'turn' && s.last > Math.max(A.memory['seen:' + s.key] || 0, A.memory.began || 0) + 1 && A.now() - s.last < 2 * 86400;
 
 let toastTimer;
@@ -98,7 +99,7 @@ function drawList() {
   put($('#list'), JSON.stringify(rows.map(([p, x]) => [p, x.map(([s, t, u, m]) => [s.key, s.title, t, u, m.name, m.up, s.state === 'asks', s.where === 'terminal'])])) + cur + JSON.stringify(going.map(m => [m.id, m.title, says(m), needs(m), m.id === at])), () => rows.length || going.length ? [going.length ? [h('h3', null, 'Missions', h('span', null, going.length)), ...going.map(m => h('button', { class: `row two ${needs(m) ? 'ask' : ''}`, 'aria-current': String(m.id === at), data: { s: m.id }, onclick: () => missions.open(m.id) }, missions.sign(m), h('span', null, h('b', null, m.title), h('small', null, says(m)))))] : [], ...rows.map(([p, x]) => [
     h('h3', null, p, h('span', null, x.length)),
     ...x.map(([s, t, u, m]) => h('button', { class: `row ${s.state === 'asks' ? 'ask' : ''} ${u ? 'unseen' : ''} ${m.up ? '' : 'off'}`, 'aria-current': String(s.key === cur), data: { s: s.key }, onclick: () => openSession(s, { mode: B.dataset.mode }) },
-      glyph(s.tool), h('span', null, h('b', null, s.title), h('small', null, m.name + (m.up ? s.where === 'terminal' ? ', plain terminal' : '' : ', not connected'))), h('em', null, t)))])].flat(2)
+      glyph(s.tool), h('span', null, h('b', null, s.title), h('small', null, m.name + (m.up ? s.where === 'terminal' ? ', plain terminal' : '' : ', not connected'))), h('em', turned(s.key, t) ? { class: 'flap' } : null, t)))])].flat(2)
     : h('p', null, A.loaded ? 'No sessions are open. Start one, or open a closed one again.' : 'Looking around…'));
 }
 
@@ -508,7 +509,7 @@ setInterval(render, 20000);
 
 // ---- effects ----
 
-onTheme(c => sky($('#sky'), c.id));
+onTheme(c => { sky($('#sky'), c.id); if (A.loaded) drawList(); });
 $('#sky').addEventListener('contextrestored', () => sky($('#sky'), C.id));       // a browser may drop what was painted long ago
 setInterval(() => { if (SKINS[C.id]?.hourly) sky($('#sky'), C.id); }, 600000);      // that one knows what time it is
 const now = () => ({ machines: A.machines, sessions: A.sessions, links: [...A.links, ...missions.links(), ...(A.team || []).flatMap(t => t.agents.map(a => ({ machine: t.machine, from: t.session, there: a.machine, to: a.session, at: A.now(), text: '' }))), ...(A.talks || []).filter(t => t.state === 'talking').map(t => ({ machine: t.a.machine, from: t.a.session, there: t.b.machine, to: t.b.session, at: A.now(), text: '' }))], clashes: A.clashes, view: B.dataset.view === 'wait' ? 'login' : B.dataset.view, calm: B.classList.contains('calm'), still: still.matches, now: A.now(), stuck: stuck(), paths: A.paths?.all || [] });
