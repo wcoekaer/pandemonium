@@ -61,7 +61,7 @@ any screen, and keeps what you start in it running when you leave. Sessions neve
 - **[Accounts](#accounts-and-budget)**: who is signed in where, how much budget is left and how long it will last, and several accounts side by side on one machine.
 - **[What happened](#how-sessions-work)**: a list of everything that was done from the console in the last 30 days, and by whom.
 - **[For scripts](#for-scripts)**: everything the pages can do with sessions is also available over HTTPS, with keys that may do more or less.
-- **[Four themes](#themes)**: sci-fi, a dungeon, a grid of light, and a war room.
+- **[Six themes](#themes)**: sci-fi, a dungeon, balloons in a bright sky, steampunk, a grid of light, and a war room.
 
 ### What it does by itself, and what waits for you to turn it on
 
@@ -464,9 +464,12 @@ Then your history is safe for Claude, because the folder only links to it, but g
 
 ## Themes
 
-Settings has four looks for the same layout (or press Command-K and type *theme*). Your choice follows you to every computer.
+Settings has six looks for the same layout (or press Command-K and type *theme*). Your choice follows you to every computer.
 
-![The same bridge as a dungeon map on parchment, as a grid of light on black glass, and as a war room with a contour map](docs/pictures/themes.webp)
+![The same bridge as islands in a bright sky, as brass turntables in a steampunk hall, as a dungeon map on parchment, as a grid of light on black glass, and as a war room with a contour map](docs/pictures/themes.webp)
+
+*Aloft* is the bright one: its sun stands where it stands at your hour, and at night the moon is out. In *Steampunk* the gauge of each machine shows how many of its agents are at work, and
+the clock in the floor is right.
 
 **Calm** turns the effects down. The system setting for reduced motion turns movement off.
 
