@@ -10,6 +10,10 @@ Coding agents work for hours, on several machines, each in a terminal of its own
 noticed, and a third went away with the laptop's connection. Pandemonium shows them all in one place, tells you which one needs you, lets you answer from
 any screen, and keeps what you start in it running when you leave. Sessions never depend on the console. Close it, restart it or lose the network, and they go on.
 
+It comes in six themes. The picture above is the first of them, sci-fi, and these are the others ([each one in full size](#themes)):
+
+![The same bridge as islands in a bright sky, as brass turntables in a steampunk hall, as a dungeon map on parchment, as a grid of light on black glass, and as a war room with a contour map](docs/pictures/themes.webp)
+
 **On this page:** [What it can do](#what-it-can-do), [A look around](#a-look-around), [Install](#install), [How sessions work](#how-sessions-work),
 [Patrol and Pathfinder](#patrol-and-pathfinder), [Missions](#missions), [Agents that direct agents](#agents-that-direct-agents), [Talking agents, and the map](#talking-agents-and-the-map),
 [First officer](#first-officer), [Reports](#reports), [Night shift](#night-shift), [On your phone](#on-your-phone),
@@ -466,10 +470,29 @@ Then your history is safe for Claude, because the folder only links to it, but g
 
 Settings has six looks for the same layout (or press Command-K and type *theme*). Your choice follows you to every computer.
 
-![The same bridge as islands in a bright sky, as brass turntables in a steampunk hall, as a dungeon map on parchment, as a grid of light on black glass, and as a war room with a contour map](docs/pictures/themes.webp)
+**Sci-fi**, the one it starts with: holograms over a nebula.
 
-*Aloft* is the bright one: its sun stands where it stands at your hour, and at night the moon is out. In *Steampunk* the gauge of each machine shows how many of its agents are at work, and
-the clock in the floor is right.
+![Sci-fi: machines as rings of light over a dark nebula, agents as glowing crystals, messages as lines between them](docs/pictures/theme-scifi.webp)
+
+**Aloft**, the bright one: balloons and airships over islands in the sky. The sun stands where it stands at your hour, and at night the moon is out.
+
+![Aloft: machines as green islands in a blue sky, Claude as striped balloons, Codex as airships](docs/pictures/theme-aloft.webp)
+
+**Steampunk**: brass turntables on a tiled floor. The gauge of each machine shows how many of its agents are at work, and the clock in the floor is right.
+
+![Steampunk: machines as brass turntables with gauges among large gears, agents on pistons, a clock face in the floor](docs/pictures/theme-steam.webp)
+
+**Dungeon**: parchment, dice and a graph paper map.
+
+![Dungeon: machines as rooms on a blue graph paper map, agents as dice, the lists on parchment](docs/pictures/theme-dungeon.webp)
+
+**Grid**: light walls on black glass.
+
+![Grid: machines as rings of light on a black grid, agents as light cycles with bright trails](docs/pictures/theme-grid.webp)
+
+**War room**: an army of agents on the map table.
+
+![War room: machines as camps on an olive contour map, agents as squads of small soldiers under their signs](docs/pictures/theme-war.webp)
 
 **Calm** turns the effects down. The system setting for reduced motion turns movement off.
 
