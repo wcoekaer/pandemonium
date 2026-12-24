@@ -22,7 +22,9 @@ SCANNING, ASKING, EACH = 30, 45, 8  # seconds for the transcripts, for all repos
 SCAN = r'''
 import glob,json,os,re,signal,sys,time
 q=json.load(sys.stdin);end=time.time()+q["seconds"];os.nice(15);signal.alarm(int(q["seconds"])+10);oldest=time.time()-q["days"]*86400
-W=r"""(?:[A-Za-z_]\w*=(?:"[^"\n]*"|'[^'\n]*'|[^\s;&|]*)|env|time|nice|command|exec|npx|bunx|timeout(?:\s+-\S+)*\s+\d+\w?|uv\s+run|poetry\s+run|pipenv\s+run|bundle\s+exec|pnpm\s+exec|yarn\s+exec|xvfb-run|perl\s+-e\s+'[^'\n]*')\s+"""
+'''
+# How to see that a command runs tests, and how they ended. trail.py uses it as well.
+JUDGE = r'''W=r"""(?:[A-Za-z_]\w*=(?:"[^"\n]*"|'[^'\n]*'|[^\s;&|]*)|env|time|nice|command|exec|npx|bunx|timeout(?:\s+-\S+)*\s+\d+\w?|uv\s+run|poetry\s+run|pipenv\s+run|bundle\s+exec|pnpm\s+exec|yarn\s+exec|xvfb-run|perl\s+-e\s+'[^'\n]*')\s+"""
 R=r"""[^;&|\n]*"""
 P=(r"(?:py\.?test|tox|nox|jest|vitest|mocha|ctest|phpunit|rspec|bats)(?![\w./-])"+R, r"python[\d.]*\s+(?:-[A-Za-z]\s+)*-m\s+(?:pytest|unittest)\b"+R, r"(?:go|cargo|swift|dotnet|deno|mix)\s+(?:test|nextest)\b"+R,
    r"(?:npm|pnpm|yarn|bun)\s+(?:(?:run|-s|--\S+)\s+)*(?:test|check|e2e)[\w:.-]*"+R, r"g?make\s+(?:-C\s*\S+\s+|-\S+\s+|\w+=\S+\s+)*(?:test|check|verify)[\w-]*"+R, r"playwright\s+test\b"+R, r"node\s+--test\b"+R,
@@ -60,7 +62,8 @@ def judged(out,code,c):
     if code==0 and not re.search(r"[;|\n]",c): return "passed",""
     if code is not None and 0<code<124 and not re.search(r"[;|\n]|&&",c): return "failed",""
     return "unknown",""
-class File:
+'''
+SCAN += JUDGE + r'''class File:
     def __init__(s,old): s.pos,s.edits,s.made,s.hashes,s.tests,s.cwds,s.pend=old.get("pos",0),{},[],{},{},{},old.get("pend") or {}
     def ran(s,c,cwd,began,at,out,code,seen=True):
         b=bare(c);d=place(b,cwd);m=RUN.search(b)
