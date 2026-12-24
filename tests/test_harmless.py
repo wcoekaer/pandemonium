@@ -80,7 +80,7 @@ ruff check --select=E,F src
 black --check --diff src
 node --test --test-reporter=spec tests/cart.test.js
 grep -rn /api/do src --include=*.py
-rg -n /api/do src
+rg -n -t py /api/do src
 ctest --output-on-failure -j8 -R cart
 cargo nextest run
 cargo test -- --nocapture --test-threads=1
@@ -415,7 +415,7 @@ def test_more_than_a_line():
     assert not harmless("cat /work/shop/../other", HERE)[0] and not harmless("cat /work/shopping/x", HERE)[0] and not harmless("cat /work/shop/x", "")[0]
 
 
-@pytest.mark.parametrize("command", ["xcodebuild -scheme ReleaseUpload build", "xcodebuild -scheme 'Upload to App Store' build", "xcodebuild -target Deploy test", "rg 'gelöscht' src", "ls 'Ηey'", "cat src/*.py"])
+@pytest.mark.parametrize("command", ["xcodebuild -scheme ReleaseUpload build", "xcodebuild -scheme 'Upload to App Store' build", "xcodebuild -target Deploy test", "rg -t py 'gelöscht' src", "ls 'Ηey'", "cat src/*.py"])
 def test_what_nobody_should_answer_by_ear(command):
     assert harmless(command, HERE)[0] and not heard(command, HERE)[0]
 
@@ -430,7 +430,7 @@ def test_what_shows_too_much_or_sounds_harmless(command):
     assert not harmless(command)[0], command
 
 
-@pytest.mark.parametrize("command", ["grep -rn total src --include=*.ts", "grep -rln total .", "grep -rn total . --include=*.py", "grep -rn total src tests --include=*.ts | head", "rg total", "rg total -g '*.ts'", "rg total -g '!dist'", "cargo nextest run", "gradle testIOSCart"])
+@pytest.mark.parametrize("command", ["grep -rn total src --include=*.ts", "grep -rln total .", "grep -rn total . --include=*.py", "grep -rn total src tests --include=*.ts | head", "rg -l total", "rg total -g '*.ts'", "rg total -g '!dist' -t ts", "cargo nextest run", "gradle testIOSCart"])
 def test_and_what_is_fine(command):
     assert harmless(command)[0], (command, harmless(command))
 
@@ -450,14 +450,14 @@ def test_the_usual_ways_to_look_stay_harmless(command):
 @pytest.mark.parametrize("command", ["grep API .", "grep API src", 'grep "" src', "grep API src/", "grep -n API src lib", "grep API conf.d", "grep API v1.2", "grep API", "grep -r API", "grep -r --exclude -l API .", "grep -r --exclude -c API .",
                                      "grep -r --exclude-dir -l API .", "grep -r --include '!x.py' API .", "grep -r --exclude=!.env --include=*.py API .", "grep -A -l API .", "grep -rA -l API .", "grep -r API . -l", "grep -e", "grep -r -f x .",
                                      "rg API -g'*' .", "rg -g'*v' API .", "rg -ng'*' API .", "rg -g=* API", "rg -g '*' API", "rg --glob '*' API", "rg --glob=.* API", "rg -g 'src/**' API", "rg -nt sh API", "rg -t=all API", "rg -t py -tsh API",
-                                     "rg -L API", "rg -nu API", "rg --follow API", "cat x | grep -r API", "ls | grep API .", "diff . src", "diff a b", "diff -r a.py b.py", "diff --to-file=src a.py", "diff --from-file . a.py", "diff -x a.py . src",
+                                     "rg -L API", "rg API", "rg API .", "rg -n API src", "rg API -g '!dist'", "ls | rg API .", "npm test 2>&1 | grep -5 API", "cat a.txt | grep -n -2 API", "grep -r --exclude=*.js --include=*.py API .", "rg -nu API", "rg --follow API", "cat x | grep -r API", "ls | grep API .", "diff . src", "diff a b", "diff -r a.py b.py", "diff --to-file=src a.py", "diff --from-file . a.py", "diff -x a.py . src",
                                      "git diff /dev/null /srv/shop/x", "git -C sub diff /srv/shop/a /srv/shop/b"])
 def test_no_folder_is_searched_without_saying_what_for(command):
     assert not harmless(command, "/srv/shop")[0]
 
 
-@pytest.mark.parametrize("command", ["grep -rl TODO src", "grep -rnE 'a|b' src/*.py", "grep -r foo README.md", "grep -e foo a.py", "grep -n -- '-x' a.py", "grep -Pn 'a+' a.py", "grep -5 foo a.py", "grep --with-filename foo a.py b.yaml",
-                                     "grep -n -A 3 -B2 foo src/a.go", "grep foo Makefile", "make test | grep -i fail", "ls -la | grep -v total", "grep -c foo src", "rg -trust foo", "rg -nt py foo", "rg --type-list", "rg --files src", "rg -n foo src lib",
-                                     "rg -A3 -g '!dist' foo", "rg -e foo -e bar", "rg -g'*.py' foo", "diff a.py b.py", "diff -u old.txt new.txt", "diff -U5 a.json b.json", "git diff main feature", "git diff HEAD~1 -- src/a.py"])
+@pytest.mark.parametrize("command", ["grep -rl TODO src", "grep -rnE 'a|b' src/*.py", "grep -r foo README.md", "grep -e foo a.py", "grep -n -- '-x' a.py", "grep -Pn 'a+' a.py", "grep -5 foo a.py", "cat a.txt | grep -A5 foo", "grep -r --include=*.py --exclude=b.py foo .", "grep --with-filename foo a.py b.yaml",
+                                     "grep -n -A 3 -B2 foo src/a.go", "grep foo Makefile", "make test | grep -i fail", "ls -la | grep -v total", "grep -c foo src", "rg -trust foo", "cat a.txt | rg foo", "rg foo a.py b.yaml", "rg -nt py foo", "rg --type-list", "rg --files src", "rg -c foo src lib",
+                                     "rg -A3 -g '!dist' -t go foo", "rg -t md -e foo -e bar", "rg -g'*.py' foo", "diff a.py b.py", "diff -u old.txt new.txt", "diff -U5 a.json b.json", "git diff main feature", "git diff HEAD~1 -- src/a.py"])
 def test_a_search_that_says_what_for_is_harmless(command):
     assert harmless(command, "/srv/shop") == (True, "")

@@ -96,6 +96,8 @@ class Gate:
             if version != self.version:
                 there = json.loads(self.path.read_text())
                 for k, d in there.items() if isinstance(there, dict) else ():
+                    if not isinstance(d, dict) or not {"id", "name", "kind", "since", "seen"} <= set(d):
+                        continue                    # damaged by hand
                     if k not in self.removed:
                         if d.get("proved") != self.devices.setdefault(k, d).get("proved"):
                             self.unsaved = True
@@ -105,11 +107,20 @@ class Gate:
         except (OSError, ValueError):
             pass
 
-    def save(self):
+    def save(self, tries=10):
+        """The command that makes a key writes here too. Nobody waits long for the other: it fails like a full disk, and is tried again."""
         self.unsaved = True
         self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         with open(os.open(self.path.with_suffix(".lock"), os.O_WRONLY | os.O_CREAT, 0o600), "w") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)                        # the command that makes a key writes here too
+            while True:
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    tries -= 1
+                    if tries <= 0:
+                        raise
+                    time.sleep(.05)
             self.merge()
             new = self.path.with_suffix(".new")
             with open(os.open(new, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
@@ -130,7 +141,7 @@ class Gate:
         """Writes down what could not be written before: that somebody was signed out, or needs the passkey again. Otherwise a restart would undo it."""
         self.merge()
         if self.unsaved:
-            self.save()
+            self.save(1)
 
     @staticmethod
     def digest(token):

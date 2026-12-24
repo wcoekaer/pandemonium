@@ -369,7 +369,7 @@ def file(word):
 def seek(name, args, piped=False):
     """A search through folders shows what is in files that nobody has named, and some hold passwords. So it has to say that it means code, or show only
     names. That counts without -r too: the grep in an agent's shell may be another one, which looks into each folder that it is given, also at hidden
-    files. rg leaves those out, unless an option brings them back. Returns which word is what it looks for."""
+    files. rg leaves those out, but not a prod.env, and an ignore file can bring them back. Returns which word is what it looks for."""
     kind = "rg" if name == "rg" else "grep"
     alone, takes, long, more = SEEK[kind]
     seen, values, words, only, i = set(), [], [], False, 0
@@ -390,7 +390,7 @@ def seek(name, args, piped=False):
             else:
                 raise No("I do not know the option %s" % a[:40])
         elif a[1:].isdigit():
-            pass
+            seen.add("r")                                       # lines around it for one grep, and for the other how deep to go into the folders
         else:
             for k, c in enumerate(a[1:], 2):
                 if c in takes:
@@ -409,7 +409,11 @@ def seek(name, args, piped=False):
         raise No("I cannot tell which files it shows")          # rg shows what fits, although it is hidden: for it, .env is of the kind "sh"
     sought = None if any(n in ("e", "regexp") for n, _ in values) or {"files", "type-list"} & seen else words[0] if words else None
     where = [args[x] for x in words if x != sought]
-    if kind == "grep" and not only and not given and not (all(file(a) for a in where) if where else piped and not seen & {"r", "R", "recursive"}):
+    names = [n for n, _ in values if n in ("include", "exclude")]
+    if names[:1] == ["exclude"] and given and not only:         # then GNU grep also searches what fits neither
+        raise No("--include has to come first")
+    given += [v for n, v in values if n in ("t", "type")]
+    if not only and not given and not (all(file(a) for a in where) if where else piped and not seen & {"r", "R", "recursive"}):
         raise No("it shows what is in files that it does not name")
     return sought
 

@@ -1,4 +1,5 @@
 import asyncio
+import fcntl
 import json
 import os
 import re
@@ -397,10 +398,25 @@ def test_two_programs_that_write_at_once_lose_nothing(tmp_path):
     some = [threading.Thread(target=work, args=(n,)) for n in range(4)]
     [t.start() for t in some], [t.join() for t in some]
     assert not bad and len(Gate(f, "you").devices) == 60
-    f.write_text("[]")
-    g = Gate(f, "you")                                              # damaged by hand: nobody is signed in, and it starts
+    for text in ("[]", "null", "{", '{"a": 1, "b": null, "c": {}}'):
+        f.write_text(text)
+        g = Gate(f, "you")                                          # damaged by hand: nobody is signed in, and it starts
+        g.again()
+        assert g.devices == {} and g.list() == []
+
+
+def test_a_program_that_holds_the_list_does_not_hold_the_console(tmp_path):
+    g = Gate(tmp_path / "devices.json", "you")
+    old = g.add("Laptop")
+    with open(tmp_path / "devices.lock") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        t = time.perf_counter()
+        new = g.add("Phone")
+        with pytest.raises(OSError):
+            g.again()
+        assert time.perf_counter() - t < 3 and g.who(new) and not Gate(tmp_path / "devices.json", "you").who(new)
     g.again()
-    assert g.devices == {}
+    assert Gate(tmp_path / "devices.json", "you").who(new) and g.who(old)
 
 
 def test_a_line_that_cannot_be_written_stops_nothing(tmp_path, monkeypatch):
