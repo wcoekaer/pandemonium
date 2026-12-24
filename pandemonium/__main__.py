@@ -25,6 +25,8 @@ from .missions import Missions
 from .night import Night
 from .officer import Officer
 from .outside import Outside
+from .pathfinder import Pathfinder
+from .patrol import Patrol
 from .push import Push
 from .relay import Relay
 from .revive import Revive
@@ -62,7 +64,10 @@ async def serve(c):
     console.standing, console.services, console.effort, console.why, console.evening = standing, services, effort, why, evening
     console.house, console.ends, console.revive = House(hub, console), Ends(hub), Revive(hub, c["data"] / "revive.json", missions, tools=lessons.tools)
     console.handover, console.lessons = Handover(hub, console.ends), lessons
-    hub.parts += [console.house, console.ends, console.revive, console.handover, lessons]
+    console.patrol = Patrol(hub, c["data"] / "patrol.json", missions, team)
+    console.pathfinder = Pathfinder(hub, c["data"] / "paths.json", console.handover, lessons, console.patrol)
+    console.patrol.scouts = console.revive.scouts = console.pathfinder.scouts           # their sessions are no business of patrol, and not opened again
+    hub.parts += [console.house, console.ends, console.revive, console.handover, lessons, console.patrol, console.pathfinder]
     runner = web.AppRunner(console.app(), access_log=None, shutdown_timeout=2)
     await runner.setup()
     await web.TCPSite(runner, c["listen"], c["port"], ssl_context=tls.context(crt, key)).start()
