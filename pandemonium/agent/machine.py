@@ -475,7 +475,7 @@ class Machine:
         found = self.trail.of(tid, lambda: [t.entries[x] for x in t.order[-200:]], t.error if state == "failed" else "", (state, t.last, t.error), time.time())
         return {"id": tid, "tool": "codex", "pid": 0, "title": T.line(i.get("name") or i.get("preview"), 90) or "New session", "cwd": i["cwd"], "folder": T.short(i["cwd"]), "repo": T.repo(i["cwd"]),
                 "branch": (i.get("gitInfo") or {}).get("branch") or "", "model": i.get("model") or "", "effort": i.get("reasoningEffort") or "", "context": t.context, "window_size": t.window,
-                "say": T.line(said or t.error, 220), "doing": running["title"] if running and state == "working" else "", "last": t.last, "since": t.last, "ask": ask, "live": "", "state": state,
+                "say": T.line(said or t.error, 220), "doing": running["title"] if running and state == "working" else "", "last": t.last, "since": c.asked(t), "ask": ask, "live": "", "state": state,
                 "where": "codex", "write": True, "window": window["name"] if window else "", "asks_you": T.asks(said), "attach": profiles.shell(self.home, "codex", c.profile, "resume " + tid), "helpers": helpers, "account": "", "profile": c.profile,
                 "mode": t.rules(), "asked_model": "", "kept": bool(t.order), "touched": self.touched(t.touched, time.time()), "trail": found}
 

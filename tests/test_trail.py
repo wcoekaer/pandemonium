@@ -158,6 +158,10 @@ def test_the_machine_tells_the_hub(tmp_path, monkeypatch):
     assert got["state"] == "turn" and got["trail"]["loop"]["count"] == 3
     t.error, t.last = "You've hit your usage limit.", 9
     assert m.codex_state("th", t, m.codex)["trail"]["wrong"]["what"] == "limit"
+    q = codex.Thread({"id": "q", "cwd": "/work/shop", "updatedAt": 2000, "status": {"type": "active"}})
+    q.asks[1] = ["item/commandExecution/requestApproval", {"command": "make", "startedAtMs": 1500000}, {}]
+    asks = m.codex_state("q", q, m.codex)
+    assert (asks["state"], asks["since"], asks["last"]) == ("asks", 1500, 2000)                             # patrol counts from when it was asked
     h = hub.Hub(config.complete({"machines": [{"id": "mac"}], "data": str(tmp_path / "data")}))
     h.links["mac"].state = {"sessions": [got]}
     assert "trail" not in h.state()["sessions"][0] and h.session("mac", "th")["trail"]["loop"]

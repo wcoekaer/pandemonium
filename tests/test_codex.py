@@ -151,6 +151,24 @@ def test_an_approval_is_answered_once():
     run(work)
 
 
+def test_a_question_is_as_old_as_codex_says():
+    """Whoever joins later hears it only then, and "open for 20 minutes" must not begin again."""
+    async def work(c, s, t):
+        early = time.time() - 1200
+        s.say({"id": 7, "method": "item/commandExecution/requestApproval", "params": {"threadId": TID, "itemId": "x", "command": "make", "startedAtMs": int(early * 1000)}})
+        await until(lambda: c.question(t))
+        assert abs(c.asked(t) - early) < 1 and time.time() - t.last < 60
+        t.asks = {9: ["item/tool/requestUserInput", {"itemId": "tool", "questions": [{"id": "a", "question": "Tea?"}]}, {}]}
+        assert c.asked(t) == t.last                                     # it does not say when, and nothing here knows
+        t.entries["tool"] = {"id": "tool", "at": early, "kind": "tool"}
+        assert c.asked(t) == early
+        t.asks = {7: ["item/commandExecution/requestApproval", {"command": "make", "startedAtMs": int((time.time() + 900) * 1000)}, {}]}
+        assert c.asked(t) == t.last                                     # a clock that is wrong makes no question from the future
+        t.asks = {}
+        assert c.asked(t) == t.last
+    run(work)
+
+
 def test_an_approval_answered_elsewhere_goes_away():
     async def work(c, s, t):
         s.say({"id": "r", "method": "item/fileChange/requestApproval", "params": {"threadId": TID, "itemId": "x"}})
