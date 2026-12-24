@@ -74,3 +74,12 @@ def test_one_line_of_anything_takes_no_time():
 
 def test_half_a_character_can_be_sent():
     assert T.sound("a\ud800b") == "a?b" and T.sound("Größe 😀") == "Größe 😀"
+
+
+def test_a_path_that_cannot_be_does_not_stop_a_look():
+    assert T.pretends("/tmp", 'git -C "a\ud800" status') and T.pretends("/tmp", "git -C 'a\0b' status") is True and not T.pretends("/tmp", "ls 'a\0b'")
+
+
+def test_many_empty_lines_take_no_time():
+    t = time.perf_counter()
+    assert T.line("\n" * 20000 + "- one") in ("", "one") and time.perf_counter() - t < .5

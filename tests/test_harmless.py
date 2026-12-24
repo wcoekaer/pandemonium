@@ -29,8 +29,8 @@ test -f src/a.py && cat src/a.py
 git log feature/x..main
 ls -la src && cat README.md
 cat src/a.py | head -50
-grep -rn "def total" src
-grep -rn 'price$' src | wc -l
+grep -rn "def total" src --include=*.py
+grep -rn 'price$' src --include=*.py | wc -l
 rg "a|b" -g '*.py'
 sed -n '10,40p' src/a.py
 cat src/*.py tests/*/test_*.py
@@ -79,7 +79,7 @@ python3 -m unittest discover -s tests -v
 ruff check --select=E,F src
 black --check --diff src
 node --test --test-reporter=spec tests/cart.test.js
-grep -rn /api/do src
+grep -rn /api/do src --include=*.py
 rg -n /api/do src
 ctest --output-on-failure -j8 -R cart
 cargo nextest run
@@ -415,7 +415,7 @@ def test_more_than_a_line():
     assert not harmless("cat /work/shop/../other", HERE)[0] and not harmless("cat /work/shopping/x", HERE)[0] and not harmless("cat /work/shop/x", "")[0]
 
 
-@pytest.mark.parametrize("command", ["xcodebuild -scheme ReleaseUpload build", "xcodebuild -scheme 'Upload to App Store' build", "xcodebuild -target Deploy test", "grep -rn 'gelöscht' src", "ls 'Ηey'", "cat src/*.py"])
+@pytest.mark.parametrize("command", ["xcodebuild -scheme ReleaseUpload build", "xcodebuild -scheme 'Upload to App Store' build", "xcodebuild -target Deploy test", "grep -rn 'gelöscht' src --include '*.py'", "ls 'Ηey'", "cat src/*.py"])
 def test_what_nobody_should_answer_by_ear(command):
     assert harmless(command, HERE)[0] and not heard(command, HERE)[0]
 
@@ -430,6 +430,18 @@ def test_what_shows_too_much_or_sounds_harmless(command):
     assert not harmless(command)[0], command
 
 
-@pytest.mark.parametrize("command", ["grep -rn total src", "grep -rln total .", "grep -rn total . --include=*.py", "grep -rn total src tests | head", "rg total", "rg total -g '*.ts'", "rg total -g '!dist'", "cargo nextest run", "gradle testIOSCart"])
+@pytest.mark.parametrize("command", ["grep -rn total src --include=*.ts", "grep -rln total .", "grep -rn total . --include=*.py", "grep -rn total src tests --include=*.ts | head", "rg total", "rg total -g '*.ts'", "rg total -g '!dist'", "cargo nextest run", "gradle testIOSCart"])
 def test_and_what_is_fine(command):
     assert harmless(command)[0], (command, harmless(command))
+
+
+@pytest.mark.parametrize("command", ["grep -rn API src", "grep -r -el .", "grep -r -- API . -l", "grep -r -e API -e -l .", "grep --recu API .", "grep -d recurse API .", "grep --directories=recurse API .", "rg -tall API .",
+                                     "rg -t sh API .", "rg -ntsh API .", "rg --type=all API .", "rg --type-add 'x:.e*' -tx API .", "rg --ignore-file=ign API .", "git grep --no-index API", "git grep --untracked API",
+                                     "git diff --no-index a .", "git diff --no-ind a .", "diff -rN a .", "diff -N a .", "diff --recursive a b", "git branch ''1>/dev/null", "uniq s ''1>/dev/null"])
+def test_nothing_harmless_shows_files_that_nobody_named(command):
+    assert not harmless(command)[0]
+
+
+@pytest.mark.parametrize("command", ["grep -rln API src", "grep -rn API src --include=*.py", "grep -n os.environ src/a.py", "rg -t py API", "rg -tpy API src", "git diff --no-color", "git status --untracked-files", "diff a.py b.py", "make test 2>/dev/null"])
+def test_the_usual_ways_to_look_stay_harmless(command):
+    assert harmless(command)[0]

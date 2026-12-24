@@ -501,6 +501,9 @@ def test_a_damaged_file_does_not_keep_the_hub_from_starting(tmp_path):
         p = w.new()
         assert set(p.all) == {good["id"]} and p.tried == {"b": 5} and p.state()
         await p.step()
+        for damage in ({"alone": 5}, {"closed": None}, {"form": 5}, {"route": {"ways": [{"title": "a", "steps": 5, "places": [], "risk": "", "check": "b"}], "take": 1, "blocks": "", "unknown": ""}}):
+            w.path.write_text(json.dumps({"alone": 5, "all": {good["id"]: dict(good, **damage)}}))
+            assert w.new().state()["paths"]["all"] == [], damage
     run(tmp_path, work)
 
 

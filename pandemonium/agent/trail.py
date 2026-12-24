@@ -45,6 +45,8 @@ def same(command):
 
 def wider(command, other):
     """Whether one run of tests covers another: the same program, and each of its words is the beginning of one there. `pytest tests` covers `pytest -x tests/test_a.py`."""
+    if len(command) + len(other) > 4000:
+        return False
     a, b = ([w for w in c.split() if not w.startswith("-")] for c in (command, other))
     return bool(a) and bool(b) and a[0] == b[0] and all(any(w == v or v.startswith(w.rstrip("/") + "/") or v.startswith(w + "::") for v in b) for w in a)
 

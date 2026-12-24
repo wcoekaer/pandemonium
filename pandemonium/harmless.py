@@ -9,7 +9,7 @@ import re
 
 from .agent.text import No, split
 
-SECRET = re.compile(r"(?i)\.env|\.(pem|key|p12|pfx|jks|kdbx?|keystore|ppk|asc|gpg)\b|id_(rsa|dsa|ecdsa|ed25519)|credential|secret|passw|token|\.(ssh|aws|oci|gnupg|kube|docker|netrc|npmrc|pypirc|pgpass|claude|codex)\b|wallet|keychain|auth\.json|shadow|private")
+SECRET = re.compile(r"(?i)\.env(?!iron)|\.(pem|key|p12|pfx|jks|kdbx?|keystore|ppk|asc|gpg)\b|id_(rsa|dsa|ecdsa|ed25519)|credential|secret|passw|token|\.(ssh|aws|oci|gnupg|kube|docker|netrc|npmrc|pypirc|pgpass|claude|codex)\b|wallet|keychain|auth\.json|shadow|private")
 RISKY = re.compile(r"(?i)deploy|testflight|(?<![a-z0-9])s3(?![a-z0-9])|publi|releas|push|upload|install|clean|prod|reset|drop|migrat|delet|remov|seed|destroy|sign|notar|archive|exec|send|mail")
 # More of these, for the names of scripts and tasks: "test-and-flush" starts well.
 HEAVY = re.compile(r"(?i)sudo|force|overwrit|\bdrop|wipe|purge|erase|restart|shutdown|rollback|rollout|uninstall|nuke|flush|truncat|kill|apply|(?<![a-z])ship(?![a-z])|go-?live|(?<![a-z])live(?![a-z])|start|stop|(?<!a)sync|(?<!pre)(?<!suf)fix(?!ture)|write|update|upgrade|(?<!in)format|://")
@@ -92,7 +92,7 @@ def program(options, first=(), need=(), words=simple, through=False, **values):
 
 
 READ = {
-    "ls": (), "pwd": (), "cat": (), "nl": (), "wc": ("--files0-from",), "head": (), "cut": (), "tr": (), "diff": (), "cmp": (), "comm": (), "file": ("-C", "-m", "--compile", "--magic-file", "-f", "--files-from"), "stat": (), "du": ("--files0-from",), "df": (), "which": (),
+    "ls": (), "pwd": (), "cat": (), "nl": (), "wc": ("--files0-from",), "head": (), "cut": (), "tr": (), "diff": ("-r", "--recursive", "-N", "--new-file", "-P", "--unidirectional-new-file"), "cmp": (), "comm": (), "file": ("-C", "-m", "--compile", "--magic-file", "-f", "--files-from"), "stat": (), "du": ("--files0-from",), "df": (), "which": (),
     "echo": (), "true": (), "false": (), "basename": (), "dirname": (), "realpath": (), "readlink": (), "tac": (), "rev": (), "seq": (), "paste": (), "fold": (), "column": (),
     "md5": (), "md5sum": (), "shasum": (), "sha256sum": (), "strings": (), "uname": (), "tail": ("-f", "-F", "--follow", "--retry"), "grep": (), "egrep": (), "fgrep": (), "rg": ("--pre", "--hostname-bin"),
     "sort": ("-o", "--output", "-T", "--temporary-directory", "--compress-program", "--files0-from"), "tree": ("-o", "-R"), "jq": ("-f", "--from-file", "-L"),
@@ -110,7 +110,7 @@ def git(args):
     if not args:
         raise No("it is not complete")
     what, args = args[0], args[1:]
-    none(args, "--output", "--ext-diff", "--textconv", "--open-files-in-pager", "-O", "--exec", "--upload-pack", "--filters")
+    none(args, "--output", "--ext-diff", "--textconv", "--open-files-in-pager", "-O", "--exec", "--upload-pack", "--filters", "--no-index", *(("--untracked",) if what == "grep" else ()))
     if what in GIT:
         return
     look = {"branch": r"^(-a|-r|-v|-vv|--list|--show-current|--all)\Z", "tag": r"^(-l|--list)\Z", "remote": r"^(-v|--verbose)\Z"}
@@ -341,9 +341,10 @@ PROGRAM = {
 }
 GREP = ("grep", "egrep", "fgrep", "rg")
 SHOWS = GREP + ("cat", "nl", "head", "tail", "cut", "diff", "comm", "tac", "rev", "paste", "fold", "column", "strings", "sort", "jq", "sed")
-SEEK = re.compile(r"^(-[rRnilwoIHhsEFvcquSUNaz]+|-[ABCm]\d*|--(include|exclude|exclude-dir|glob|type|color|line-number|ignore-case|count|files-with-matches|hidden|no-heading|word-regexp|fixed-strings|heading)(=.*)?|-[gt])\Z")
+SEEK = re.compile(r"^(-[rRnilwoIHhsEFvcquSUNaz]+|-[ABCm]\d*|--(include|exclude|exclude-dir|glob|type|color|line-number|ignore-case|count|files-with-matches|recursive|hidden|no-heading|word-regexp|fixed-strings|heading)(=.*)?|-[gt])\Z")
 
 
+KINDS = {"py", "python", "js", "ts", "typescript", "go", "rust", "java", "kotlin", "swift", "c", "cpp", "cs", "csharp", "ruby", "php", "css", "html", "md", "markdown", "rst", "sql", "protobuf", "vue", "svelte", "objc"}
 FILES = re.compile(r"^--(include|exclude|exclude-dir)=[\w*.-]+\Z")
 
 
@@ -351,16 +352,20 @@ def wide(name, args):
     """A search through folders shows what is in files that nobody has named, and some hold passwords. So it has to say that it means code, or
     show only names. rg leaves out hidden files, unless it is told not to."""
     if name == "rg":
-        if any(a.startswith(("--hidden", "--no-ignore", "--unrestricted", "--iglob")) or re.match(r"^-\w*[u.]", a) for a in args):
+        kinds = [b if a in ("-t", "--type") else a.split("=", 1)[1] if a.startswith("--type=") else a[2:] for a, b in zip(args, list(args[1:]) + [""]) if a in ("-t", "--type") or a.startswith(("--type=", "-t"))]
+        if any(k not in KINDS for k in kinds) or any(re.match(r"^-[a-su-zA-Z]+t", a) for a in args):      # a kind of file that it knows is shown although it is hidden: .env is "sh"
+            raise No("I cannot tell which files it shows")
+        if any(a.startswith(("--hidden", "--no-ignore", "--unrestricted", "--iglob", "--type-", "--ignore-file")) or re.match(r"^-\w*[u.]", a) for a in args):
             raise No("it looks into hidden files")
         given = [b if "=" not in a else a.split("=", 1)[1] for a, b in zip(args, list(args[1:]) + [""]) if a.split("=")[0] in ("-g", "--glob")]
         if any(not g.startswith("!") and not CODE.search(g) for g in given):
             raise No("I cannot tell which files it shows")
-    elif any(re.match(r"^-\w*[rR]|^--(recursive|dereference-r)", a) for a in args) and not any(re.match(r"^-[a-zA-Z]*[lLcq]", a) for a in args):
+        return
+    if "--" in args or not all(SEEK.match(a) for a in flags(args)):
+        raise No("I do not know all of its options")
+    if any(re.match(r"^-\w*[rR]|^--recursive\Z", a) for a in args) and not any(re.match(r"^-[a-zA-Z]*[lcq]|^--(files-with-matches|count)\Z", a) for a in args):
         given = [b if "=" not in a else a.split("=", 1)[1] for a, b in zip(args, list(args[1:]) + [""]) if a.split("=")[0] == "--include"]
-        left = [a for a in args if not a.startswith("-")]
-        clear = len(left) > 1 and re.search(r"\w{3}", left[0]) and not any(a.strip("./") == "" or a.startswith("/") for a in left[1:])        # a word, in a folder below
-        if not (given and all(CODE.search(g) for g in given) or clear and not given):
+        if not given or not all(CODE.search(g) for g in given):
             raise No("it shows what is in files that it does not name")
 
 
