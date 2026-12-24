@@ -55,6 +55,8 @@ def complete(c):
         m.setdefault("name", m["id"])
         if str(m.get("ssh") or "").startswith("-"):
             raise Problem("The ssh name of %s must not start with a dash." % m["id"])
+        if not re.match(r"^[A-Za-z0-9_/][A-Za-z0-9_./-]*$", str(m.setdefault("python", "python3"))) or not isinstance(m["python"], str):
+            raise Problem("python of %s needs the name of a program there, such as python3.12." % m["id"])
         m["options"] = [os.path.expanduser(str(o)) for o in m.get("options") or []]
     if c["evening"]:
         if isinstance(c["evening"], int):                   # YAML reads 18:00 without quotes as a number of minutes
