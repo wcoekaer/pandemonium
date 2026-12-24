@@ -30,7 +30,7 @@ export const THEMES = {
   abyss: { name: 'Abyss', about: 'Stations on the sea floor, and what glows down there', void: '#101418', ink: '#ffffff', wide: '400 18px sans-serif', holo: [255, 255, 255], claude: [255, 122, 61], codex: [127, 140, 255], ask: [255, 225, 77], apart: true },
   moonshot: { name: 'Moonshot', about: 'Mission control, 1969: go, or no go', void: '#101418', ink: '#ffffff', wide: '400 18px sans-serif', holo: [255, 255, 255], claude: [255, 122, 61], codex: [127, 140, 255], ask: [255, 225, 77], apart: true },
   arcade: { name: 'Arcade', about: 'Chunky pixels, and please insert coin', void: '#101418', ink: '#ffffff', wide: '400 18px sans-serif', holo: [255, 255, 255], claude: [255, 122, 61], codex: [127, 140, 255], ask: [255, 225, 77], apart: true },
-  popup: { name: 'Pop-up book', about: 'Paper that folds up from the page', void: '#101418', ink: '#ffffff', wide: '400 18px sans-serif', holo: [255, 255, 255], claude: [255, 122, 61], codex: [127, 140, 255], ask: [255, 225, 77], apart: true },
+  popup: { name: 'Pop-up book', about: 'Lions and elephants of paper, folding up from the page', void: '#f9b4c4', ink: '#1d2150', wide: '400 24px "Londrina Solid"', holo: [16, 122, 128], claude: [240, 84, 38], codex: [54, 72, 208], ask: [255, 208, 24], apart: true },
 };
 const whole = t => Object.assign(t, { wave: { ...t, ...t.wave } }).term.cursorAccent = t.term.background;
 for (const [id, t] of Object.entries(THEMES)) { t.id = id; if (!t.apart) whole(t); }
