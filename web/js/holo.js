@@ -1,8 +1,6 @@
 // The map: every machine is a platform, every session stands on one, and messages fly between them.
 import { C } from './themes.js';
 import { SKINS, R, TAU, rgba, hash } from './skins.js';
-import './aloft.js';
-import './steam.js';
 
 const OCT = { v: [[1, 0, 0], [-1, 0, 0], [0, 1.7, 0], [0, -1.7, 0], [0, 0, 1], [0, 0, -1]], f: [[0, 2, 4], [4, 2, 1], [1, 2, 5], [5, 2, 0], [0, 3, 4], [4, 3, 1], [1, 3, 5], [5, 3, 0]] };
 const HEX = { v: [], f: [[0, 2, 4, 6, 8, 10], [1, 3, 5, 7, 9, 11]] };
@@ -101,10 +99,10 @@ export class Holo {
     const pos = new Map();
     // A pathfinder does not stand on the platform: it walks ahead.
     const scouts = new Map((d.paths || []).filter(p => p.by).map(p => [p.machine + '/' + p.by, p]));
-    for (const m of d.machines) { const here = on[m.id].filter(s => !scouts.has(s.key)); here.forEach((s, i) => pos.set(s.key, this.place(s, M[m.id], i, here.length, t))); }
+    for (const m of d.machines) { const here = on[m.id].filter(s => !scouts.has(s.key)); here.forEach((s, i) => pos.set(s.key, own('place', s, M[m.id], i, here.length, t))); }
     const ways = (d.paths || []).filter(p => M[p.machine] && (p.state === 'goes' || p.state === 'back')).map(p => this.way(p, M[p.machine], pos.get(p.machine + '/' + p.session), d.now));
     for (const w of ways) { const s = p => p.machine + '/' + p.by; if (w.p.by && d.sessions.some(x => x.key === s(w.p))) { const e = w.at(w.far); pos.set(s(w.p), [e[0], 58 + 5 * Math.sin(t * 1.6), e[1]]); } }
-    for (const m of d.machines) { const lost = on[m.id].filter(s => !pos.has(s.key)); lost.forEach((s, i) => pos.set(s.key, this.place(s, M[m.id], i, lost.length, t))); }
+    for (const m of d.machines) { const lost = on[m.id].filter(s => !pos.has(s.key)); lost.forEach((s, i) => pos.set(s.key, own('place', s, M[m.id], i, lost.length, t))); }
     for (const k of this.turn.keys()) if (!pos.has(k)) this.turn.delete(k);
     for (const w of ways) own('trail', w, t);
     this.messages(d, pos, t);

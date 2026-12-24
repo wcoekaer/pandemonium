@@ -4,6 +4,25 @@ import { C } from './themes.js';
 import { SKINS, R, TAU, rgba, hash, tone, path } from './skins.js';
 import { rnd, mix, busy, faces, fill } from './shade.js';
 
+export const look = {
+  bad: [216, 58, 40], blend: 'source-over', wave: { holo: [12, 86, 82], claude: [176, 67, 15], codex: [47, 69, 172], blend: 'source-over' },
+  quiet: '#dfe3cf', small: '#d6e0d0', wrong: '#ffb4a2', needs: '#ffe23c', shadow: '#0a2625', names: '#2a170f', says: '#3d2416', ui: 'Besley', 
+  term: { background: '#10201f', foreground: '#efe6cf', cursor: '#e0b26a', selectionBackground: '#e0b26a44', black: '#1c3231', red: '#f0705a', green: '#8fcf9c', yellow: '#ffe23c', blue: '#93aaff', magenta: '#d9a0cf', cyan: '#7fcfc2', white: '#f3ead4',
+    brightBlack: '#8ba29a', brightRed: '#ff9d8a', brightGreen: '#b4e6bb', brightYellow: '#fff08a', brightBlue: '#b9c7ff', brightMagenta: '#ecc4e5', brightCyan: '#aee6dc', brightWhite: '#fffaf0' },
+};
+
+// The floor of a hall with a glass roof: the light falls in from the upper left, between the ribs.
+function hall(c) {
+  [c.width, c.height] = [1600, 1000];
+  const g = c.getContext('2d', { willReadFrequently: true }), W = c.width, H = c.height;
+  let f = g.createRadialGradient(W * .46, H * .4, 60, W * .5, H * .5, W * .66); f.addColorStop(0, '#347069'); f.addColorStop(.42, '#2a625d'); f.addColorStop(1, '#143f3d'); g.fillStyle = f; g.fillRect(0, 0, W, H);
+  for (let i = 0; i < 9; i++) {
+    const x = -260 + i * 215, w = 108 + 34 * Math.sin(i * 2.3), lean = 560 + i * 30; f = g.createLinearGradient(x, 0, x + lean, H); f.addColorStop(0, 'rgba(255,240,200,.15)'); f.addColorStop(.55, 'rgba(255,240,200,.06)'); f.addColorStop(1, 'rgba(255,240,200,0)');
+    g.fillStyle = f; g.beginPath(); g.moveTo(x, 0); g.lineTo(x + w, 0); g.lineTo(x + w * 1.5 + lean, H); g.lineTo(x + lean, H); g.fill();
+  }
+  f = g.createLinearGradient(0, 0, 0, 130); f.addColorStop(0, 'rgba(8,34,33,.72)'); f.addColorStop(1, 'rgba(8,34,33,0)'); g.fillStyle = f; g.fillRect(0, 0, W, 130);
+}
+
 const BRASS = [198, 146, 78], IRON = [52, 72, 72], GREEN = [34, 100, 78], IVORY = [250, 241, 220], INK = [34, 20, 14], FACE = [22, 42, 46], STEAM = [240, 246, 242], DULL = [118, 136, 132], FIRE = [255, 120, 62];
 const FLOOR = -150;
 
@@ -251,4 +270,4 @@ const steampunk = {
     for (let i = 0; i < 26; i++) { const u = (rnd('i' + i) + t * (.02 + .03 * rnd('v' + i))) % 1, q = 70 + 190 * u, px = W * rnd('p' + i) + 50 * Math.sin(t * .2 + i), py = H * 1.08 - H * .5 * u; const f = g.createRadialGradient(px, py, 0, px, py, q); f.addColorStop(0, rgba(STEAM, .34 * Math.min(1, u * 5) * (1 - u))); f.addColorStop(1, rgba(STEAM, 0)); g.fillStyle = f; g.fillRect(px - q, py - q, 2 * q, 2 * q); }
   },
 };
-SKINS.steam = steampunk;
+SKINS.steam = Object.assign(steampunk, { sky: hall });

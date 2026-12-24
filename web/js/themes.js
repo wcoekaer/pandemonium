@@ -12,16 +12,8 @@ export const THEMES = {
     ink: '#f6e9c8', quiet: '#c3bda6', small: '#b7c3cb', wrong: '#ff8d78', needs: '#ffcf5c', shadow: '#0b1725', names: '#f6e9c8', ui: 'Alegreya', wide: '400 23px "Pirata One"',
     term: { background: '#1b110a', foreground: '#eedcb4', cursor: '#e2b455', selectionBackground: '#e2b45544', black: '#2b1c10', red: '#e8604a', green: '#a3bf6a', yellow: '#f0c04e', blue: '#8fa8e8', magenta: '#cf93c4', cyan: '#8fc4c0', white: '#f3e6c6',
       brightBlack: '#94805f', brightRed: '#ff8d78', brightGreen: '#c0d98a', brightYellow: '#ffdc85', brightBlue: '#b4c6f7', brightMagenta: '#e6b8dd', brightCyan: '#b4deda', brightWhite: '#fffaf0' } },
-  aloft: { name: 'Aloft', about: 'Balloons over islands in the sky, by daylight', void: '#cfeaf7', pale: true,
-    holo: [255, 255, 255], ask: [255, 190, 26], bad: [214, 32, 62], claude: [240, 92, 48], codex: [58, 92, 214], blend: 'source-over', wave: { holo: [4, 105, 122], claude: [205, 66, 24], codex: [52, 80, 196], blend: 'source-over' },
-    ink: '#0d2f4e', quiet: '#2f5272', small: '#274a69', wrong: '#b3123a', needs: '#8a4b00', shadow: '#ffffff', names: '#0d2f4e', ui: 'Jost', wide: '400 19px Shrikhand',
-    term: { background: '#fafdff', foreground: '#12304a', cursor: '#04697a', selectionBackground: '#04697a33', black: '#12304a', red: '#b3123a', green: '#1c7040', yellow: '#855000', blue: '#2f4fc4', magenta: '#8d3699', cyan: '#04697a', white: '#4d6980',
-      brightBlack: '#5b7488', brightRed: '#cc2348', brightGreen: '#23804b', brightYellow: '#945c00', brightBlue: '#4263d8', brightMagenta: '#a044ad', brightCyan: '#0b7b8d', brightWhite: '#12304a' } },
-  steam: { name: 'Steampunk', about: 'Brass, steam, and a clock that is right', void: '#1d4f4c',
-    holo: [250, 236, 204], ask: [255, 226, 60], bad: [216, 58, 40], claude: [228, 112, 62], codex: [98, 132, 246], blend: 'source-over', wave: { holo: [12, 86, 82], claude: [176, 67, 15], codex: [47, 69, 172], blend: 'source-over' },
-    ink: '#fff6e0', quiet: '#dfe3cf', small: '#d6e0d0', wrong: '#ffb4a2', needs: '#ffe23c', shadow: '#0a2625', names: '#2a170f', says: '#3d2416', ui: 'Besley', wide: '400 16px "Vast Shadow"',
-    term: { background: '#10201f', foreground: '#efe6cf', cursor: '#e0b26a', selectionBackground: '#e0b26a44', black: '#1c3231', red: '#f0705a', green: '#8fcf9c', yellow: '#ffe23c', blue: '#93aaff', magenta: '#d9a0cf', cyan: '#7fcfc2', white: '#f3ead4',
-      brightBlack: '#8ba29a', brightRed: '#ff9d8a', brightGreen: '#b4e6bb', brightYellow: '#fff08a', brightBlue: '#b9c7ff', brightMagenta: '#ecc4e5', brightCyan: '#aee6dc', brightWhite: '#fffaf0' } },
+  aloft: { name: 'Aloft', about: 'Balloons over islands in the sky, by daylight', void: '#cfeaf7', ink: '#0d2f4e', wide: '400 19px Shrikhand', holo: [255, 255, 255], claude: [240, 92, 48], codex: [58, 92, 214], ask: [255, 190, 26], apart: true },
+  steam: { name: 'Steampunk', about: 'Brass, steam, and a clock that is right', void: '#1d4f4c', ink: '#fff6e0', wide: '400 16px "Vast Shadow"', holo: [250, 236, 204], claude: [228, 112, 62], codex: [98, 132, 246], ask: [255, 226, 60], apart: true },
   grid: { name: 'Grid', about: 'Light walls on black glass', void: '#000000',
     holo: [80, 222, 255], ask: [255, 232, 64], bad: [255, 45, 85], claude: [255, 126, 20], codex: [205, 220, 255], blend: 'lighter',
     ink: '#e8fbff', quiet: '#9fc0cb', small: '#86b3c1', wrong: '#ff7f98', needs: '#ffe840', shadow: '#000000', ui: 'Rajdhani', wide: '600 15px Orbitron',
@@ -32,16 +24,31 @@ export const THEMES = {
     ink: '#f0eedd', quiet: '#b5b79f', small: '#a9ad92', wrong: '#ff8f80', needs: '#ffc04a', shadow: '#0f120b', ui: '"Arcwell Sans"', wide: '400 17px "Black Ops One"',
     term: { background: '#0b0d07', foreground: '#dcdcc4', cursor: '#d3cba0', selectionBackground: '#d3cba044', black: '#1a1f13', red: '#ff5442', green: '#8fbf6f', yellow: '#ffb224', blue: '#83b1d0', magenta: '#c8a0c0', cyan: '#8dc0b0', white: '#ecead8',
       brightBlack: '#7d8268', brightRed: '#ff8f80', brightGreen: '#b3d898', brightYellow: '#ffd078', brightBlue: '#afd0e6', brightMagenta: '#e0c2da', brightCyan: '#b8dcd0', brightWhite: '#ffffff' } },
+  central: { name: 'Grand Central', about: 'Agents are trains, and the board says which one waits', void: '#101418', ink: '#ffffff', wide: '400 18px sans-serif', holo: [255, 255, 255], claude: [255, 122, 61], codex: [127, 140, 255], ask: [255, 225, 77], apart: true },
+  pandemonium: { name: 'Pandemonium', about: 'The capital of Hell, where the forges never go out', void: '#101418', ink: '#ffffff', wide: '400 18px sans-serif', holo: [255, 255, 255], claude: [255, 122, 61], codex: [127, 140, 255], ask: [255, 225, 77], apart: true },
+  greenhouse: { name: 'Greenhouse', about: 'Agents grow, bloom and wilt in the morning sun', void: '#101418', ink: '#ffffff', wide: '400 18px sans-serif', holo: [255, 255, 255], claude: [255, 122, 61], codex: [127, 140, 255], ask: [255, 225, 77], apart: true },
+  abyss: { name: 'Abyss', about: 'Stations on the sea floor, and what glows down there', void: '#101418', ink: '#ffffff', wide: '400 18px sans-serif', holo: [255, 255, 255], claude: [255, 122, 61], codex: [127, 140, 255], ask: [255, 225, 77], apart: true },
+  moonshot: { name: 'Moonshot', about: 'Mission control, 1969: go, or no go', void: '#101418', ink: '#ffffff', wide: '400 18px sans-serif', holo: [255, 255, 255], claude: [255, 122, 61], codex: [127, 140, 255], ask: [255, 225, 77], apart: true },
+  arcade: { name: 'Arcade', about: 'Chunky pixels, and please insert coin', void: '#101418', ink: '#ffffff', wide: '400 18px sans-serif', holo: [255, 255, 255], claude: [255, 122, 61], codex: [127, 140, 255], ask: [255, 225, 77], apart: true },
+  popup: { name: 'Pop-up book', about: 'Paper that folds up from the page', void: '#101418', ink: '#ffffff', wide: '400 18px sans-serif', holo: [255, 255, 255], claude: [255, 122, 61], codex: [127, 140, 255], ask: [255, 225, 77], apart: true },
 };
-for (const [id, t] of Object.entries(THEMES)) Object.assign(t, { id, wave: { ...t, ...t.wave } }).term.cursorAccent = t.term.background;
+const whole = t => Object.assign(t, { wave: { ...t, ...t.wave } }).term.cursorAccent = t.term.background;
+for (const [id, t] of Object.entries(THEMES)) { t.id = id; if (!t.apart) whole(t); }
+
+// Those that are `apart` have a script and a style sheet of their own. Nobody loads them who does not wear them.
+const sheet = id => new Promise((ok, no) => document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: `/web/themes/${id}.css`, onload: ok, onerror: no })));
+const bring = t => t.here ||= Promise.all([import(`./${t.id}.js`), sheet(t.id)]).then(([m]) => whole(Object.assign(t, m.look))).catch(e => { t.here = null; throw e; });
 
 export let C = THEMES.scifi;                      // the one that is worn
 const told = new Set();
 export const onTheme = f => { told.add(f); f(C); return () => told.delete(f); };
 
-export function wear(id) {
-  const next = THEMES[id] || THEMES.scifi;
+let wanted;
+export async function wear(id) {
+  const next = wanted = THEMES[id] || THEMES.scifi;
   if (next === C && document.documentElement.dataset.theme) return;
+  if (next.apart) try { await bring(next); } catch { return C === THEMES.scifi && wanted === next ? wear('scifi') : undefined; }      // it cannot be loaded now: then as it was
+  if (wanted !== next) return;                    // another one was chosen meanwhile
   C = next;
   document.documentElement.dataset.theme = C.id;
   document.querySelector('meta[name=theme-color]').content = C.void;
@@ -50,4 +57,3 @@ export function wear(id) {
   Promise.all([C.wide, `500 14px ${C.ui}`, `600 15px ${C.ui}`].map(f => document.fonts.load(f))).catch(() => {});
   for (const f of told) f(C);
 }
-wear(store.get('theme'));

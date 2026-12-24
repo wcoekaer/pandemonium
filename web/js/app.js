@@ -4,7 +4,8 @@ import { Link } from './link.js';
 import { Talks } from './talks.js';
 import { View, gate, counts } from './view.js';
 import { sky } from './sky.js';
-import { onTheme, wear } from './themes.js';
+import { C, onTheme, wear } from './themes.js';
+import { SKINS } from './skins.js';
 import { Holo, wave } from './holo.js';
 import { launch, accounts, settings, jump, sure, whoIs } from './panels.js';
 import { replay } from './replay.js';
@@ -30,6 +31,8 @@ export const A = {
   call: (what, s, more) => link.ask(what, { machine: s.machine, session: s.id, ...more }),
   remember(key, value) { if (value === null) delete A.memory[key]; else A.memory[key] = value; link.ask('remember', { key, value }).catch(() => {}); },
 };
+await wear(store.get('theme'));                   // before anything is drawn
+
 const still = matchMedia('(prefers-reduced-motion: reduce)');
 
 export const place = s => `${s.project}, on ${A.machine(s.machine).name}`;
@@ -506,8 +509,8 @@ setInterval(render, 20000);
 // ---- effects ----
 
 onTheme(c => sky($('#sky'), c.id));
-$('#sky').addEventListener('contextrestored', () => sky($('#sky'), document.documentElement.dataset.theme || 'scifi'));       // a browser may drop what was painted long ago
-setInterval(() => { if (document.documentElement.dataset.theme === 'aloft') sky($('#sky'), 'aloft'); }, 600000);      // that one knows what time it is
+$('#sky').addEventListener('contextrestored', () => sky($('#sky'), C.id));       // a browser may drop what was painted long ago
+setInterval(() => { if (SKINS[C.id]?.hourly) sky($('#sky'), C.id); }, 600000);      // that one knows what time it is
 const now = () => ({ machines: A.machines, sessions: A.sessions, links: [...A.links, ...missions.links(), ...(A.team || []).flatMap(t => t.agents.map(a => ({ machine: t.machine, from: t.session, there: a.machine, to: a.session, at: A.now(), text: '' }))), ...(A.talks || []).filter(t => t.state === 'talking').map(t => ({ machine: t.a.machine, from: t.a.session, there: t.b.machine, to: t.b.session, at: A.now(), text: '' }))], clashes: A.clashes, view: B.dataset.view === 'wait' ? 'login' : B.dataset.view, calm: B.classList.contains('calm'), still: still.matches, now: A.now(), stuck: stuck(), paths: A.paths?.all || [] });
 const holo = new Holo($('#holo'), {
   look: () => ({ ...now(), ...(replay.on ? { stuck: new Map(), paths: [], ...replay.look() } : {}) }),
