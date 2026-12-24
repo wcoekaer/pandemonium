@@ -23,6 +23,11 @@ grep -rn "def total" src
 grep -rn 'price$' src | wc -l
 rg "a|b" -g '*.py'
 sed -n '10,40p' src/a.py
+cat src/*.py tests/*/test_*.py
+ls src/*
+wc -l ./src/*
+grep -n total src/*.go
+ls .github/*
 find . -name "*.py" -not -path './node_modules/*'
 git status --short
 git log --oneline -5
@@ -315,6 +320,33 @@ grep -rf/etc/hosts src
 grep --reg=foo /srv/bob/x
 rg x /srv/data
 sed -n '1p' /srv/data
+uniq src/*
+sort -[o]*
+rg -?pre=python3 . evil.py
+cd .[.]/other && make test
+make -C .[.]/other test
+cat .?/other/notes.txt
+cat .en?
+cat .e*
+cat .en[v]
+cat src/.[e]nv
+cat src/*
+cat id_rs?
+head auth.jso[n]
+grep x conf/*.json
+npm run build:submit
+npm run build:ios:submit
+make test-recreate-db
+make all-teardown
+make all-down
+make build-promote
+npm run build:commit
+npm run check-in
+npm run test:e2e:pay
+make test-rm
+./gradlew testAndPromote
+bun build.ts
+bun run test.ts
 """.strip().splitlines()
 
 

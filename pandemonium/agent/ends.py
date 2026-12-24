@@ -25,22 +25,22 @@ q=json.load(sys.stdin);end=time.time()+q["seconds"];os.nice(15);signal.alarm(int
 W=r"""(?:[A-Za-z_]\w*=(?:"[^"\n]*"|'[^'\n]*'|[^\s;&|]*)|env|time|nice|command|exec|npx|bunx|timeout(?:\s+-\S+)*\s+\d+\w?|uv\s+run|poetry\s+run|pipenv\s+run|bundle\s+exec|pnpm\s+exec|yarn\s+exec|xvfb-run|perl\s+-e\s+'[^'\n]*')\s+"""
 R=r"""[^;&|\n]*"""
 P=(r"(?:py\.?test|tox|nox|jest|vitest|mocha|ctest|phpunit|rspec|bats)(?![\w./-])"+R, r"python[\d.]*\s+(?:-[A-Za-z]\s+)*-m\s+(?:pytest|unittest)\b"+R, r"(?:go|cargo|swift|dotnet|deno|mix)\s+(?:test|nextest)\b"+R,
-   r"(?:npm|pnpm|yarn|bun)\s+(?:(?:run|-s|--\S+)\s+)*(?:test|check|e2e)[\w:.-]*"+R, r"g?make\s+(?:-C\s*\S+\s+|-\S+\s+|\w+=\S+\s+)*(?:test|check|verify)[\w-]*"+R, r"playwright\s+test\b"+R, r"node\s+--test\b"+R,
+   r"(?:npm|pnpm|yarn|bun)\s+(?:(?:run|-s|--\S+)\s+)*(?:test|check|e2e)[\w:.-]*"+R, r"g?make\s+(?:-C\s*\S+\s+|-(?!C)\S+\s+|\w+=\S+\s+)*(?:test|check|verify)[\w-]*"+R, r"playwright\s+test\b"+R, r"node\s+--test\b"+R,
    r"mvnw?\b"+R+r"\b(?:test|verify)\b"+R, r"gradlew?\b"+R+r"(?:\b|:)(?:test|check)\w*"+R, r"xcodebuild\b"+R+r"\btest(?:-without-building)?\b"+R)
 RUN=re.compile(r"(?:^|[;&|(\n])\s*(?:"+W+r")*((?:[\w.~/-]*/)?(?:"+"|".join(P)+"))")
 COMMIT=re.compile(r"\bgit\b[^;&|\n]*\b(?:commit|merge|cherry-pick|revert|rebase|am)\b")
 HASH=re.compile(r"^\[[^\]\n]{1,150} ([0-9a-f]{7,40})\] ",re.M)
-BAD=[re.compile(x,re.M) for x in (r"^=*\s*.*\b([1-9]\d*) (?:failed|errors?)\b.*?(?: in [\d.]+s.*)?$",r"^(?:FAIL\b|--- FAIL|panic: |not ok ).*$",r"^test result: FAILED.*$",r"^FAILED \(.*\)$",r"^# fail [1-9]\d*$",r"^.*\*\* TEST FAILED \*\*.*$",r"^.*, with [1-9]\d* failures?\b.*$",
+BAD=[re.compile(x,re.M) for x in (r"^.*\b([1-9]\d*) (?:failed|errors?)\b.*?(?: in [\d.]+s.*)?$",r"^(?:FAIL\b|--- FAIL|panic: |not ok ).*$",r"^test result: FAILED.*$",r"^FAILED \(.*\)$",r"^# fail [1-9]\d*$",r"^.*\*\* TEST FAILED \*\*.*$",r"^.*, with [1-9]\d* failures?\b.*$",
      r"^.*BUILD FAIL(?:ED|URE).*$",r"^.*\b[1-9]\d* tests? failed out of \d+.*$",r"^\d+ examples?, [1-9]\d* failures?.*$",r"^(?:FAILURES!|Tests: .*Failures: [1-9]).*$")]
-GOOD=[re.compile(x,re.M) for x in (r"^=*\s*.*\b[1-9]\d* passed\b.*$",r"^ok\s+\S+.*$",r"^test result: ok\..*$",r"^OK(?: \(.*\))?$",r"^# pass [1-9]\d*$",r"^.*\*\* TEST SUCCEEDED \*\*.*$",r"^.*\btests?, with 0 failures\b.*$",r"^.*BUILD SUCCESS(?:FUL)?\b.*$",
+GOOD=[re.compile(x,re.M) for x in (r"^.*\b[1-9]\d* passed\b.*$",r"^ok\s+\S+.*$",r"^test result: ok\..*$",r"^OK(?: \(.*\))?$",r"^# pass [1-9]\d*$",r"^.*\*\* TEST SUCCEEDED \*\*.*$",r"^.*\btests?, with 0 failures\b.*$",r"^.*BUILD SUCCESS(?:FUL)?\b.*$",
      r"^.*100% tests passed.*$",r"^[1-9]\d* examples?, 0 failures.*$")]
 def stamp(t):
     import calendar
     m=re.match(r"(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d):(\d\d)",str(t or ""));return calendar.timegm(tuple(int(x) for x in m.groups())+(0,0,0)) if m else 0
 def bare(c):
-    """A command without the texts in it: what stands in a heredoc or in a long quote was not run."""
-    c=re.sub(r"<<-?\s*(['\"]?)(\w+)\1.*?^\s*\2\s*$"," ",c,flags=re.S|re.M)
-    return re.sub(r"\"[^\"]*\n[^\"]*\"|'[^']*\n[^']*'","''",c)
+    """A command without the texts in it: what stands in a heredoc or in a long quote was not run. Cut, because the patterns here take long with endless ones."""
+    c=re.sub(r"<<-?[ \t]*(['\"]?)(\w+)\1.*?(?:^[ \t]*\2[ \t]*$|\Z)"," ",c[:8000],flags=re.S|re.M)
+    return re.sub(r"\"[^\"]*\n[^\"]*\"|'[^']*\n[^']*'","''",c)[:4000]
 def place(c,cwd):
     m=re.match(r"\s*cd\s+(\"[^\"\n]+\"|'[^'\n]+'|[^\s;&|]+)\s*(?:&&|;|\n)",c);d=cwd
     if m: d=os.path.join(cwd,os.path.expanduser(m.group(1).strip("\"'")))
@@ -49,7 +49,7 @@ def place(c,cwd):
     return os.path.normpath(d) if d.startswith("/") else ""
 def judged(out,code,c):
     """failed, passed or unknown, and the line that says so. Only what the output and the exit code leave no doubt about."""
-    t=re.sub(r"\x1b\[[0-9;?]*[A-Za-z]","",out[-30000:])
+    t="\n".join(x[:2000] for x in re.sub(r"\x1b\[[0-9;?]*[A-Za-z]","",out[-30000:]).split("\n"))
     for kind,some in (("failed",BAD),("passed",GOOD)):
         hit=[m for r in some for m in r.finditer(t)]
         if hit:
@@ -158,17 +158,27 @@ def real(p):
             if private(at): return None
             try: to=os.readlink(at)
             except OSError: continue
+            except ValueError: return None                                 # a name that no file can have
             p=os.path.normpath(os.path.join(os.path.dirname(at),to)+p[len(at):]);break
         else: return p
     return None
+def leads(g):
+    """Whether a .git is there that leads to no private place, also when it only names the folder where the repository is."""
+    if real(g) is None: return None
+    if os.path.isdir(g): return True
+    if not os.path.isfile(g): return False
+    try:
+        with open(g,"rb") as f: said=f.read(5000).decode("utf-8","surrogateescape")
+    except OSError: return None
+    return True if not said.startswith("gitdir:") or real(os.path.normpath(os.path.join(os.path.dirname(g),said[7:].strip()))) else None
 tops={}
 def top(p):
     """The folder of the repository that a folder belongs to, or None."""
     way=[];at=p
     while len(at)>1:
         if at in tops: found=tops[at];break
-        way.append(at);g=os.path.join(at,".git")
-        if os.path.isdir(g) or os.path.isfile(g): found=at;break
+        way.append(at);there=leads(os.path.join(at,".git"))
+        if there is not False: found=at if there else None;break
         at=os.path.dirname(at)
     else: found=None
     if found==home: found=None                                             # settings kept in git: looking would mean all of the home folder
@@ -188,16 +198,16 @@ def git(root,*args,ok=(0,),until=0,more=()):
         now.kill();now.communicate();raise Late
     if now.returncode not in ok: raise No(" ".join(err.decode("utf-8","replace").split())[:200] or "git ended with an error")
     return out.decode("utf-8","replace") if now.returncode==0 else ""
-def look(root,first):
+def look(root,first,looked):
     until=time.time()+q["each"];r={"repo":root}
     config=[x.partition("\n") for x in git(root,"config","--null","--get-regexp",r"^(filter\..*\..*|remote\..*\.url)$",ok=(0,1),until=until).split("\0") if x]
     names={k[7:k.rindex(".")] for k,_,_ in config if k.startswith("filter.")}
-    if any("=" in n or "\n" in n for n in names): raise No("It has an odd filter, so I do not look.")
+    if any("=" in n or "\n" in n or "\ufffd" in n for n in names): raise No("It has an odd filter, so I do not look.")
     more=[y for n in sorted(names) for x in("clean=","smudge=","process=","required=false") for y in("-c","filter.%s.%s"%(n,x))]      # a filter is a program, and some write
     where=git(root,"rev-parse","--path-format=absolute","--show-toplevel","--git-common-dir",until=until).splitlines()
     if real(where[0])!=root: raise No("Its files are somewhere else.")
     common=where[1]
-    text=git(root,"status","--porcelain=v2","--branch","-z","--no-renames","--no-ahead-behind","--untracked-files=normal","--ignore-submodules=all",until=until,more=more)
+    text=git(root,"status","--porcelain=v2","--branch","-z","--no-renames","--no-ahead-behind","--untracked-files=normal","--ignore-submodules=dirty",until=until,more=more)
     files=[];r["branch"]="";head=""
     for x in text.split("\0"):
         if x.startswith("# branch.head "): r["branch"]=x[14:]
@@ -214,13 +224,14 @@ def look(root,first):
     r.update(files=len(files),names=aged[:80],newest=max(known,default=0),oldest=min(known,default=0),remote=any(k.startswith("remote.") for k,_,_ in config),commits=0,last=[],branches=[])
     if head and head!="(initial)" and r["remote"]:
         r["commits"]=int(git(root,"rev-list","--count","HEAD","--not","--remotes","--",until=until) or 0)
-        if r["commits"]: r["last"]=[x.split("\x1f") for x in git(root,"log","--no-show-signature","--no-color","--format=%H%x1f%ct%x1f%s","-n","30","HEAD","--not","--remotes","--",until=until).splitlines() if x.count("\x1f")>=2]
+        if r["commits"]: r["last"]=[x.split("\x1f",2) for x in git(root,"log","--no-show-signature","--no-color","--format=%H%x1f%ct%x1f%s","-n","30","HEAD","--not","--remotes","--",until=until).split("\n") if x.count("\x1f")>=2]
         if common not in first:
             first.add(common)
             try:
-                for x in git(root,"for-each-ref","--sort=-committerdate","--count=25","--format=%(refname)%1f%(committerdate:unix)%1f%(worktreepath)","refs/heads",until=until).splitlines():
-                    ref,at,used=x.split("\x1f")
-                    if used or not at.isdigit() or time.time()-int(at)>30*86400 or len(r["branches"])>=6: continue
+                for x in git(root,"for-each-ref","--sort=-committerdate","--count=25","--format=%(refname)%1f%(committerdate:unix)%1f%(worktreepath)","refs/heads",until=until).split("\n"):
+                    if x.count("\x1f")<2: continue
+                    ref,at,used=x.split("\x1f",2)
+                    if used and real(used) in looked or not at.isdigit() or time.time()-int(at)>30*86400 or len(r["branches"])>=6: continue
                     n=int(git(root,"rev-list","--count",ref,"--not","--remotes","HEAD","--",until=until) or 0)
                     if n: r["branches"].append([ref[11:],n,int(at)])
             except (No,ValueError): pass
@@ -231,10 +242,11 @@ for p in q["places"]:
     while at and len(at)>1 and not os.path.isdir(at): at=os.path.dirname(at)
     places[p]=top(at) if at else None
     if places[p] and places[p] not in order: order.append(places[p])
+order.sort(key=lambda r:q["last"].get(r,0))                                # those that had to wait come first now
 print(json.dumps({"tops":places,"real":{p:real(os.path.normpath(p)) for p in q["files"]}}),flush=True);first=set();late=False
 for root in order[:q["most"]]:
     if time.time()>end: late=True;break
-    try: r=look(root,first)
+    try: r=look(root,first,set(order[:q["most"]]))
     except Late: r={"repo":root,"trouble":"It took too long."}
     except No as e:
         if "not a git repository" in str(e): continue                       # a worktree whose repository is gone
@@ -264,6 +276,9 @@ async def program(source, given, seconds):
         await asyncio.wait_for(listen(), seconds)
     except (asyncio.TimeoutError, ValueError, OSError):
         out.append({"late": True})
+    else:
+        if not out or "late" not in out[-1]:
+            out.append({"late": True, "broken": True})      # it ended before it was done
     finally:
         try:
             os.killpg(p.pid, signal.SIGKILL)
@@ -277,6 +292,7 @@ class Ends:
     def __init__(self, home, scan=SCANNING, ask=ASKING, each=EACH):
         self.home, self.scanning, self.asking, self.each = home, scan, ask, each
         self.known = {}                     # transcript -> what was found in it so far
+        self.repos, self.last = {}, {}      # repository -> what git said, and when it was asked
         self.busy = asyncio.Lock()
 
     async def read(self, claude, codex):
@@ -305,13 +321,15 @@ class Ends:
         """What git says about the repositories these folders belong to: ({folder: repository}, {file: without links}, [repository], late)."""
         tops, real, repos, late = {}, {}, [], False
         seconds = seconds or self.asking
-        for d in await program(GIT, {"places": list(places), "files": list(files), "home": self.home, "seconds": seconds, "each": self.each, "most": most}, seconds + 12):
+        for d in await program(GIT, {"places": list(places), "files": list(files), "home": self.home, "seconds": seconds, "each": self.each, "most": most, "last": self.last if most > 1 else {}}, seconds + 12):
             if "tops" in d:
                 tops, real = d["tops"], d["real"]
             elif "repo" in d:
                 repos.append(d)
             else:
                 late = late or bool(d.get("late"))
+                if d.get("broken"):
+                    raise Refused("Looking ended with an error, so this is not known.")
         return tops, real, repos, late
 
     async def one(self, folder):
@@ -337,8 +355,11 @@ class Ends:
             places = [d for d, at in sorted(used.items(), key=lambda x: -x[1]) if at > oldest][:3000]
             files = list(dict.fromkeys(e for f in self.known.values() for e in f["edits"]))[-6000:]
             tops, real, repos, more = await self.git(places, files)
-            out = []
-            for r in repos:
+            there = {t for t in tops.values() if t}
+            self.repos = {k: r for k, r in dict(self.repos, **{r["repo"]: r for r in repos}).items() if k in there}         # those that were not looked at this time stay as they were
+            self.last = {k: t for k, t in dict(self.last, **{r["repo"]: time.time() for r in repos}).items() if k in there}
+            out, more = [], more and len(self.last) < len(there)
+            for r in map(dict, self.repos.values()):
                 r["folder"] = T.short(r["repo"])
                 r["name"] = T.repo(r["repo"])
                 r["tests"] = self.tests(r["repo"], tops)

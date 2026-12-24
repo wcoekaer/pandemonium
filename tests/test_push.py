@@ -35,7 +35,7 @@ class Gate:
         self.ids = list(ids)
 
     def list(self):
-        return [{"id": i} for i in self.ids]
+        return [{"id": i, "door": "outside"} if i == "away" else {"id": i} for i in self.ids]
 
 
 def world(tmp_path, work, monkeypatch, quiet=""):
@@ -157,3 +157,22 @@ def test_quiet_hours_in_the_configuration():
     for bad in ("22-7", "25:00-07:00", 1320):
         with pytest.raises(config.Problem):
             config.complete({"quiet": bad})
+
+
+def test_while_the_door_is_shut_nothing_is_told_outside(tmp_path, monkeypatch):
+    async def work(p, sub, sessions, said, got, code):
+        p.gate.ids.append("away")
+        p.turn_on({"to": sub}, "away")
+        p.shut = lambda: True
+        sessions.append(asks("shop"))
+        await p.step()
+        await p.step()
+        assert got == []
+        await p.warn("The door to the outside was shut by voice")
+        assert [m["title"] for m in said()] == ["The door to the outside was shut by voice"]          # that you hear, wherever you are
+        p.shut = lambda: False
+        sessions.append(asks("api"))
+        await p.step()
+        await p.step()
+        assert [m["title"] for m in said()][1:] == ["Api needs you"]
+    world(tmp_path, work, monkeypatch)

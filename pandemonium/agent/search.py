@@ -32,7 +32,7 @@ for path,sid,tool in q["files"]:
                 t=s[1].lower()
                 if not s[1].lstrip().startswith("<") and all(w in t for w in words):
                     i=min(t.find(w) for w in words);a=max(0,i-90)
-                    hits.append({"who":s[0],"id":s[2],"text":("\u2026" if a else "")+" ".join(s[1][a:a+260].split())})
+                    hits.append({"who":s[0],"id":s[2],**({"wide":s[1][max(0,i-4000):i+4000]} if q.get("wide") else {}),"text":("\u2026" if a else "")+" ".join(s[1][a:a+260].split())})
                 if time.time()>end: full=False;break
     except OSError: continue
     back=at

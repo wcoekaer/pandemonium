@@ -186,3 +186,22 @@ def test_what_closes_a_session_tells_the_parts(tmp_path):
         await real.ask("stop", session="a")
         assert x.machines["mac"]["open"] == {}
     world(tmp_path, work)
+
+
+def test_the_team_knows_who_came_back_with_what(tmp_path):
+    async def work(h, link, new, step, now):
+        back = []
+
+        class Team:
+            works = staticmethod(lambda machine, sid: sid == "b")
+            came_back = staticmethod(lambda *given: back.append(given))
+        x = new()
+        x.team, x.tools = Team, lambda: [1]
+        link.set(s("a", mode="auto"), s("b", mode="edits"))
+        await step(x)
+        link.set(boot="b2")
+        assert sorted(await step(x)) == ["a", "b"] and x.waits("mac", "a") and not x.waits("mac", "c") and not x.waits("far", "a")
+        x.open({"machine": "mac"}, "you")
+        await x.job
+        assert {m["session"]: m.get("tools") for _, m in link.log} == {"a": [1], "b": None} and sorted(back) == [("mac", "a", "ask"), ("mac", "b", "edits")] and not x.waits("mac", "a")
+    world(tmp_path, work)

@@ -88,6 +88,15 @@ class Reader:
         self.touched = {}                   # file -> when it was changed last
         self.mode = ""                      # what it may do without asking, in Claude's words
 
+    def home(self, path):
+        """The folder where the conversation began. Claude keeps it under the name of that folder and finds it only from there, wherever the agent went since."""
+        at = self.cwd
+        while len(at) > 1:
+            if re.sub(r"[^A-Za-z0-9]", "-", at) == os.path.basename(os.path.dirname(path)):
+                return at
+            at = os.path.dirname(at)
+        return self.cwd
+
     def put(self, entry):
         if entry["id"] not in self.entries:
             self.order.append(entry["id"])

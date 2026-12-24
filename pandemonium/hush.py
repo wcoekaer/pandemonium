@@ -16,12 +16,21 @@ SHAPES = [
     ("a password", re.compile(r"(?i)(?:\bsshpass\s+-p\s*|\s(?:-u|--user)[ =]+[\"']?[^\s:\"']{1,100}:)([^\s\"']{3,})")),
     ("a password", re.compile(r"(?i)--[\w-]{0,30}(?:password|passwd|pass|token|secret|key)[ =]+[\"']?([^\s\"']{4,})")),
     ("a password", re.compile(r"(?i)(?:password|passwd|passphrase|passcode|pwd|secret|token|api[_ -]?key|access[_ -]?key|private[_ -]?key|credentials?)[\w-]{0,30}[\"'`]?\s{0,3}(?:=>|:=|=|:|\bis\b|\bwas\b)\s{0,3}[\"'`]?([^\s\"'`,;)}\]]{4,})")),
+    ("a password", re.compile(r"(?i)(?:password|passwd|passphrase|passcode|pwd|secret|token|(?:\b|_)(?:pass|pw|psk))[\w-]{0,30}[\"'`]?\s{0,3}(?:=>|:=|=|:|\bis\b:?|\bwas\b:?)\s{0,3}[\"'`]([^\"'`\n]{4,200})[\"'`]")),
+    ("a password", re.compile(r"(?i)(?:password|passwd|passphrase|passcode|pwd|pass|pw|psk|secret|token)\s+(?:is|was)\s{0,3}:\s{0,3}([^\s\"'`,;)}\]]{4,})")),
+    ("a password", re.compile(r"\b[A-Z0-9_]{0,40}_(?:PASS|PW|PSK)\s{0,3}[=:]\s{0,3}([^\s\"'`,;)}\]]{4,})")),
+    ("a password", re.compile(r"(?i)(?:\b|_)(?:pass|pw|psk)\s{0,3}[=:]\s{0,3}((?=[^\s\"'`]*[a-z])(?=[^\s\"'`]*\d)[^\s\"'`,;)}\]/]{6,})(?=[\s\"'`,;)}\]]|\Z)")),
+    ("a password", re.compile(r"(?i)\b(?:password|passphrase|passcode|secret|token|pin)\b[^.\n:=]{1,60}?\b(?:is|was)\b\s{0,3}:?\s{0,3}[\"'`]?((?=[^\s\"'`]*\d)[^\s\"'`,;)]{4,})")),
+    ("a password", re.compile(r"(?i)\b(?:mysql|mariadb)\w*\b[^\n|;&]{0,300}?\s-p([^\s\"']{3,})")),
     ("a password", re.compile(r"(?i)\bpass(?:word|phrase|code)?\s+[\"'`]?((?=[^\s\"'`]*\d)[^\s\"'`,;)]{6,})")),
 ]
 # Said after "password =" without being one.
 HARMLESS = re.compile(r"(?i)(?:\$[A-Z_{(]\S*|<[^>]*>?|\*+|x{3,}|\.{3}|…|(?:os|process|settings|config|cfg|self|req|request|args|env|secrets)\.\S+|(?:os\.)?getenv\S*|env\S{0,2}|(?:none|null|nil|true|false|undefined|str|string|text|bytes|int|number|bool|boolean|any|object|required|optional|missing|empty|unset|invalid|expired|wrong|rejected|refused|needed|stored|read|taken|passed|sent|given|kept|used|only|with|from|that|this|then|when|also|never|always|still|being|where)[.:!?)]*)\Z")
 WORD = re.compile(r"(?<![\w+=-])[A-Za-z0-9+/_=-]{20,}(?![\w+=-])")
 HEX = re.compile(r"(?<![\w:-])(?:[0-9a-fA-F]{32}|[0-9a-fA-F]{48,})(?![\w-])")
+
+
+UNSEEN = re.compile("[\u180b-\u180d\ufe00-\ufe0f\U000e0000-\U000e01ef]")        # they only choose a form of the letter before them
 
 
 def kind(c):
@@ -50,7 +59,7 @@ def spans(text):
 
 def plain(text):
     """Without what nobody sees: letters of no width, and other forms of the same letters."""
-    return "".join(c for c in unicodedata.normalize("NFKC", str(text)) if unicodedata.category(c) != "Cf")
+    return "".join(c for c in unicodedata.normalize("NFKC", str(text)) if unicodedata.category(c) != "Cf" and not UNSEEN.match(c))
 
 
 def found(text):

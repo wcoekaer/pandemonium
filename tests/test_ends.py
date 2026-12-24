@@ -312,3 +312,114 @@ def test_one_folder_and_only_one_at_a_time(tmp_path):
             await e.look([], [], {}, lambda s: None)
         assert (await a)["repos"] == []
     asyncio.run(work())
+
+
+@pytest.mark.parametrize("name", [b"\xff", b"caf\xe9"])
+def test_a_filter_whose_name_cannot_be_said(tmp_path, name):
+    """It could not be switched off, so nothing is looked at there."""
+    r, ran, bad = repo(tmp_path), tmp_path / "ran", tmp_path / "bad.sh"
+    bad.write_text("#!/bin/sh\necho x >> %s\ncat\n" % ran)
+    bad.chmod(0o755)
+    with open(r / ".git" / "config", "ab") as f:
+        f.write(b'[filter "' + name + b'"]\n\tclean = ' + str(bad).encode() + b"\n")
+    (r / ".git" / "info").mkdir(exist_ok=True)
+    (r / ".git" / "info" / "attributes").write_bytes(b"* filter=" + name + b"\n")
+    os.utime(r / "b.py", (NOW - 50, NOW - 50))
+    Talk(tmp_path, "s1", r).edit(r / "a.py")
+    assert "odd filter" in look(tmp_path)[0]["shop"]["trouble"] and not ran.exists()
+
+
+def test_odd_lines_do_not_hide_the_rest(tmp_path):
+    r = repo(tmp_path)
+    (r / "a.py").write_text("changed\n")
+    for i, odd in enumerate(("/tmp/a\0b.py", "/tmp/a\ud800b.py", "/tmp/" + "x" * 5000)):
+        t = Talk(tmp_path, "odd%d" % i, r)
+        t.edit(odd)
+        t.run("cd '%s' && make test" % odd, "ok")
+    Talk(tmp_path, "s1", r).edit(r / "a.py")
+    git(r, "commit", "-qm", "odd\x1fsubject\u2028deadbeef\x1f1\x1ffake", "--allow-empty")
+    got, all_ = look(tmp_path)
+    assert got["shop"]["files"] == 1 and got["shop"]["commits"] == 1 and len(got["shop"]["last"]) == 1 and len(got["shop"]["last"][0]) == 3 and not all_["late"]
+    assert "s1" in [w["id"] for w in got["shop"]["who"]]
+
+
+@pytest.mark.parametrize("command, text", [("make " + "-C " * 45 + "x", ""), ("pytest", "\n" * 30000), ("git " * 30000, ""), ("pytest", " " * 30000), ("cat <<a\n" * 2500, ""), ("cat <<a" + "\n" * 9000, ""), ("timeout " + "-x " * 3000, ""), ("A= " * 3000, "")])
+def test_endless_commands_take_no_time(tmp_path, command, text):
+    r = repo(tmp_path)
+    Talk(tmp_path, "s1", r).run(command, text)
+    began = time.time()
+    assert "shop" in look(tmp_path)[0] and time.time() - began < 6
+
+
+def test_what_stands_in_a_text_was_not_run(tmp_path):
+    r = repo(tmp_path)
+    Talk(tmp_path, "s1", r).run("cat > x <<'END'\n" + "make test\n" * 2000 + "END", "3 passed")
+    assert look(tmp_path)[0]["shop"]["tests"] is None
+
+
+def test_a_look_that_breaks_off_is_not_a_tidy_one(tmp_path, monkeypatch):
+    r = repo(tmp_path)
+    Talk(tmp_path, "s1", r).edit(r / "a.py")
+    monkeypatch.setattr(ends, "GIT", ends.GIT.replace("places,order={},[]", "places,order={},[];1/0"))
+    with pytest.raises(Refused, match="not known"):
+        look(tmp_path)
+
+
+def test_work_that_is_only_here(tmp_path):
+    r = repo(tmp_path)
+    at = tmp_path / "home" / "wt"
+    git(r, "worktree", "add", "-q", "-b", "feature", str(at))
+    git(at, "commit", "-qm", "Only here", "--allow-empty")
+    Talk(tmp_path, "s1", r).edit(r / "a.py")
+    assert [b[0] for b in look(tmp_path)[0]["shop"]["branches"]] == ["feature"]         # nobody named its worktree
+    Talk(tmp_path, "s2", at).edit(at / "a.py")
+    got = look(tmp_path)[0]
+    assert got["shop"]["branches"] == [] and got["wt"]["commits"] == 1                  # it is looked at itself
+    subprocess.run(["rm", "-r", str(at)], check=True)
+    assert [b[0] for b in look(tmp_path)[0]["shop"]["branches"]] == ["feature"]
+
+
+def test_a_submodule_that_moved(tmp_path):
+    r, lib = repo(tmp_path), repo(tmp_path, "lib")
+    git(r, "-c", "protocol.file.allow=always", "submodule", "add", "-q", "-b", "main", str(tmp_path / "lib.git"), "lib")
+    git(r, "commit", "-qm", "Lib")
+    git(r, "push", "-q", "origin", "main")
+    Talk(tmp_path, "s1", r).edit(r / "a.py")
+    assert look(tmp_path)[0]["shop"]["files"] == 0
+    git(r / "lib", "commit", "-qm", "More", "--allow-empty")
+    assert [n for n, _ in look(tmp_path)[0]["shop"]["names"]] == ["lib"]
+
+
+def test_every_repository_gets_its_turn(tmp_path, monkeypatch):
+    for i in range(5):
+        r = repo(tmp_path, "r%d" % i, pushed=False)
+        (r / "a.py").write_text("changed\n")
+        Talk(tmp_path, "s%d" % i, r).edit(r / "a.py")
+    e = Ends(str(tmp_path / "home"))
+    git_, seen = e.git, []
+
+    async def two(places, files):
+        got = await git_(places, files, most=2)
+        seen.append([r["repo"] for r in got[2]])
+        return got
+    e.git = two
+    first, second, third = look(tmp_path, e=e), look(tmp_path, e=e), look(tmp_path, e=e)
+    assert [len(first[0]), len(second[0]), len(third[0])] == [2, 4, 5] and [first[1]["late"], second[1]["late"], third[1]["late"]] == [True, True, False]
+    assert len(set(sum(seen, []))) == 5
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="only there are such places")
+def test_a_worktree_of_something_private(tmp_path):
+    home = tmp_path / "home"
+    r = repo(tmp_path)
+    (home / "Documents").mkdir()
+    os.rename(r, home / "Documents" / "shop")
+    r = home / "Documents" / "shop"
+    at = home / "wt"
+    git(r, "worktree", "add", "-q", "-b", "feature", str(at))
+    linked = home / "linked"
+    linked.mkdir()
+    (linked / ".git").symlink_to(r / ".git")
+    for n, d in enumerate((at, linked)):
+        Talk(tmp_path, "s%d" % n, d).edit(d / "a.py")
+    assert look(tmp_path)[0] == {}

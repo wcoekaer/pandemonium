@@ -9,6 +9,7 @@ import hashlib
 import hmac
 import ipaddress
 import json
+import logging
 import os
 import secrets
 import time
@@ -21,11 +22,14 @@ from cryptography.hazmat.primitives.asymmetric import ec, ed25519, padding, rsa
 
 from .auth import Slow
 from .hub import Trouble
-from .parts import keep, load
+from .parts import keep
+
+log = logging.getLogger("pandemonium")
 
 ASKED, INVITED = 330, 600           # seconds a question and an invitation are good for
 PROMPT = 180                        # seconds the browser may take; the page may have had the question for a while
 KINDS = (-7, -8, -257)              # ES256, EdDSA, RS256
+PASSKEY = {"id", "name", "key", "public", "kind", "count", "since", "seen"}
 PRESENT, VERIFIED, BORN = 1, 4, 64  # what the device says: touched, you were recognized, a new key is in here
 
 
@@ -69,11 +73,40 @@ class Outside:
         """`address` is what you type outside: https://console.example.org"""
         at = urlsplit(address)
         self.path, self.address, self.name, self.host, self.clock = path, "https://" + at.netloc.lower(), at.hostname, at.netloc.lower(), clock
-        self.set = dict({"open": True, "user": b64(os.urandom(16)), "keys": []}, **load(path, {}))
+        self.set, self.unsaved = self.read(), False
         self.secret, self.used, self.invited, self.wrong = os.urandom(32), {}, {}, OrderedDict()
 
-    def save(self):
-        keep(self.path, self.set)
+    def read(self):
+        """What was kept. A file that cannot be understood says nothing about the door, so it stays closed until you open it at home."""
+        new = {"open": True, "user": b64(os.urandom(16)), "keys": []}
+        try:
+            there = self.path.read_bytes()
+        except FileNotFoundError:
+            return new
+        except OSError:
+            return dict(new, open=False)
+        try:
+            d = json.loads(there)
+        except (ValueError, RecursionError):
+            d = None
+        if isinstance(d, dict) and isinstance(d.get("user", ""), str) and isinstance(d.get("keys", []), list) and all(isinstance(x, dict) and PASSKEY <= set(x) for x in d.get("keys", [])):
+            return dict(new, **dict({"open": False}, **d))
+        log.error("%s cannot be read. The door to the outside is closed, and its passkeys are gone.", self.path)
+        try:
+            with open(os.open(self.path.with_suffix(".damaged"), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as f:
+                f.write(there)
+        except OSError:
+            pass
+        return dict(new, open=False)
+
+    def save(self, what=None):
+        keep(self.path, self.set if what is None else what)
+        self.unsaved = False
+
+    def again(self):
+        """Writes down that the door is closed, when that failed before. Otherwise it would be open after a restart."""
+        if self.unsaved:
+            self.save()
 
     def get(self):
         return {"address": self.address, "open": not self.closed, "shut": bool(self.set.get("shut")), "keys": [{k: x[k] for k in ("id", "name", "since", "seen")} for x in self.set["keys"]]}
@@ -219,19 +252,39 @@ class Outside:
         self.save()
 
     @property
+    def hurried(self):
+        return self.set.get("shut", False) is not False
+
+    @property
     def closed(self):
         """Whether nobody gets in: you closed the door, or it was shut in a hurry."""
-        return self.set["open"] is not True or self.set.get("shut") is not None and self.set["shut"] is not False
+        return self.set["open"] is not True or self.hurried
 
     def turn(self, on):
         """Your own switch. Opening it ends a shutting as well."""
-        self.set.update({"open": True, "shut": False} if on else {"open": False})
+        if on:
+            self.open(dict(self.set, open=True, shut=False))
+        else:
+            self.close(open=False)
+
+    def lock(self, shut, who="you"):
+        """Shut in a hurry, by a home assistant ("voice") or from the settings. Lifting that does not open a door you closed with your own switch,
+        and a voice lifts only what a voice has shut."""
+        if shut:
+            self.close(shut="voice" if who == "voice" and self.set.get("shut", False) in (False, "voice") else "you")
+        elif who != "voice" or self.set.get("shut") == "voice":
+            self.open(dict(self.set, shut=False))
+
+    def close(self, **how):
+        """Closed at once, whatever happens to the file."""
+        self.set.update(how)
+        self.unsaved = True
         self.save()
 
-    def lock(self, shut):
-        """Shut in a hurry, by a home assistant or from the settings. Lifting that does not open a door you closed yourself."""
-        self.set["shut"] = bool(shut)
-        self.save()
+    def open(self, new):
+        """Open only when that is written down."""
+        self.save(new)
+        self.set = new
 
 
 def public(address):

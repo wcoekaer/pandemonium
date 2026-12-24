@@ -2,16 +2,20 @@
 
 It holds a key that opens one address and nothing else, and only at home. Whoever speaks in the room could be anybody, and what is said
 can be misheard, so a spoken answer can do less than a click:
-- "yes" counts only for a command that the first officer would be allowed to answer, that was read aloud in full, and only this once;
+- "yes" counts only for a command that the first officer would be allowed to answer, that can be understood by ear, that was read aloud in
+  full, and only this once;
 - "no" counts for every question about a permission, because it changes nothing;
 - everything else needs the screen: edits, trust, sign-ins, choices, plans;
 - the question must have been read to this same key less than three minutes ago, and must still be the one on the screen. Each works once.
 """
 
+import os
 import re
 import secrets
 import time
 
+from .aloud import name, wakes
+from .harmless import heard
 from .hub import Trouble
 from .officer import limits
 from .parts import Part
@@ -20,7 +24,7 @@ from .standing import open_, yes
 GOOD, MOST, HOURLY = 180, 60, 40    # seconds a question can be answered; questions kept for a key; spoken yeses in an hour
 SETTLE = 8                          # seconds until it is known what a new question is about
 ALOUD = 160                         # letters of a command that can still be followed by ear
-PLAIN_NO = re.compile(r"No(, and tell Claude what to do differently\b.*)?\Z")
+PLAIN_NO = re.compile(r"No(, and tell Claude what to do differently\b.*|, and stop)?\Z")      # Codex offers no other "No" for a command
 OWN_WORDS = re.compile(r"(?i)(type something|chat about)")      # only in questions that an agent made up itself
 
 
@@ -49,6 +53,13 @@ def may_yes(s):
         return False, re.sub(r"^It is yours, because |\.$", "", why)
     if yes(q) is None:
         return False, "there is no plain yes"
+    if q.get("into") and s.get("cwd") and os.path.normpath(q["into"]) != os.path.normpath(s["cwd"]):
+        return False, "it runs in another folder"
+    ok, why = heard(q["command"], s.get("cwd") or "")
+    if not ok:
+        return False, why
+    if wakes(q["command"]):
+        return False, "I do not read that aloud"
     if len(q["command"]) > ALOUD or not q["command"].isprintable():
         return False, "it is too long to read aloud"
     return True, ""
@@ -57,13 +68,13 @@ def may_yes(s):
 def plain_no(s):
     """The number of the answer "No" to a question about a permission, or None."""
     q = waits(s)
-    if not q or q.get("what") == "question" or any(o.get("checked") is not None or OWN_WORDS.match(str(o.get("label") or "")) for o in q["options"]):
+    if not q or q.get("what") in ("question", "tool") or any(o.get("checked") is not None or OWN_WORDS.match(str(o.get("label") or "")) for o in q["options"]):
         return None
     if s.get("tool") != "codex" and q.get("what") != "command" and not re.match(r"Do you want to ", q.get("question") or ""):
         return None
     if not any(str(o.get("label") or "").startswith("Yes") for o in q["options"]):
         return None
-    return next((i for i, o in enumerate(q["options"]) if PLAIN_NO.match(str(o.get("label") or ""))), None)
+    return min((i for i, o in enumerate(q["options"]) if PLAIN_NO.match(str(o.get("label") or ""))), key=lambda i: q["options"][i]["label"] != "No", default=None)
 
 
 def mark(s):
@@ -73,7 +84,9 @@ def mark(s):
 
 
 def sentence(s, place):
-    q, who = s.get("ask") or {}, "%s, on %s," % (clean(s.get("title"), 60) or "A session", clean(place, 40))
+    q, who = s.get("ask") or {}, "%s, on %s," % (name(s.get("title")), clean(place, 40))
+    if wakes(" ".join(str(q.get(k) or "") for k in ("command", "title", "body", "question"))):
+        return "%s asks something that I do not read aloud." % who
     if q.get("what") == "command":
         return "%s wants to run: %s" % (who, clean(q.get("command"), ALOUD + 1))
     said = ". ".join(clean(x, 160).rstrip(".") for x in (q.get("title"), q.get("body"), q.get("question")) if x)
@@ -109,10 +122,12 @@ class House(Part):
 
     async def step(self):
         self.asks()
+        if self.console.outside:
+            self.console.outside.again()
 
     def get(self, key):
         """What needs you, and the question that has waited longest, for the key with the id `key`."""
-        now, brief, asks = self.clock(), self.hub.brief(), self.asks()
+        now, brief, asks = self.clock(), self.hub.brief(each=False), self.asks()
         self.given = {k: g for k, g in self.given.items() if now - g["at"] <= GOOD}
         out = {"text": brief["text"], "waiting": brief["asks"], "question": None, "door": self.door()}
         if asks:
@@ -171,16 +186,22 @@ class House(Part):
             self.hub.log.put(error=str(e)[:300], **about)
             raise
         self.hub.log.put(**about)
-        return {"ok": True, "text": "%s has your %s." % (clean(s["title"], 60), said)}
+        return {"ok": True, "text": "%s has your %s." % (name(s["title"]), said)}
 
     def turn(self, shut, device):
-        """Shuts the door to the outside, or lifts that. A door that you closed by hand stays closed."""
-        if not self.console.outside:
+        """Shuts the door to the outside, or lifts that. A door that you closed or shut by hand stays that way."""
+        o = self.console.outside
+        if not o:
             return {"ok": True, "text": "There is no door to the outside here, so nobody can come in that way."}
-        was = self.console.outside.set.get("shut") is True
-        self.console.lock(shut)
-        if was != shut:
+        was, lost = o.hurried, False
+        try:
+            self.console.lock(shut, "voice")
+        except OSError:
+            lost = True
+        if was != o.hurried:
             self.console.tell("The door to the outside was %s by voice" % ("shut" if shut else "opened again"), by="voice", do="door_shut", who=device["name"], note="shut" if shut else "no longer shut")
+        if lost and not shut:
+            return {"ok": False, "text": "The door to the outside stays shut, because I could not write down that it is open."}
         if shut:
-            return {"ok": True, "text": "The door to the outside is shut. Nobody can come in from there."}
-        return {"ok": True, "text": "The door to the outside stays closed, because you closed it in the settings." if self.console.outside.closed else "The door to the outside is open again, for your passkeys."}
+            return {"ok": True, "text": "The door to the outside is shut. " + ("But I could not write that down, so it holds only until Pandemonium starts again." if lost else "Nobody can come in from there.")}
+        return {"ok": True, "text": "The door to the outside stays closed, because you closed it yourself." if o.closed else "The door to the outside is open again, for your passkeys."}

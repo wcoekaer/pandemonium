@@ -59,6 +59,7 @@ class Push(Part):
     def __init__(self, hub, path, gate, services=SERVICES, secure=True):
         self.hub, self.path, self.gate, self.services, self.secure = hub, path, gate, services, secure
         self.set = dict({"key": "", "to": [], "told": {}}, **load(path, {}))        # told: what was sent already -> when
+        self.shut = lambda: False                                               # whether the door to the outside is closed
         self.here, self.since, self.again, self.tries, self.quiet = 0, {}, 0, 0, hub.config["quiet"]
 
     def key(self):
@@ -144,9 +145,10 @@ class Push(Part):
 
     async def send(self, words, only=None):
         alive = {d["id"] for d in self.gate.list()}
+        away = {d["id"] for d in self.gate.list() if d.get("door")} if not words.get("tag") and self.shut() else ()      # a warning still reaches you
         self.set["to"], before = [s for s in self.set["to"] if s["device"] in alive], len(self.set["to"])
         async with ClientSession(timeout=ClientTimeout(total=15)) as http:
-            got = await asyncio.gather(*[self.one(http, s, words) for s in self.set["to"] if only in (None, s["device"])])
+            got = await asyncio.gather(*[self.one(http, s, words) for s in self.set["to"] if only in (None, s["device"]) and s["device"] not in away])
         gone = {s["url"] for s, code in got if code in (404, 410)}
         self.set["to"] = [s for s in self.set["to"] if s["url"] not in gone]
         if len(self.set["to"]) != before:

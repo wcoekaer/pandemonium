@@ -43,8 +43,13 @@ def boot():
         return ""
 
 
+def options(args):
+    """What was said to Claude before its name. An agent may have chosen the name, and in this line nothing shows where that ends, so we put it last."""
+    return re.split(r"\s(?:--name|-n)[\s=]", args, maxsplit=1)[0]
+
+
 def flag(args, name):
-    m = re.search(r"--%s[ =](\S+)" % name, args)
+    m = re.search(r"\s--%s[ =](\S+)" % name, options(args))
     return m.group(1) if m else ""
 
 
@@ -477,7 +482,7 @@ class Machine:
     @staticmethod
     def rules(args, r):
         """What a Claude may do without asking, in our words: what its transcript says, or how it was started. "" when that is not known."""
-        return OURS.get(r.mode, "") if r and r.mode else "all" if "--dangerously-skip-permissions" in args else OURS.get(flag(args, "permission-mode"), "")
+        return OURS.get(r.mode, "") if r and r.mode else "all" if "--dangerously-skip-permissions" in options(args).split() else OURS.get(flag(args, "permission-mode"), "")
 
     @staticmethod
     def touched(files, now):
@@ -653,7 +658,7 @@ class Machine:
 
     # ---- finding what was said ----
 
-    async def search(self, words, seconds=15, most=30, before=0):
+    async def search(self, words, seconds=15, most=30, before=0, wide=False):
         files, seen = [], set()
         for root in self.claude.projects:
             files += [(p, os.path.basename(p)[:-6], "claude") for p in glob.glob(os.path.join(root, "*", "*.jsonl"))]
@@ -663,7 +668,7 @@ class Machine:
         files = sorted(((p, s, t) for p, s, t in files if not (s in seen or seen.add(s)) and os.path.exists(p) and (not before or os.path.getmtime(p) < before)), key=lambda x: -os.path.getmtime(x[0]))
         p = await asyncio.create_subprocess_exec(sys.executable, "-c", search.SOURCE, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
         try:
-            out, _ = await asyncio.wait_for(p.communicate(json.dumps({"words": words, "files": files, "seconds": seconds, "most": most}).encode()), seconds + 15)
+            out, _ = await asyncio.wait_for(p.communicate(json.dumps({"words": words, "files": files, "seconds": seconds, "most": most, "wide": wide}).encode()), seconds + 15)
             got = json.loads(out)
         except (asyncio.TimeoutError, ValueError):
             raise Refused("The search did not finish.")
@@ -830,8 +835,6 @@ class Machine:
             ticket = self.desk.ticket(tools, how)
             self.desk.bind(ticket, sid)
         command = [program] + (["--resume", file or resume] if resume else ["--session-id", sid])
-        if title and (file or not resume):
-            command += ["--name", title]
         if model:
             command += ["--model", model]
         if mode == "all":
@@ -847,7 +850,7 @@ class Machine:
         for p in await self.mux.panes():
             if p["own"] and p["name"] == window:        # left over from a start that failed
                 await self.close_window(p)
-        await self.mux.start(window, cwd, profiles.command(self.home, "claude", profile, command + list(extra)))
+        await self.mux.start(window, cwd, profiles.command(self.home, "claude", profile, command + list(extra) + (["--name", title] if title and (file or not resume) else [])))
         self.started[sid] = {"window": window, "profile": profile, "cwd": cwd, "at": time.time(), "title": title or T.line(words, 60) or "New session"}
         if words.strip():
             self.first[sid] = words
@@ -896,7 +899,7 @@ class Machine:
             raise Refused("This conversation is not on this machine anymore.")
         t.follow()
         self.shared(self.named("claude", profile), sid)
-        return await self.start("claude", t.reader.cwd, words=words, model=model, mode=mode, resume=sid, title=t.reader.title, profile=profile)
+        return await self.start("claude", t.reader.home(t.path), words=words, model=model, mode=mode, resume=sid, title=t.reader.title, profile=profile)
 
     def shared(self, profile, sid):
         if not self.claude.has(profile, sid):
@@ -934,8 +937,7 @@ class Machine:
             raise Refused("tmux is not installed on this machine.")
         async with self.lock(sid):
             args = self.procs.get(s["pid"], {}).get("args", "")
-            mode = "all" if "--dangerously-skip-permissions" in args else flag(args, "permission-mode")
-            mode = mode if mode == "all" or mode in KNOWN else ""
+            mode = s.get("mode") or ""                      # the rules it has now
             cwd = s["cwd"]
             await self.end(s["pid"])
             self.sessions.pop(sid, None)

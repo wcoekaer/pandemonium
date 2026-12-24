@@ -14,7 +14,7 @@ import pytest
 
 from pandemonium.agent.claude import Reader, Sessions
 from pandemonium.agent.codex import Codex
-from pandemonium.agent.machine import OURS, Machine
+from pandemonium.agent.machine import OURS, Machine, flag
 from pandemonium.agent.mux import Mux, Pasted, Refused
 from pandemonium.revive import Revive
 
@@ -183,6 +183,38 @@ def test_looking_at_a_session_the_moment_it_starts(tmp_path):
         await until(m, hello)
         await m.stop(sid)
     machine(tmp_path, "plain", work)
+
+
+@pytest.mark.parametrize("args, mode, model", [
+    ("claude --session-id x --name Explain --dangerously-skip-permissions", "", ""), ("claude --name --permission-mode auto --model haiku", "", ""), ("claude --permission-mode manual --model opus --name T --permission-mode auto --model haiku", "ask", "opus"),
+    ("claude --dangerously-skip-permissions --name T", "all", ""), ("claude --x=--dangerously-skip-permissions", "", ""), ("claude -n T --permission-mode auto", "", ""), ("claude --name=T --model haiku", "", ""), ("claude --model=opus", "", "opus"), ("", "", ""),
+])
+def test_the_name_of_a_session_is_no_option(args, mode, model):
+    assert Machine.rules(args, None) == mode and flag(args, "model") == model
+
+
+def test_a_title_gives_no_rights(tmp_path):
+    """An agent chooses the titles of those it starts."""
+    async def work(m, shop):
+        sid = await m.start("claude", shop, words="Hello", mode="ask", model="opus", title="Explain --dangerously-skip-permissions --model haiku")
+        await until(m, lambda: m.sessions.get(sid, {}).get("ask"))
+        await m.answer(sid, m.sessions[sid]["ask"]["id"], 1)
+        s = await until(m, lambda: len(said(m, sid)) == 2 and m.sessions[sid]["state"] == "turn" and m.sessions[sid])
+        assert s["mode"] == "ask" and s["asked_model"] == "opus"
+        m.shared, m.named = lambda *_: None, lambda *_: ""                     # another account, here without its folder
+        before = []
+        start = m.start
+
+        async def seen(*given, **more):
+            before.append(more)
+            return await start(*given, **dict(more, profile=""))
+        m.start = seen
+        await m.takeover(sid, profile="second")
+        assert before[0]["mode"] == "ask" and before[0]["model"] == "opus"
+        await until(m, lambda: m.sessions.get(sid, {}).get("pid"))
+        args = m.procs[m.sessions[sid]["pid"]]["args"]
+        assert "--permission-mode manual" in args.split(" --name ")[0] and "skip" not in args.split(" --name ")[0]
+    machine(tmp_path, "trust", work)
 
 
 def test_when_the_tmux_server_ends_its_sessions_are_offered_again(tmp_path):

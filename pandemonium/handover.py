@@ -5,12 +5,14 @@ without a model. You read it, change it if you like, and start the new session; 
 """
 
 import asyncio
+import logging
 import time
 
 from .hub import Trouble
 from .hush import mask
 from .parts import Part, entries
 
+log = logging.getLogger("pandemonium")
 NAME = {"claude": "Claude", "codex": "Codex"}
 WAIT, KEEP, MOST = 240, 3600, 12000         # seconds for the agent; seconds a handover is kept here; letters in one
 ENOUGH = 3                                  # percent of its budget that an account must have left to be asked
@@ -101,6 +103,9 @@ class Handover(Part):
             o.update(state="ready", text=mask(head + "\n\n" + lines(text, MOST)), why=why, at=self.clock())
         except Trouble as e:
             o.update(state="ready", why=str(e), at=self.clock())
+        except Exception as e:
+            log.exception("A handover failed")
+            o.update(state="ready", why="Something went wrong here (%s). Try it again." % type(e).__name__, at=self.clock())
         finally:
             if self.jobs.get(key) is asyncio.current_task():
                 del self.jobs[key]
@@ -109,7 +114,7 @@ class Handover(Part):
     async def asked(self, x, s, to):
         """Asks the agent, and waits for what it writes."""
         await x.ask("send", 45, session=s["id"], text=PLEASE % NAME[to])
-        end = self.clock() + WAIT
+        end, last, same = self.clock() + WAIT, "", 0
         while self.clock() < end:
             await asyncio.sleep(self.pause)
             now = self.hub.session(s["machine"], s["id"])
@@ -123,8 +128,10 @@ class Handover(Part):
             for e in reversed(await entries(x, s["id"])):
                 if e.get("kind") == "you":
                     if str(e.get("text") or "").lstrip().startswith(FIRST):
-                        if said:
-                            return said[0]
+                        if said:                        # it may only have begun: the state of a session comes a little late
+                            last, same = said[0], same + 1 if said[0] == last else 0
+                            if same >= 2:
+                                return last
                         break
                     said = []                           # you wrote something else since: that answer is not a handover
                 elif e.get("kind") == "say" and str(e.get("text") or "").strip():

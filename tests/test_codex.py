@@ -9,6 +9,7 @@ import pytest
 
 from pandemonium.agent.codex import Codex, bare, entry
 from pandemonium.agent.mux import Refused
+from pandemonium.harmless import harmless
 
 TID = "00000000-0000-4000-8000-000000000001"
 
@@ -148,6 +149,33 @@ def test_an_approval_is_answered_once():
         assert s.answers == [{"id": 7, "result": {"decision": "cancel"}}]
         with pytest.raises(Refused, match="has changed"):
             await c.answer(TID, q["id"], 1)
+    run(work)
+
+
+@pytest.mark.parametrize("more, plain", [
+    ({}, True), ({"kind": "command", "environmentId": "local", "cwd": "/work", "commandActions": [{"type": "unknown"}], "proposedExecpolicyAmendment": ["make", "test"]}, True), ({"command": "/usr/bin/zsh -c 'make test'"}, True), ({"command": "make test"}, True),
+    ({"command": "/work/tools/bash -lc 'make test'"}, False), ({"command": "./sh -c 'make test'"}, False), ({"kind": "writeStdin"}, False), ({"kind": "humanCommand"}, False), ({"kind": 7}, False), ({"environmentId": "production"}, False),
+    ({"additionalPermissions": {"network": {"enabled": True}}}, False), ({"somethingNew": 1}, False), ({"networkApprovalContext": {"host": "example.org"}}, False), ({"cwd": "/work/other"}, False), ({"command": ""}, False),
+])
+def test_what_counts_as_a_plain_command(more, plain):
+    """Only then does the first officer, a yes to a kind or a voice answer it. In everything else there is more than the command says."""
+    async def work(c, s, t):
+        t.info["cwd"] = "/work"
+        s.say({"id": 7, "method": "item/commandExecution/requestApproval", "params": dict({"threadId": TID, "turnId": "t", "itemId": "x", "startedAtMs": 1, "command": "/bin/zsh -lc 'make test'", "availableDecisions": ["accept", "cancel"]}, **more)})
+        await until(lambda: c.question(t))
+        q = c.question(t)[0]
+        got = harmless(q["command"], "/work")[0] if q.get("what") == "command" else False
+        assert got is plain
+        for k in set(more) & {"additionalPermissions", "somethingNew"} or {k for k in ("kind", "environmentId") if not plain and k in more}:
+            assert k in q["body"]                                   # and you see what
+    run(work)
+
+
+def test_a_tool_that_asks_is_not_a_command_nor_a_choice():
+    async def work(c, s, t):
+        s.say({"id": 7, "method": "mcpServer/elicitation/request", "params": {"threadId": TID, "message": "Drop the table?"}})
+        await until(lambda: c.question(t))
+        assert c.question(t)[0]["what"] == "tool"
     run(work)
 
 

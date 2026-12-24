@@ -17,8 +17,9 @@ KEPT = ("id", "tool", "title", "cwd", "folder", "repo", "profile", "mode", "aske
 
 
 class Revive(Part):
-    def __init__(self, hub, path, missions=None, clock=time.time, tools=list):
+    def __init__(self, hub, path, missions=None, clock=time.time, tools=list, team=None):
         self.hub, self.path, self.missions, self.clock, self.tools = hub, path, missions, clock, tools
+        self.team = team
         self.machines = {m: d for m, d in load(path, {}).items() if isinstance(d, dict) and isinstance(d.get("open"), dict) and isinstance(d.get("offer"), dict)}
         self.busy, self.wrong, self.saved = {}, {}, 0.0      # machine -> which one opens now; (machine, session) -> why it did not open
         self.dirty = False
@@ -39,6 +40,10 @@ class Revive(Part):
     def back(r):
         """The rules a session comes back with when you do not choose any."""
         return r["mode"] if r["mode"] in SAFE else "ask"
+
+    def waits(self, machine, sid):
+        """Whether a session is on offer and you have not opened it yet."""
+        return sid in (self.machines.get(machine) or {}).get("offer", {})
 
     def stopped(self, link, sid):
         """Somebody closed it through the console: it is not offered."""
@@ -142,7 +147,9 @@ class Revive(Part):
                 self.hub.changed()
                 try:
                     if not self.hub.session(x.id, sid):
-                        await x.ask("reopen", 90, session=sid, tool=r["tool"], mode=mode, model=r["asked_model"], profile=r["profile"], **({"tools": self.tools()} if self.tools() else {}))
+                        await x.ask("reopen", 90, session=sid, tool=r["tool"], mode=mode, model=r["asked_model"], profile=r["profile"], **({"tools": self.tools()} if self.tools() and not (self.team and self.team.works(x.id, sid)) else {}))
+                        if self.team:
+                            self.team.came_back(x.id, sid, mode)
                     m["offer"].pop(sid, None)
                     self.wrong.pop((x.id, sid), None)
                     self.hub.log.put(**about)

@@ -142,3 +142,10 @@ def test_marks_around_long_messages(tmp_path):
                   you(4, "<bash-input>make test</bash-input>"))
     assert [(e["kind"], e["text"]) for e in t.recent()] == [("you", "Fix it.\n\nKeep it small."), ("from", "Line one\nLine two"),
                                                             ("you", 'What is this?\n\n</pasted_content id="2">\nError 7'), ("you", "! make test")]
+
+
+def test_where_a_conversation_began():
+    r = claude.Reader()
+    r.cwd = "/work/my.shop/web/src"
+    assert r.home("/h/.claude/projects/-work-my-shop/x.jsonl") == "/work/my.shop" and r.home("/h/.claude/projects/-work-my-shop-web-src/x.jsonl") == r.cwd
+    assert r.home("/h/.claude/projects/-somewhere-else/x.jsonl") == r.cwd and claude.Reader().home("/x/y.jsonl") == ""

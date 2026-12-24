@@ -120,7 +120,7 @@ the conversation up to that point; the old one stays as it is. **Search**: Comma
 
 When a machine restarted, or its tmux server ended, a card on the bridge offers the sessions that were open there. Open all of them with one click, or choose. They come
 back with their conversation, folder and account. Those that did things without asking come back asking, unless you give them that back yourself. Nothing opens by
-itself, and what you had closed is not offered.
+itself, and what you had closed is not offered. (One that you left in its terminal within a minute and a half before the restart may be.)
 
 ### Hand over
 
@@ -210,7 +210,8 @@ All of them are under Settings and Command-K, and three of them at the bottom of
   agents said last. It comes once a day when you set `evening: "18:00"` in `config.yaml`, and whenever you ask.
 - **Loose ends**: for every machine, the folders with changes that are not committed or commits that are not pushed, how old they are, which session left them, and how
   the last tests ended that an agent ran there. Open that session, or start a new one with a text that is written for you and that you can change. Pandemonium reads the
-  transcripts and asks git; it runs no tests, fetches nothing and writes nothing. "Not pushed" is what git knew after its last fetch.
+  transcripts and asks git; it runs no tests, fetches nothing and writes nothing. "Not pushed" is what git knew after its last fetch. Stashes and branches that
+  nobody touched for a month are left out, and a repository without a server says so.
 - **Where the effort goes**: how long agents worked for each project, how long they waited for you, and what that took of your budget. The budget is an estimate: what an
   account used, divided by how long each project worked with it.
 - **Live services**: name your services in `config.yaml` (see `config.example.yaml`), and see whether each one runs and answers, which version it is, and what is on the main
@@ -256,8 +257,9 @@ curl --cacert pandemonium.crt -H "Authorization: Bearer $KEY" https://studio.loc
 ```
 
 **Your home assistant.** Settings, *New key for a script*, *Home assistant*, makes a key for a voice in your house. It reads aloud what an agent asks and brings your
-answer back. A spoken yes counts only for commands that are known to be harmless in full, such as `make test`; for edits and everything else it says that you have to
-look yourself. A no is always possible for a permission question. The key works on your home network only, at this one address:
+answer back. A spoken yes counts only for commands that are known to be harmless in full and that an ear can follow, such as `make test`: no file patterns, no other
+folder, no names of tasks that it does not know. For edits and everything else it says that you have to look yourself. A no is always possible for a permission
+question; Codex then stops, because it offers no other no for a command. Words that could wake a speaker ("Hey Siri") are never read aloud. The key works on your home network only, at this one address:
 
 ```bash
 .venv/bin/python -m pandemonium key kitchen --may house
@@ -266,7 +268,7 @@ curl --cacert pandemonium.crt -H "Authorization: Bearer $KEY" https://studio.loc
 #  "question": {"id": "...", "text": "Fix the cart, on Studio, wants to run: make test", "yes": true, "why": ""},
 #  "door": {"known": true, "shut": false}}
 curl ... -d '{"do": "answer", "id": "...", "answer": "yes"}'      # {"ok": true, "text": "..."}, a sentence to read aloud
-curl ... -d '{"do": "door", "shut": true}'                        # shuts the door to the outside; false opens it again
+curl ... -d '{"do": "door", "shut": true}'                        # shuts the door to the outside; false lifts that, but not what you closed yourself
 ```
 
 An `id` works once, for three minutes, and only while the same question is on the screen. Whoever can speak to your assistant can say yes to harmless commands and

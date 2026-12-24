@@ -120,3 +120,31 @@ def test_you_do_not_want_to_wait(tmp_path):
             with pytest.raises(hub.Trouble):
                 x.write(dict({"machine": "mac", "session": "s1", "to": "codex"}, **bad))
     world(tmp_path, work)
+
+
+def test_a_sentence_that_has_only_begun_is_no_handover(tmp_path):
+    async def work(x, link, done, now):
+        link.answer = "I will"
+        looks = []
+        watch = link.watch
+
+        async def growing(sid, listener):
+            if link.entries[-1]["id"] == "e5":
+                looks.append(1)
+                link.entries[-1] = dict(link.entries[-1], text=("I will", "I will write", "The goal is the cart, all of it.")[min(len(looks) - 1, 2)])
+            return await watch(sid, listener)
+        link.watch = growing
+        got = await done()
+        assert got["by"] == "agent" and "The goal is the cart, all of it." in got["text"]
+    world(tmp_path, work)
+
+
+def test_it_never_stays_at_writing(tmp_path):
+    async def work(x, link, done, now):
+        def broken(*_):
+            raise RuntimeError("odd")
+        x.cannot = broken
+        assert "Something went wrong here (RuntimeError)" in (await done())["why"]
+        del x.cannot
+        assert (await done())["by"] == "agent"
+    world(tmp_path, work)

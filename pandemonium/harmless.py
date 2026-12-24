@@ -11,6 +11,10 @@ SECRET = re.compile(r"(?i)\.env\b|\.(pem|key|p12|pfx|jks|kdbx?|keystore|ppk|asc|
 RISKY = re.compile(r"(?i)deploy|publi|releas|push|upload|install|clean|prod|reset|drop|migrat|delet|remov|seed|destroy|sign|notar|archive|exec|send|mail")
 # More of these, for the names of scripts and tasks: "test-and-flush" starts well.
 HEAVY = re.compile(r"(?i)sudo|force|overwrit|\bdrop|wipe|purge|erase|restart|shutdown|rollback|rollout|uninstall|nuke|flush|truncat|kill|apply|(?<![a-z])ship(?![a-z])|go-?live|(?<![a-z])live(?![a-z])|start|stop|(?<!a)sync|(?<!pre)(?<!suf)fix(?!ture)|write|update|upgrade|(?<!in)format|://")
+# And these, which say what a task does rather than what it looks at.
+DEED = re.compile(r"(?i)submit|creat|teardown|tear-down|(?<![a-z])(down|up|rm|pay|post|tag|store|copy|move|save)(?![a-z])|promot|commit|check-?in(?![a-z])|provision|approv|merg|restor|import|export|notif|charg")
+# Which files a pattern may name when their contents are shown: code. What else it could find, nobody sees in the command.
+CODE = re.compile(r"\.(py|js|mjs|cjs|ts|tsx|jsx|go|rs|java|kt|kts|swift|c|h|cc|cpp|hpp|m|mm|cs|rb|php|css|scss|html|vue|svelte|md|rst|sql|proto|gradle)\Z")
 QUIET = re.compile(r"(?:[12]?>&[12]|&>\s*/dev/null|[12]?>\s*/dev/null)(?=$|[\s;|&])")
 TARGET = re.compile(r"^(test|tests|check|lint|build|all|compile|typecheck|type-check|unit|vet|verify|coverage)([-_:.][A-Za-z0-9]+)*\Z")
 PLAIN = re.compile(r"^-{0,2}[\w@%+=:,./\[\]*-]*\Z")
@@ -209,7 +213,7 @@ def make(args):
         some = some or bool(TARGET.match(a))
         if a == "-C":
             next(it, None)
-        elif not re.match(r"^(-j\d*|-s|-k|-n|--no-print-directory|\d+)\Z", a) and (not TARGET.match(a) or RISKY.search(a) or HEAVY.search(a)):
+        elif not re.match(r"^(-j\d*|-s|-k|-n|--no-print-directory|\d+)\Z", a) and (not TARGET.match(a) or RISKY.search(a) or HEAVY.search(a) or DEED.search(a)):
             raise No("I do not know what %s does" % a)
     if not some:
         raise No("I do not know what that does")
@@ -222,10 +226,10 @@ def package(args):
         return simple(args)
     if args[:1] == ["run"] or args[:1] == ["run-script"]:
         args = args[1:]
-    if not args or not (args[0] == "t" or TARGET.match(args[0])):
+    if not args or not (args[0] == "t" or TARGET.match(args[0])) or "." in args[0]:          # build.ts is a file: bun would run it
         raise No("I do not know what that script does")
     simple(args[:1])
-    if HEAVY.search(args[0]):
+    if HEAVY.search(args[0]) or DEED.search(args[0]):
         raise No("I do not know what that script does")
     program("--watch --watchAll --no-watch --ci --coverage --no-coverage --runInBand --run --verbose --bail --passWithNoTests --workspaces --if-present --workspace= -w= -t= --testNamePattern= --grep= --filter=",
             words=simple if re.match(r"lint|vet|type-?check|compile|build", args[0]) else tests)(args[1:])
@@ -254,7 +258,7 @@ def maven(args):
 
 def gradle(args):
     def words(some):
-        if not some or any(not re.match(r"^:?([\w-]+:)*(test|build|check|lint|assemble|compile|bundle)(?![a-z])\w*\Z", a) or RISKY.search(a) or HEAVY.search(a) for a in some):
+        if not some or any(not re.match(r"^:?([\w-]+:)*(test|build|check|lint|assemble|compile|bundle)(?![a-z])\w*\Z", a) or RISKY.search(a) or HEAVY.search(a) or DEED.search(a) for a in some):
             raise No("I do not know what that does")
     program("-q --quiet --offline --stacktrace --no-daemon --info --continue --parallel --console= --tests= --warning-mode=", words=words)(args)
 
@@ -368,6 +372,7 @@ PROGRAM = {
     "dotnet": program(COMMON.replace("-v --verbose", "-v= --verbosity=") + "--no-restore --no-build --nologo --list-tests -c= --configuration= -f= --framework= --filter=", first=("build", "test")),
 }
 GREP = ("grep", "egrep", "fgrep", "rg")
+SHOWS = GREP + ("cat", "nl", "head", "tail", "cut", "diff", "comm", "tac", "rev", "paste", "fold", "column", "strings", "sort", "jq", "sed")
 SEEK = re.compile(r"^(-[rRnilwoIHhsEFvcquSUNaz]+|-[ABCm]\d*|--(include|exclude|exclude-dir|glob|type|color|line-number|ignore-case|count|files-with-matches|hidden|no-heading|word-regexp|fixed-strings|heading)(=.*)?|-[gt])\Z")
 
 
@@ -402,6 +407,10 @@ def one(words, folder):
         return one(args, folder)
     if name not in ("ls", "cat", "wc", "head", "stat", "file", "du", "grep") and any(getattr(a, "glob", False) and a[0] in "*?[" for a in args):
         raise No("a file name could be taken for an option")
+    for a in args:
+        if getattr(a, "glob", False):
+            if name == "uniq" or a.startswith("-") or re.search(r"(^|/)\.[^/]*[*?\[]", a) or re.search(r"[*?\[]", a) and name in SHOWS and not CODE.search(a):
+                raise No("I cannot tell which files %s is" % a)
     if name == "command" and args[:1] == ["-v"] and len(args) == 2:
         return
     # What grep looks for may look like a path, as long as its options leave no doubt which word that is.
@@ -436,6 +445,34 @@ def one(words, folder):
         PROGRAM[name](args)
     else:
         raise No("%s is not on the list of harmless commands" % (name[:40] or "that"))
+
+
+# What the names of scripts and tasks may be made of when somebody only hears them.
+HEARD = re.compile(r"^(t|test|tests|testing|check|checks|lint|build|all|compile|typecheck|type|types|unit|vet|verify|coverage|cov|integration|e2e|ci|fast|slow|quick|smoke|race|short|debug|js|ts|py|go|rust|css|web|api|ui|core|lib|app"
+                   r"|server|client|backend|frontend|docs|main|assemble|classes)\Z")
+
+
+def heard(command, folder=""):
+    """The same for a yes that is only spoken. Whoever hears a command cannot see what a pattern stands for, or in which folder it runs."""
+    ok, why = harmless(command, folder)
+    if not ok:
+        return ok, why
+    for words in split(command.strip()):
+        words = list(words)
+        while words and (words[0] == "time" or words[0] == "timeout"):
+            words = words[1 if words[0] == "time" else 2:]
+        name, args = words[0], words[1:]
+        if any(getattr(a, "glob", False) for a in args):
+            return False, "it names files with a pattern"
+        if name in ("cd", "git") and (name == "cd" or "-C" in args) or name in ("make", "gmake") and "-C" in args:
+            return False, "it runs in another folder"
+        if name in ("make", "gmake", "npm", "pnpm", "yarn", "bun", "gradle", "./gradlew"):
+            tasks = [a for a in rest(args) if not a.isdigit() and a not in ("run", "run-script")]
+            tasks = tasks if name in ("make", "gmake", "gradle", "./gradlew") else tasks[:1]
+            for a in tasks:
+                if not all(HEARD.match(part.lower()) for part in re.findall(r"[A-Z]?[a-z0-9]+|[A-Z]+", a)):
+                    return False, "I do not know what %s does" % a
+    return True, ""
 
 
 def harmless(command, folder=""):

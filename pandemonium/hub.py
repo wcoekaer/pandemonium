@@ -9,6 +9,7 @@ import sys
 import time
 from pathlib import Path
 
+from . import aloud
 from .agent import MODULES
 from .config import project
 from .diary import Diary
@@ -354,13 +355,13 @@ class Hub:
             since = notes[0]["at"]
         return {"since": since, "until": until, "start": start, "notes": notes}
 
-    async def search(self, text, machine=None, before=0):
-        """Conversations in which all the words were said, on every machine."""
+    async def search(self, text, machine=None, before=0, wide=False):
+        """Conversations in which all the words were said, on every machine. With `wide`, more of what stands around them."""
         words = [w for w in str(text).lower().split() if w][:8]
         if not words or len("".join(words)) < 3:
             raise Trouble("Type at least three letters.")
         links = [self.link(machine)] if machine else [x for x in self.links.values() if x.up]
-        got = await asyncio.gather(*[x.ask("search", 40, words=words, before=before) for x in links], return_exceptions=True)
+        got = await asyncio.gather(*[x.ask("search", 40, words=words, before=before, **({"wide": True} if wide else {})) for x in links], return_exceptions=True)
         out, partly = [], []
         for x, g in zip(links, got):
             if not isinstance(g, dict):
@@ -371,27 +372,28 @@ class Hub:
                 partly.append({"name": x.name, "back": g["back"]})
         return {"found": sorted(out, key=lambda s: -s["last"]), "partly": partly}
 
-    def brief(self):
-        """What needs you, in sentences that can be read aloud."""
+    def brief(self, each=True):
+        """What needs you, in sentences that can be read aloud. Without `each`, the questions are only counted."""
         s = self.state()
         name = {m["id"]: m["name"] for m in s["machines"]}
         asks, busy = [x for x in s["sessions"] if x["state"] == "asks"], [x for x in s["sessions"] if x["state"] in ("working", "command")]
         said = []
         for part in self.parts:
             said += part.say()
-        for x in sorted(asks, key=lambda x: x["since"])[:4]:
-            said.append("%s, on %s, asks: %s" % (x["title"], name[x["machine"]], ((x.get("ask") or {}).get("question") or "something")[:160].rstrip(".") + ("" if (x.get("ask") or {}).get("question", "").endswith("?") else ".")))
-        if len(asks) > 4:
+        for x in sorted(asks, key=lambda x: x["since"])[:4] if each else ():
+            said.append("%s, on %s, asks: %s" % (aloud.name(x["title"]), name[x["machine"]], ((x.get("ask") or {}).get("question") or "something")[:160].rstrip(".") + ("" if (x.get("ask") or {}).get("question", "").endswith("?") else ".")))
+        if len(asks) > 4 and each:
             said.append("%d more are waiting." % (len(asks) - 4))
         failed = [x for x in s["sessions"] if x["state"] == "failed"]
         if failed:
-            said.append("%s stopped with an error." % " and ".join(x["title"] for x in failed[:2]) if len(failed) < 3 else "%d agents stopped with an error." % len(failed))
+            said.append("%s stopped with an error." % " and ".join(aloud.name(x["title"]) for x in failed[:2]) if len(failed) < 3 else "%d agents stopped with an error." % len(failed))
         down = [m["name"] for m in s["machines"] if not m["up"]]
         if down:
             said.append("%s %s not connected." % (" and ".join(down), "is" if len(down) == 1 else "are"))
-        head = "Nothing needs you." if not said else "%s you." % ("One agent needs" if len(asks) == 1 else "%d agents need" % len(asks)) if asks else ""
+        head = "Nothing needs you." if not said and not asks else "%s you." % ("One agent needs" if len(asks) == 1 else "%d agents need" % len(asks)) if asks else ""
         tail = "%s working." % ("One agent is" if len(busy) == 1 else "%d agents are" % len(busy) if busy else "No agent is")
-        return {"text": " ".join(x for x in [head] + said + [tail] if x), "asks": len(asks), "working": len(busy)}
+        text = " ".join(x for x in [head] + said + [tail] if x)
+        return {"text": " ".join(x for x in (head, "I do not read the rest aloud.", tail) if x) if aloud.wakes(text) else text, "asks": len(asks), "working": len(busy)}
 
     def seen(self, a):
         """Remembers an account, so that its budget is still shown after you switch to another one."""

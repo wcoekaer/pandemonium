@@ -129,3 +129,64 @@ def test_nobody_brings_tools_or_limits_along(tmp_path):
         await c.carry_out({"do": "start", "machine": "here", "tool": "claude", "cwd": "~", "tools": [1], "how": {"allow": ["Bash"]}, "with": 1}, {"kind": "key"})
         assert here.log == [("start", {"tool": "claude", "cwd": "~"})]
     world(tmp_path, work)
+
+
+async def boss(h, t, here, mode):
+    got = await t.start({"machine": "here", "tool": "claude", "cwd": "~/shop", "direct": "here", "mode": mode})
+    s = h.session("here", got["session"])
+    s["mode"] = mode
+    return got["session"], next(x for x in here.state["sessions"] if x["id"] == got["session"])
+
+
+def test_whoever_comes_back_with_less_hands_on_less(tmp_path):
+    async def work(h, t, here, far):
+        for had, now, gives in (("auto", "auto", "auto"), ("auto", "ask", "ask"), ("all", "ask", "ask"), ("all", "all", "edits"), ("edits", "plan", "ask"), ("ask", "all", "ask"), ("auto", "", "auto"), ("auto", "something", "ask")):
+            sid, s = await boss(h, t, here, had)
+            s["mode"] = now                                                 # after a restart, or because you changed it there
+            await tool(h, here, "start_agent", sid, task="Do it", title="Part")
+            assert here.log[-1][1]["mode"] == gives, (had, now)
+            mine = list(t.all["here/" + sid]["agents"].values())[-1]
+            mine["mode"] = "auto"                                           # it was started when that was allowed
+            here.state["sessions"] = [x for x in here.state["sessions"] if x["id"] != mine["session"]]
+            await tool(h, here, "tell_agent", sid, agent="a1", text="Go on")
+            assert here.log[-1][0] == "reopen" and here.log[-1][1]["mode"] == gives, (had, now)
+            here.state["sessions"] = []
+    world(tmp_path, work)
+
+
+def test_it_opens_nothing_that_waits_for_your_click(tmp_path):
+    async def work(h, t, here, far):
+        sid, _ = await boss(h, t, here, "auto")
+        await tool(h, here, "start_agent", sid, task="Do it", title="Part")
+        part = t.all["here/" + sid]["agents"]["a1"]["session"]
+        here.state["sessions"] = [x for x in here.state["sessions"] if x["id"] != part]
+        t.offered = lambda machine, s: (machine, s) == ("here", part)
+        before = len(here.log)
+        with pytest.raises(hub.Trouble, match="has not opened it again"):
+            await tool(h, here, "tell_agent", sid, agent="a1", text="Go on")
+        assert len(here.log) == before
+        assert t.works("here", part) and not t.works("here", sid) and not t.works("far", part)
+        t.came_back("here", sid, "ask")
+        assert t.all["here/" + sid]["mode"] == "ask"
+        t.came_back("here", sid, "all")                                     # more rights are not handed on by themselves
+        assert t.all["here/" + sid]["mode"] == "ask"
+    world(tmp_path, work)
+
+
+def test_an_agent_of_an_agent_gets_no_memory_when_it_is_opened_again(tmp_path):
+    async def work(h, t, here, far):
+        sid, _ = await boss(h, t, here, "auto")
+        await tool(h, here, "start_agent", sid, task="Do it", title="Part")
+        part = t.all["here/" + sid]["agents"]["a1"]["session"]
+        c = web.Console(h, None, None, [])
+
+        class Lessons:
+            @staticmethod
+            def tools():
+                return [1]
+        c.team, c.lessons = t, Lessons
+        for s, tools in ((sid, [1]), (part, None)):
+            await c.carry_out({"do": "reopen", "machine": "here", "session": s, "mode": "ask"}, {"kind": "computer"})
+            assert here.log[-1][1].get("tools") == tools
+        assert t.all["here/" + sid]["mode"] == "ask"
+    world(tmp_path, work)

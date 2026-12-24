@@ -19,6 +19,8 @@ def test_the_usual_shapes(secret):
     ("password = hunter2", "hunter2"), ("The password is hunter2.", "hunter2"), ('"db_password": "s3cret!"', "s3cret!"), ("export API_KEY=abcd1234", "abcd1234"), ("log in with password Tiger99", "Tiger99"), ("postgres://app:pw1@db/shop", "pw1"),
     ("mysql --password=letmein", "letmein"), ("tool --api-key letmein", "letmein"), ("curl -u admin:letmein https://example.com", "letmein"), ("sshpass -p letmein ssh x", "letmein"), ("Authorization: Bearer abcdefghijklmnop", "abcdefghijklmnop"),
     ("client secret: zzzzyyyy", "zzzzyyyy"), ("pass\u200bword = hunter2", "hunter2"), ("ｐａｓｓｗｏｒｄ = hunter2", "hunter2"), ("the token was tiger-tiger", "tiger-tiger"),
+    ("DB_PASS=Wintergarden", "Wintergarden"), ("MYSQL_PASS: lampen", "lampen"), ("pass: winter7garden", "winter7garden"), ("pw: winter7garden", "winter7garden"), ('psk="winter garden"', "winter garden"), ('password="two words 77"', "words"),
+    ("The password is: wintergarden", "wintergarden"), ("the password for the staging db is winter7garden", "winter7garden"), ("mysql -u root -pwintergarden shop", "wintergarden"), ("The passcode was: 'a b c d'", "b c"),
 ])
 def test_what_stands_next_to_the_word(text, secret):
     assert found(text) and secret not in mask(text)
@@ -34,6 +36,7 @@ def test_a_private_key():
     "The tests failed because the port was taken; use --port 0.", "Commit 8f14e45fceea167a5a36dedd4bea2543ab12cd34 broke it.", "sha256:" + "9f86d081884c7d65" * 4, "See /Users/demo/git/HealthSuite2/build/Release-iphoneos/App12.app/Contents",
     "session 0199aaaa-bbbb-7ccc-8ddd-eeeeffff0000", "password = os.environ['DB']", "token: $TOKEN", "The password is missing.", "The token expired, sign in again.", "secret: <your secret>", "test_what_a_session_does_when_the_network_is_gone_2", "NSLocationAlwaysAndWhenInUseUsageDescription",
     "getServerSidePropsForProductPage2024AndLater", "apps/web/src/components/ProductPageV2/index.test.tsx", "https://example.com/a/b?x=1", "It reads the password from the keychain.",
+    "All tests pass: 12 of 12.", "Do the tests pass? 3 pass, 1 fails.", "The password for the staging db is wrong.", "mkdir -p build/x", "The pass is done.", "mysql -u root -p shop", "bypass = true", "pass: tests/test_a2.py::test_b3",
 ])
 def test_what_is_no_secret(text):
     assert found(text) == "" and mask(text) == text
@@ -44,3 +47,8 @@ def test_it_is_quick_with_anything():
         began = time.time()
         mask(text)
         assert time.time() - began < 1.5, text[:20]
+
+
+def test_letters_that_nobody_sees():
+    for c in ("\u200b", "\ufe0f", "\U000e0101", "\U000e0041"):
+        assert mask("pass%sword = hunter2" % c) == "password = " + GONE

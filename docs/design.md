@@ -66,7 +66,8 @@ It would have failed if it lost a session, answered the wrong question, or gave 
   it was made at, lasts 12 hours, and cannot make passkeys or keys through the console. That is a hurdle, not a wall: whoever is signed in can run commands as you,
   so a stolen session is as bad as somebody at your keyboard. Closing the door ends all sessions from outside at once.
 - **The door has two bolts.** `open` is the setting, `shut` the one for a hurry. It is open only when `open` is exactly true and `shut` exactly false, so a damaged file means
-  closed. `Outside.closed` is asked for each request, again after a request body has arrived (a slow sign-in must not slip through), and for each open connection. Shutting
+  closed, until you open the door at home. It remembers who shut it: a voice lifts only what a voice has shut. Opening is written down first and counts after that; shutting counts
+  at once, and is written down again later when the disk was full. While it is shut, devices outside get no notifications, except the warning that it was shut. `Outside.closed` is asked for each request, again after a request body has arrived (a slow sign-in must not slip through), and for each open connection. Shutting
   cuts off everyone even when the disk is full. Only a device at home can open it.
 - **Switching accounts** is always your click, through the tools' own login.
 
@@ -224,11 +225,16 @@ stands in the line that Pandemonium writes above each message, never in the text
 - *A voice in the house* (`house.py`): a key of the level `house` opens `/api/house` and nothing else, and nothing else opens that address, not even a signed-in page. The
   outside application has no such route. What may be said with a voice is decided by what can go wrong: anyone in the room can speak, and words are misheard.
   - Yes (`may_yes`): the hook must have told us the exact command, no limit of the first officer applies, and every word passes his list of harmless commands. The command must
-    also be short enough to be read aloud whole (160 letters), without strange characters. So: no edits, plans, sign-ins, trust, choices, or "yes, and do not ask again".
-  - No (`plain_no`): any permission question, with the plain "No". Not for a choice between things, where "No" may be one of the answers.
+    also be short enough to be read aloud whole (160 letters), without strange characters, and `heard` in `harmless.py` must know it by ear: no file patterns, no other folder,
+    and only tasks whose names are made of words it knows. What the first officer accepts by looking (`make test-cart`) is not enough here. So: no edits, plans, sign-ins, trust, choices, or "yes, and do not ask again".
+  - From Codex, a command counts only when its question holds nothing else (`usual` in `agent/codex.py`): no extra rights, no other environment, no input for a running program, no
+    shell from the project, and no field that is new to us.
+  - No (`plain_no`): any permission question, with the plain "No", or "No, and stop" from Codex. Not for a question of a tool. Not for a choice between things, where "No" may be one of the answers.
   - The id of a question is random, belongs to the key it was given to, and ends after three minutes or one answer. Behind it stands what was read aloud (`mark`): session, process,
     folder, question, options and command. All of it is compared again, and the test for a yes repeated, right before the answer; the machine then compares the screen once more.
   - Forty times yes in an hour is the most. Each answer is written down as said by voice.
+  - What agents write is spoken by one machine and heard by others. `aloud.py` finds wake words however they are spelled; such a text is not read. The name of a session is cut
+    to a few words without punctuation, and one that sounds like our own sentences is left out.
   - A new question is read aloud once it is known what it is about, or after eight seconds, because the hook and the screen do not arrive at the same moment.
 - *Night shift* (`night.py`): a rule starts a mission, never a loose session, so its worst case is spent budget. That is limited by the hours, the number of missions
   and the part of the account that must be left. "Never ask" does not exist at night. Its commands run in your folder, as you, so only you can write rules: no key can.
@@ -242,7 +248,10 @@ transcripts (30 seconds, and goes on where it stopped the next time), one asks g
 the agent program.
 
 - A repository can carry programs that git starts: filters, fsmonitor, hooks, signature checks, lazy fetches. All are switched off, and git writes no index. A repository
-  with a filter whose name cannot be switched off is not looked at.
+  with a filter whose name cannot be switched off, or not even be read as text, is not looked at.
+- At most 40 repositories in one look; those that had to wait come first the next time, and what was seen of the others stays. When a program breaks off, that is reported as
+  trouble, never as "everything is tidy".
+- Commands and outputs are cut before patterns search them, so that an endless line does not use up the time of all others.
 - Folders that macOS protects (Documents, Photos and so on) are left out, because looking there would show a question from the system. So is the home folder itself.
 - Who left a change is known when an editing tool of that session wrote the file, or its commit is in the transcript. When neither is so, the sessions that worked in that
   folder around that time are named as a guess (`sure: false`). A file that a script changed can therefore be put down to nobody, or to a neighbor.
@@ -253,7 +262,8 @@ the agent program.
 `revive.py` remembers which sessions were open, with their folder, account, model and rules, and the identity of the machine's start and of its tmux server. When either
 changes, what was open and is gone becomes an offer for 14 days. Ending a session from the console, leaving it in a terminal, or `/clear` takes it off the list. Our tmux server stays alive
 without sessions (`exit-empty off`), because otherwise closing the last one would look like a crash. Rules that skip questions are never restored by the first button: `back()` turns everything
-that is not on a short list of safe rules into "ask".
+that is not on a short list of safe rules into "ask". A session that directs others hands on no more than it has now (`rights` in `team.py`), and cannot wake an agent that still
+waits for your click. The options of a running Claude are read only up to its name, which an agent may have chosen, and which therefore stands last.
 
 ### Hand over
 
@@ -267,6 +277,7 @@ put together without a model. The text of an agent is a draft for you and starts
 - What comes back stands between two marks with a random number and is introduced as data, not instructions. That lowers the risk that a lesson written by a misled
   agent misleads others; it does not remove it. Agents still ask before they act, by the rules of their session.
 - `hush.py` finds what looks like a secret: known shapes of keys, passwords in addresses and settings, and long random words. Such a lesson is refused, and past
-  conversations are masked. Random words are judged by how letters follow each other, which misses about one in five with 20 letters and one in thirty with 40.
+  conversations are masked, before they are cut to a few words: otherwise the choice of words could cut "password =" off. Random words are judged by how letters follow each other, which misses about one in five with 20 letters and one in thirty with 40.
+- A lesson can be replaced only by the session that wrote it, and every one written is in "What happened".
 - Limits: 1000 lessons, 12 written and 30 questions for each session in an hour. The session that asks does not find itself.
 - Agents that were started by an agent, missions and the night shift do not get these tools.

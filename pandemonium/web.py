@@ -249,10 +249,10 @@ class Console:
         r.set_cookie(COOKIE, token, max_age=self.gate.life, path="/", secure=True, httponly=True, samesite="Strict")
         return r
 
-    def lock(self, shut):
+    def lock(self, shut, who="you"):
         """Shuts the door to the outside, or lifts that. Whatever happens to the file, whoever is inside goes out."""
         try:
-            self.outside.lock(shut)
+            self.outside.lock(shut, who)
         finally:
             if self.outside.closed:
                 self.all_out()
@@ -389,9 +389,12 @@ class Console:
             more = {k: v for k, v in d.items() if k not in ("id", "do", "machine", "seconds", "tools", "how", "with")}      # tools and limits are given out here, not asked for
             if what == "start" and d.get("direct"):
                 return await self.team.start(dict(more, machine=d.get("machine")))
-            if what in ("start", "reopen") and self.lessons and self.lessons.tools():
+            if what in ("start", "reopen") and self.lessons and self.lessons.tools() and not (what == "reopen" and self.team and self.team.works(d.get("machine"), d.get("session"))):
                 more["tools"] = self.lessons.tools()
-            return await self.hub.link(d.get("machine")).ask(what, MACHINE[what], **more)
+            got = await self.hub.link(d.get("machine")).ask(what, MACHINE[what], **more)
+            if what == "reopen" and self.team:
+                self.team.came_back(d.get("machine"), d.get("session"), d.get("mode"))
+            return got
         if what == "ping":
             return {}
         if what == "state":

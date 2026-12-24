@@ -60,7 +60,8 @@ async def serve(c):
     console = Console(hub, gate, Memory(c["data"] / "state.json"), tls.own_names(c["names"]), authority, ROOT / "build" / "Pandemonium.zip")
     console.missions, console.officer, console.team, console.relay, console.night, console.push = missions, officer, team, relay, night, push
     console.standing, console.services, console.effort, console.why, console.evening = standing, services, effort, why, evening
-    console.house, console.ends, console.revive = House(hub, console), Ends(hub), Revive(hub, c["data"] / "revive.json", missions, tools=lessons.tools)
+    console.house, console.ends, console.revive = House(hub, console), Ends(hub), Revive(hub, c["data"] / "revive.json", missions, tools=lessons.tools, team=team)
+    team.offered = console.revive.waits
     console.handover, console.lessons = Handover(hub, console.ends), lessons
     hub.parts += [console.house, console.ends, console.revive, console.handover, lessons]
     runner = web.AppRunner(console.app(), access_log=None, shutdown_timeout=2)
@@ -69,6 +70,7 @@ async def serve(c):
     runners = [runner]
     if c["outside"]:
         console.outside = Outside(c["data"] / "passkeys.json", c["outside"])
+        push.shut = lambda: console.outside.closed
         runners.append(web.AppRunner(console.app(outside=True), access_log=None, shutdown_timeout=2, logger=strangers))
         await runners[1].setup()
         path = config.door(c)

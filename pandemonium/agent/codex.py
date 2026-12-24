@@ -19,17 +19,26 @@ QUIET = ["item/reasoning/summaryTextDelta", "item/reasoning/summaryPartAdded", "
          "item/plan/delta", "turn/diff/updated", "thread/sample/textDelta"]
 STATES = {"inProgress": "running", "completed": "done", "failed": "failed", "declined": "failed"}
 KEEP, OUTPUT = 600, 6000
+SHELLS = {folder + name for folder in ("", "/bin/", "/usr/bin/") for name in ("bash", "zsh", "sh")}
+# What a question about a plain command may say. With anything else in it, it is more than that command: more rights, another machine, or typing into a program that runs.
+USUAL = {"kind": ("command",), "environmentId": ("local",)}
+KNOWN = {"threadId", "turnId", "itemId", "approvalId", "startedAtMs", "command", "cwd", "commandActions", "reason", "availableDecisions", "proposedExecpolicyAmendment", "proposedNetworkPolicyAmendments", *USUAL}
 
 
 def bare(command):
     """The command itself, without the shell that Codex wraps around it."""
     try:
         words = shlex.split(command)
-        if len(words) == 3 and words[1] in ("-lc", "-c") and os.path.basename(words[0]) in ("bash", "zsh", "sh"):
+        if len(words) == 3 and words[1] in ("-lc", "-c") and words[0] in SHELLS:
             return words[2]
     except ValueError:
         pass
     return command
+
+
+def usual(p):
+    """Whether a question is about running one command here, and nothing more."""
+    return bool(p.get("command")) and all(k in KNOWN for k, v in p.items() if v) and all(p.get(k) is None or p[k] in fine for k, fine in USUAL.items())
 
 
 def entry(item, at):
@@ -382,8 +391,11 @@ class Codex:
                 body = "\n".join(x for x in (bare(str(p.get("command") or "")), q["body"]) if x)
                 network = p.get("networkApprovalContext") or {}
                 q.update(title="Network access" if network else "Command", body=body, question="Allow the connection to %s?" % network["host"] if network.get("host") else "Run this command?")
-                if not network and p.get("command") and str(p.get("cwd") or t.info.get("cwd")) == str(t.info.get("cwd")):
+                if usual(p) and str(p.get("cwd") or t.info.get("cwd")) == str(t.info.get("cwd")):
                     q.update(what="command", command=bare(str(p["command"])))
+                else:
+                    more = {k: v for k, v in p.items() if v and k != "networkApprovalContext" and (k not in KNOWN or k in USUAL and v not in USUAL[k])}
+                    q["body"] += "\n" + json.dumps(more, indent=1) if more else ""
                 q["choices"] = [(CHOICES[d], {"decision": d}) for d in p.get("availableDecisions") or ("accept", "acceptForSession", "decline") if isinstance(d, str) and d in CHOICES]
             elif method == "item/fileChange/requestApproval":
                 e = t.entries.get(p.get("itemId")) or {}
@@ -402,7 +414,7 @@ class Codex:
                 return q, rid, x["id"]
             elif method == "mcpServer/elicitation/request":
                 form = ((p.get("requestedSchema") or {}).get("properties") or {}) if isinstance(p.get("requestedSchema"), dict) else {}
-                q.update(title="A tool asks", question=str(p.get("message") or ""), body=str(p.get("url") or ""))
+                q.update(what="tool", title="A tool asks", question=str(p.get("message") or ""), body=str(p.get("url") or ""))
                 q["choices"] = ([] if form else [("Yes", {"action": "accept", "content": {}})]) + [("No", {"action": "decline"})]
                 q["hint"] = "It wants a form filled in. Open the terminal for that." if form else ""
             else:
