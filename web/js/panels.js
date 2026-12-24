@@ -207,8 +207,8 @@ function core(a, i, where) {
   const stop = (o, a_) => svg('stop', { offset: o, 'stop-color': c, 'stop-opacity': a_ }), ring = (y, r, ry, more) => svg('ellipse', { cx: 80, cy: y, rx: r, ry, ...more });
   const label = svg('text', { x: 80, y: v > .55 ? 166 : top - 22, 'text-anchor': 'middle', fill: '#fff', style: 'font:700 30px Saira,sans-serif;paint-order:stroke;stroke:#04060b;stroke-width:5px' }, a.windows.length ? Math.round(v * 100) + '%' : '?');
   return h('div', { class: 'core' + (where ? '' : ' away') }, svg('svg', { viewBox: '0 0 160 210', role: 'img', 'aria-label': Math.round(v * 100) + '% left' }, svg('defs', {}, svg('linearGradient', { id, x1: 0, x2: 1 }, stop(0, .25), stop(.5, 1), stop(1, .25))),
-    svg('path', { d: 'M34 34v152a46 13 0 0 0 92 0V34', fill: '#ffffff08', stroke: '#35536a' }), svg('path', { d: `M34 ${top}V186a46 13 0 0 0 92 0V${top}z`, fill: `url(#${id})`, opacity: .8 }), ring(top, 46, 13, { fill: c }), ring(top, 30, 8, { fill: '#fff', opacity: .55 }), ring(34, 46, 13, { fill: 'none', stroke: '#5d879f' }),
-    ...[70, 106, 142].map(y => svg('path', { d: `M34 ${y}a46 13 0 0 0 92 0`, fill: 'none', stroke: '#ffffff30' })), label),
+    svg('path', { d: 'M34 34v152a46 13 0 0 0 92 0V34', fill: '#ffffff08', style: 'stroke:var(--wire)' }), svg('path', { d: `M34 ${top}V186a46 13 0 0 0 92 0V${top}z`, fill: `url(#${id})`, opacity: .8 }), ring(top, 46, 13, { fill: c }), ring(top, 30, 8, { fill: '#fff', opacity: .55 }), ring(34, 46, 13, { fill: 'none', stroke: '#5d879f' }),
+    ...[70, 106, 142].map(y => svg('path', { d: `M34 ${y}a46 13 0 0 0 92 0`, fill: 'none', style: 'stroke:rgb(var(--t)/.19)' })), label),
   h('h2', null, a.name.split(/(?=@)/).flatMap((x, i) => i ? [h('wbr'), x] : [x])), h('p', null, (a.tool === 'claude' ? 'Claude' : 'Codex') + (a.plan ? ' ' + a.plan : '')), h('p', null, tight ? pace(a, tight) || `${tight.label}, resets ${clock(tight.resets)}` : a.windows.length ? 'Reset since you last used it' : 'No figures yet'), h('p', null, where ? 'In use on ' + where : 'Last seen ' + (a.at ? clock(a.at) : 'a while ago')));
 }
 

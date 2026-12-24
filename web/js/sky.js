@@ -1,5 +1,20 @@
+// By day: haze above, blue below, and rays from a sun that is where it is at this hour. It never gets dark.
+const DAY = [[0, '#b9bfee', '#a9b4ea', '#8c9fe0', '#fdf6e4'], [6, '#ffe0c4', '#ffc9cf', '#8cbdea', '#fff4e4'], [10, '#e6f6fb', '#9ed8f1', '#57b9e8', '#fffdf4'], [16, '#eaf7f8', '#a0d8ee', '#52b4e2', '#fffbea'], [19, '#ffd795', '#ffb8a6', '#8fa6e2', '#fff3d0'], [22, '#dcc4ee', '#c0b6ec', '#8a9fdf', '#fdf0e6'], [24, '#b9bfee', '#a9b4ea', '#8c9fe0', '#fdf6e4']];
+const rgb = s => [1, 3, 5].map(i => parseInt(s.slice(i, i + 2), 16));
+export function daylight(c, hour = new Date().getHours() + new Date().getMinutes() / 60) {
+  [c.width, c.height] = [1600, 1000];
+  const g = c.getContext('2d'), W = c.width, H = c.height, i = DAY.findIndex(d => d[0] > hour), a = DAY[i - 1], b = DAY[i], u = (hour - a[0]) / (b[0] - a[0]);
+  const at = (n, k = 1) => { const p = rgb(a[n]), q = rgb(b[n]); return `rgba(${p.map((v, j) => Math.round(v + (q[j] - v) * u))},${k})`; };
+  let f = g.createLinearGradient(0, 0, 0, H);
+  f.addColorStop(0, at(1)); f.addColorStop(.3, at(2)); f.addColorStop(.72, at(3)); f.addColorStop(1, at(3)); g.fillStyle = f; g.fillRect(0, 0, W, H);
+  const day = Math.max(0, Math.min(1, (hour - 5) / 16)), x = W * (.24 + .52 * day), y = H * (.2 - .12 * Math.sin(Math.PI * day));
+  for (let n = 0; n < 40; n += 2) { const w = (n + .5) * Math.PI / 20; g.beginPath(); g.moveTo(x, y); g.lineTo(x + 2200 * Math.cos(w), y + 2200 * Math.sin(w)); g.lineTo(x + 2200 * Math.cos(w + Math.PI / 20), y + 2200 * Math.sin(w + Math.PI / 20)); f = g.createRadialGradient(x, y, 60, x, y, 1500); f.addColorStop(0, at(4, .46)); f.addColorStop(1, at(4, .02)); g.fillStyle = f; g.fill(); }
+  f = g.createRadialGradient(x, y, 0, x, y, 430); f.addColorStop(0, at(4)); f.addColorStop(.16, at(4)); f.addColorStop(.17, at(4, .55)); f.addColorStop(1, at(4, 0)); g.fillStyle = f; g.fillRect(0, 0, W, H);
+}
+
 // The nebula behind everything: painted once, moved by CSS.
 export function sky(c, theme = 'scifi') {
+  if (theme === 'aloft') return daylight(c);
   [c.width, c.height] = theme === 'war' ? [1600, 1000] : [480, 300];
   const g = c.getContext('2d', { willReadFrequently: true }), W = c.width, H = c.height, im = g.createImageData(W, H);
   let seed = 7;

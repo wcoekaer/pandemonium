@@ -506,6 +506,7 @@ setInterval(render, 20000);
 // ---- effects ----
 
 onTheme(c => sky($('#sky'), c.id));
+setInterval(() => { if (document.documentElement.dataset.theme === 'aloft') sky($('#sky'), 'aloft'); }, 600000);      // that one knows what time it is
 const now = () => ({ machines: A.machines, sessions: A.sessions, links: [...A.links, ...missions.links(), ...(A.team || []).flatMap(t => t.agents.map(a => ({ machine: t.machine, from: t.session, there: a.machine, to: a.session, at: A.now(), text: '' }))), ...(A.talks || []).filter(t => t.state === 'talking').map(t => ({ machine: t.a.machine, from: t.a.session, there: t.b.machine, to: t.b.session, at: A.now(), text: '' }))], clashes: A.clashes, view: B.dataset.view === 'wait' ? 'login' : B.dataset.view, calm: B.classList.contains('calm'), still: still.matches, now: A.now(), stuck: stuck(), paths: A.paths?.all || [] });
 const holo = new Holo($('#holo'), {
   look: () => ({ ...now(), ...(replay.on ? { stuck: new Map(), paths: [], ...replay.look() } : {}) }),

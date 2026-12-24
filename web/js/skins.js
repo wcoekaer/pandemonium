@@ -4,7 +4,7 @@ import { C } from './themes.js';
 export const R = 196, TAU = Math.PI * 2;
 export const rgba = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${Math.max(0, Math.min(1, a))})`;
 export const hash = s => { let n = 7; for (const c of s) n = (n * 31 + c.charCodeAt(0)) % 9973; return n / 9973; };
-const tone = (c, k) => c.map(v => Math.round(k > 1 ? v + (255 - v) * (k - 1) : v * k)), sign = Math.sign;
+export const tone = (c, k) => c.map(v => Math.round(k > 1 ? v + (255 - v) * (k - 1) : v * k)), sign = Math.sign;
 const FIRE = [255, 146, 48];
 
 // ---- shared ----
@@ -30,7 +30,7 @@ function squares(h, step, c, a, w = 1) {
     g.strokeStyle = rgba(c, a * Math.max(0, Math.min(1, z > 0 ? 1.02 - z / 2000 : 1.1 + z / 2600))); g.lineWidth = w; g.stroke();
   }
 }
-const path = (g, pts) => { g.beginPath(); pts.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.closePath(); };
+export const path = (g, pts) => { g.beginPath(); pts.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.closePath(); };
 const blend = (h, mode, f) => { const was = h.g.globalCompositeOperation; h.g.globalCompositeOperation = mode; f(); h.g.globalCompositeOperation = was; };
 
 // Somebody needs you: rings, and a light that can be seen from far away.

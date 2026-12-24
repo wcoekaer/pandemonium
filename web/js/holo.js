@@ -1,6 +1,7 @@
 // The map: every machine is a platform, every session stands on one, and messages fly between them.
 import { C } from './themes.js';
 import { SKINS, R, TAU, rgba, hash } from './skins.js';
+import './aloft.js';
 
 const OCT = { v: [[1, 0, 0], [-1, 0, 0], [0, 1.7, 0], [0, -1.7, 0], [0, 0, 1], [0, 0, -1]], f: [[0, 2, 4], [4, 2, 1], [1, 2, 5], [5, 2, 0], [0, 3, 4], [4, 3, 1], [1, 3, 5], [5, 3, 0]] };
 const HEX = { v: [], f: [[0, 2, 4, 6, 8, 10], [1, 3, 5, 7, 9, 11]] };
@@ -91,6 +92,7 @@ export class Holo {
     if (d.view === 'login') return own('iris', t, W, H);
     this.hits = [];
     const home = Object.values(M)[Math.max(0, d.machines.findIndex(m => m.local))] || { x: 0, z: 0 };
+    this.ends = [];
     own('ground', t);
     const on = Object.fromEntries(d.machines.map(m => [m.id, d.sessions.filter(s => s.machine === m.id)]));
     for (const m of d.machines) if (M[m.id] !== home) own('road', home, M[m.id], m.up, t);
@@ -201,7 +203,8 @@ export class Holo {
       const pts = Array.from({ length: 33 }, (_, i) => f(i / 32));
       this.line(pts, C.holo, .1 * fresh, 6); this.line(pts, C.holo, .5 * fresh, 1.1);
       for (let k = 0; k < (fresh === 1 ? 3 : 1); k++) {
-        const u = (t * .17 + k / 3 + n * .13) % 1, back = k === 1, c = C[tool[back ? b : a]];
+        const u = (t * .17 + k / 3 + n * .13) % 1, back = k === 1, c = C[tool[back ? b : a]], carry = SKINS[C.id]?.carry;
+        if (carry) { carry.call(this, f(back ? 1 - u : u), f(back ? 1 - u + .02 : u - .02), c); continue; }
         for (let i = 0; i < 9; i++) { const z = back ? 1 - u + i * .012 : u - i * .012; if (z < 0 || z > 1) continue; const e = f(z); if (!i) this.orb(e[0], e[1], 15, c, .95); g.fillStyle = rgba(c, .9 * (1 - i / 9)); g.beginPath(); g.arc(e[0], e[1], 2.7 * (1 - i / 11), 0, 7); g.fill(); }
       }
     }
@@ -229,8 +232,10 @@ export class Holo {
     const free = r => r[0] > box.x - 6 && r[2] < box.x + box.w + 6 && r[1] > box.y && !taken.some(o => r[0] < o[2] && r[2] > o[0] && r[1] < o[3] && r[3] > o[1]);
     for (const m of d.machines) {
       const s = M[m.id], e = this.pr(s.x, -22, s.z - R - 12), n = on[m.id].length;
-      g.textAlign = 'center'; g.font = C.wide + ', Saira, sans-serif'; g.fillStyle = m.up ? C.id === 'dungeon' ? C.ink : rgba(C.holo, 1) : C.wrong; g.fillText(m.name, e[0], e[1] + 22);
-      g.font = `500 14px ${C.ui}, sans-serif`; g.fillStyle = C.small; g.fillText(!m.up ? 'not connected' : m === land ? this.drag?.on ? 'go on here with its answer' : 'start something here' : n + (n === 1 ? ' session' : ' sessions'), e[0], e[1] + 41);
+      g.textAlign = 'center'; g.font = C.wide + ', Saira, sans-serif'; const sign = SKINS[C.id]?.sign, say = !m.up ? 'not connected' : m === land ? this.drag?.on ? 'go on here with its answer' : 'start something here' : n + (n === 1 ? ' session' : ' sessions');
+      if (sign) sign.call(this, e[0], e[1] + 4, Math.max(52, g.measureText(m.name).width / 2 + 13, say.length * 3.6 + 8), m.up);
+      g.fillStyle = m.up ? C.names || rgba(C.holo, 1) : C.wrong; g.fillText(m.name, e[0], e[1] + 22);
+      g.font = `500 14px ${C.ui}, sans-serif`; g.fillStyle = C.small; g.fillText(say, e[0], e[1] + 41);
       const w = Math.max(70, m.name.length * 7); taken.push([e[0] - w, e[1] + 4, e[0] + w, e[1] + 48]);
     }
     for (const [, , e] of list) taken.push([e[0] - 15, e[1] - 24, e[0] + 15, e[1] + 24]);

@@ -12,7 +12,7 @@ export class Shell {
     this.screen = h('div', { class: 'screen' });
     this.root = h('div', { class: 'term' }, this.screen, this.note);
     this.x = new Terminal({ fontFamily: '"Martian Mono", ui-monospace, Menlo, monospace', fontSize: 13, lineHeight: 1.25, cursorBlink: true, scrollback: 0, macOptionIsMeta: true, allowProposedApi: true });
-    this.off = onTheme(c => { this.x.options.theme = c.term; });
+    this.off = onTheme(c => { this.x.options.theme = c.term; this.x.options.minimumContrastRatio = c.pale ? 4.5 : 1; });      // programs think that it is dark
     this.fit = new FitAddon();
     this.x.loadAddon(this.fit);
     this.x.attachCustomKeyEventHandler(e => !(e.metaKey && /^Key[JKN]$/.test(e.code)));      // the page's own shortcuts
