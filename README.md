@@ -10,9 +10,9 @@ Coding agents work for hours, on several machines, each in a terminal of its own
 noticed, and a third went away with the laptop's connection. Pandemonium shows them all in one place, tells you which one needs you, lets you answer from
 any screen, and keeps what you start in it running when you leave. Sessions never depend on the console. Close it, restart it or lose the network, and they go on.
 
-It comes in six themes. The picture above is the first of them, sci-fi, and these are the others ([each one in full size](#themes)):
+It comes in thirteen themes. The picture above is the first of them, sci-fi, and these are the others ([each one in full size](#themes)):
 
-![The same bridge as islands in a bright sky, as brass turntables in a steampunk hall, as a dungeon map on parchment, as a grid of light on black glass, and as a war room with a contour map](docs/pictures/themes.webp)
+![The same bridge twelve times: islands in a bright sky, a steampunk hall, a dungeon map, a grid of light, a war room, railroad stations at dusk, the capital of Hell, a greenhouse, the sea floor, the Moon, an arcade game, and a pop-up book](docs/pictures/themes.webp)
 
 **On this page:** [What it can do](#what-it-can-do), [A look around](#a-look-around), [Install](#install), [How sessions work](#how-sessions-work),
 [Patrol and Pathfinder](#patrol-and-pathfinder), [Missions](#missions), [Agents that direct agents](#agents-that-direct-agents), [Talking agents, and the map](#talking-agents-and-the-map),
@@ -65,7 +65,7 @@ It comes in six themes. The picture above is the first of them, sci-fi, and thes
 - **[Accounts](#accounts-and-budget)**: who is signed in where, how much budget is left and how long it will last, and several accounts side by side on one machine.
 - **[What happened](#how-sessions-work)**: a list of everything that was done from the console in the last 30 days, and by whom.
 - **[For scripts](#for-scripts)**: everything the pages can do with sessions is also available over HTTPS, with keys that may do more or less.
-- **[Six themes](#themes)**: sci-fi, a dungeon, balloons in a bright sky, steampunk, a grid of light, and a war room.
+- **[Thirteen themes](#themes)**: from holograms and a dungeon to railroad stations, a greenhouse, the sea floor, the Moon, chunky pixels, and a pop-up book.
 
 ### What it does by itself, and what waits for you to turn it on
 
@@ -468,7 +468,8 @@ Then your history is safe for Claude, because the folder only links to it, but g
 
 ## Themes
 
-Settings has six looks for the same layout (or press Command-K and type *theme*). Your choice follows you to every computer.
+Settings has thirteen looks for the same layout (or press Command-K and type *theme*). Your choice follows you to every computer.
+Whatever it looks like, yellow says the same: an agent waits for you.
 
 **Sci-fi**, the one it starts with: holograms over a nebula.
 
@@ -493,6 +494,36 @@ Settings has six looks for the same layout (or press Command-K and type *theme*)
 **War room**: an army of agents on the map table.
 
 ![War room: machines as camps on an olive contour map, agents as squads of small soldiers under their signs](docs/pictures/theme-war.webp)
+
+**Grand Central**: railroad stations at dusk, each with a clock that is right. The list of sessions is a departure board. "Now boarding" needs you, "delayed" is stuck,
+"arrived" is your turn. Claude is an express under steam, Codex an electric with its arm on the wire.
+
+![Grand Central: machines as round stations joined by viaducts in front of a city at dusk, agents as orange and blue trains, the list as a split-flap board](docs/pictures/theme-central.webp)
+
+**Pandemonium**: the capital of Hell in Milton's *Paradise Lost*, from which the app has its name. The fires burn hotter the more work there is, and the imps say what is wrong:
+"again!" goes in circles, "no coal" has stopped, "zzz" says nothing anymore.
+
+![Pandemonium: machines as basalt terraces among rivers of lava with a palace behind them, agents as small horned smiths and cooks](docs/pictures/theme-pandemonium.webp)
+
+**Greenhouse**, a bright one: Claude is a dahlia, Codex an agave. They grow as their context fills, one that needs you is in full yellow bloom, and one that failed has withered.
+
+![Greenhouse: machines as terracotta beds joined by water channels under a glass roof, agents as orange and violet plants](docs/pictures/theme-greenhouse.webp)
+
+**Abyss**: stations on the sea floor. Claude dives in submersibles, Codex drifts by as jellyfish, and both sink deeper as their context fills.
+
+![Abyss: machines as lit stations on the sea floor, agents as small submersibles and glowing jellyfish, a whale in the dark](docs/pictures/theme-abyss.webp)
+
+**Moonshot**: July 1969. Every machine says "Go", "Hold" when an agent waits for you, or "No go" when something is wrong. "1202" is an agent that goes in circles.
+
+![Moonshot: machines as landing pads on a gray plain with craters and the Earth above, agents as orange landers and blue capsules](docs/pictures/theme-moonshot.webp)
+
+**Arcade**: every machine is a level in chunky pixels, with gnomes for Claude and robots for Codex.
+
+![Arcade: machines as floating pixel islands with snow, sand and a castle, agents as gnomes and robots](docs/pictures/theme-arcade.webp)
+
+**Pop-up book**, another bright one: every machine is a scene that folds up from the page. Claude is a lion, Codex an elephant, and whoever is done lies down to sleep.
+
+![Pop-up book: an open book on a pink table with folded paper scenes, a castle, a wood and a sailboat, agents as paper lions and elephants](docs/pictures/theme-popup.webp)
 
 **Calm** turns the effects down. The system setting for reduced motion turns movement off.
 

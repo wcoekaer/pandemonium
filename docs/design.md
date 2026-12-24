@@ -76,7 +76,9 @@ It would have failed if it lost a session, answered the wrong question, or gave 
 Science fiction around the work, plain text inside it. Yellow means one thing only: an agent waits for you. Orange is
 Claude, blue is Codex. "Calm" turns the effects down, and the system's reduced-motion setting turns motion off.
 
-The other themes (`themes.js`, `skins.js`, `aloft.js`, `steam.js`, the end of `style.css`) change colors, fonts and how the map is drawn, never the layout. All colors are variables, so a new
+The other themes change colors, fonts and how the map is drawn, never the layout. `themes.js` lists them all. The first ones are in `skins.js` and at the end of `style.css`; every other one has a script
+(`web/js/<id>.js`) and a style sheet (`web/themes/<id>.css`) of its own, which a page loads when somebody chooses it. Everything in such a sheet starts with `[data-theme=<id>]`, because it stays loaded when another theme
+is chosen. `tests/test_themes.py` checks that a theme is whole and keeps to itself. When a computer cannot keep up, the map is drawn coarser (`Pace` in `holo.js`), as long as that makes it faster. All colors are variables, so a new
 part of the page looks right in each of them when it uses these. The rule for yellow holds everywhere: one color means that an agent waits for you, and nothing else has it. A bright theme needs two of them, a dark one for letters
 (`--ask`) and a bright one for areas (`--askfill`). What is painted once must be painted again when the browser loses it (`contextrestored`), and the map copies no pictures from one
 canvas to another, because a busy graphics chip leaves them out.
