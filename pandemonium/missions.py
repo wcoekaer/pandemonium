@@ -26,7 +26,8 @@ QUIET = 60                          # seconds an agent may be silent before it i
 TOOL = {"claude": "Claude", "codex": "Codex"}
 OVER = ("delivered", "stopped")
 READ = ["Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)", "Bash(git status:*)", "Read", "Grep", "Glob"]
-EDIT = ["Edit", "Write", "NotebookEdit"]
+# `git diff --output=file` writes a file. Without quotes and the like that option cannot be spelled in another way; its short forms are refused by git.
+EDIT = ["Edit", "Write", "NotebookEdit"] + ["Bash(git *%s*)" % x for x in ("--output", '"', "'", "\\", "$", "{")]
 
 
 def tool(name, text, need, **fields):

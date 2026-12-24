@@ -2,6 +2,8 @@
 import { h, glyph } from './util.js';
 import { A, left, openSession, place, render, trouble } from './app.js';
 import { open, shut, launch } from './panels.js';
+import { isScout } from './pathfinder.js';
+import { stuck } from './patrol.js';
 
 const soft = 'color:var(--soft)', NAME = { claude: 'Claude', codex: 'Codex' }, at = s => ({ machine: s.machine, session: s.id });
 const account = (s, tool = s.tool) => A.machine(s.machine).accounts.find(a => a.tool === tool && (tool !== s.tool || (a.profile || '') === (s.profile || '')) && a.id && a.windows.length);
@@ -38,8 +40,8 @@ export async function handOver(s) {
 }
 
 export function handoverCard() {
-  const found = new Map();
-  for (const s of [...A.sessions].sort((a, b) => b.last - a.last)) { const n = A.now() - s.last < 86400 && !A.members.has(s.key) ? nearly(s) : null, id = n !== null && account(s).id; if (id && !found.has(id) && A.now() - (A.memory['hand:' + id] || 0) > 43200) found.set(id, [s, n]); }
+  const found = new Map(), told = stuck();
+  for (const s of [...A.sessions].sort((a, b) => b.last - a.last)) { const n = A.now() - s.last < 86400 && !A.members.has(s.key) && !isScout(s) && told.get(s.key) !== 'stopped' ? nearly(s) : null, id = n !== null && account(s).id; if (id && !found.has(id) && A.now() - (A.memory['hand:' + id] || 0) > 43200) found.set(id, [s, n]); }
   const list = [...found];
   return { mark: list.map(([id, [s, n]]) => [id, s.key, s.title, n]), build: () => list.map(([id, [s, n]]) => { const later = () => { A.remember('hand:' + id, Math.floor(A.now())); render(); }; return h('div', { class: 'p q' }, h('h3', null, `This account has ${n}% left`), h('div', { class: 'who' }, glyph(s.tool), h('button', { onclick: () => openSession(s) }, h('b', null, s.title), place(s))),
     h('p', { class: 'words' }, `${NAME[other(s)]} has more there, and could go on with the work.`), h('div', { class: 'btns' }, h('button', { class: 'b', onclick: () => handOver(s).catch(trouble) }, 'Hand over'), h('button', { class: 'b', onclick: later }, 'Not now'))); }) };

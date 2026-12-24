@@ -96,15 +96,51 @@ export class Holo {
     for (const m of d.machines) if (M[m.id] !== home) own('road', home, M[m.id], m.up, t);
     for (const m of d.machines) own('platform', M[m.id], m, on[m.id], t);
     const pos = new Map();
-    for (const m of d.machines) on[m.id].forEach((s, i) => pos.set(s.key, this.place(s, M[m.id], i, on[m.id].length, t)));
+    // A pathfinder does not stand on the platform: it walks ahead.
+    const scouts = new Map((d.paths || []).filter(p => p.by).map(p => [p.machine + '/' + p.by, p]));
+    for (const m of d.machines) { const here = on[m.id].filter(s => !scouts.has(s.key)); here.forEach((s, i) => pos.set(s.key, this.place(s, M[m.id], i, here.length, t))); }
+    const ways = (d.paths || []).filter(p => M[p.machine] && (p.state === 'goes' || p.state === 'back')).map(p => this.way(p, M[p.machine], pos.get(p.machine + '/' + p.session), d.now));
+    for (const w of ways) { const s = p => p.machine + '/' + p.by; if (w.p.by && d.sessions.some(x => x.key === s(w.p))) { const e = w.at(w.far); pos.set(s(w.p), [e[0], 58 + 5 * Math.sin(t * 1.6), e[1]]); } }
+    for (const m of d.machines) { const lost = on[m.id].filter(s => !pos.has(s.key)); lost.forEach((s, i) => pos.set(s.key, this.place(s, M[m.id], i, lost.length, t))); }
     for (const k of this.turn.keys()) if (!pos.has(k)) this.turn.delete(k);
+    for (const w of ways) own('trail', w, t);
     this.messages(d, pos, t);
     const list = d.sessions.filter(s => pos.has(s.key)).map(s => [s, pos.get(s.key), this.pr(...pos.get(s.key))]).sort((a, b) => a[2][2] - b[2][2]);
-    for (const x of list) own('agent', ...x, t);
+    for (const x of list) { if (d.stuck?.has(x[0].key)) own('stuck', x[1], x[2], d.stuck.get(x[0].key), t); own('agent', ...x, t); }
     this.hits = list.map(([s, , e]) => ({ s, x: e[0], y: e[1] }));
     this.floors = d.view === 'bridge' ? d.machines.map(m => { const c = M[m.id], e = this.pr(c.x, 0, c.z), a = this.pr(c.x + R, 0, c.z), b = this.pr(c.x, 0, c.z + R), f = this.pr(c.x, 0, c.z - R); return { m, x: e[0], y: (b[1] + f[1]) / 2, w: Math.hypot(a[0] - e[0], a[1] - e[1]) * 1.05, h: Math.abs(b[1] - f[1]) / 2 * 1.05 }; }) : [];
     if (this.drag?.on) this.pull(this.drag, list, M, t);
     if (d.view === 'bridge') this.names(d, M, on, list, box);
+  }
+
+  // The way of a pathfinder: from the stuck agent over the edge of its platform and around it, towards the back, where no name stands.
+  way(p, m, from, now) {
+    const r0 = from ? Math.hypot(from[0] - m.x, from[2] - m.z) : R * .2, a0 = from ? Math.atan2(from[2] - m.z, from[0] - m.x) : hash(p.id) * TAU, turn = Math.cos(a0) >= 0 ? 1 : -1, out = R + 46 + 26 * hash(p.id);
+    const at = u => { const v = Math.min(1, u / .3), r = r0 + (out - r0) * v * (2 - v) + 95 * Math.max(0, u - .3), a = a0 + turn * 1.15 * u * u; return [m.x + r * Math.cos(a), m.z + r * Math.sin(a)]; };
+    return { p, at, far: p.state === 'back' ? 1 : Math.min(1, .34 + Math.max(0, now - p.at) / 420), flags: p.state === 'back' ? Math.max(1, p.flags) : 0 };
+  }
+
+  // Dots on the ground, and a flag for every step of the way it would take.
+  trail(w, t) {
+    const own = SKINS[C.id]?.flag || this.flag, g = this.g, n = 26;
+    for (let i = 1; i <= n * w.far; i++) { const e = this.pr(...[w.at(i / n)].flatMap(([x, z]) => [x, 2, z])), lit = !w.flags && Math.abs((t * .5 % 1) * n * w.far - i) < 1.2; g.fillStyle = rgba(w.flags ? C.ask : C.holo, lit ? 1 : .75); g.beginPath(); g.arc(e[0], e[1], (lit ? 4.4 : 3) * e[2], 0, TAU); g.fill(); }
+    for (let i = 1; i <= w.flags; i++) { const [x, z] = w.at(.3 + .7 * i / w.flags); own.call(this, x, z, i === w.flags ? 76 : 50, t + i, i === w.flags); }
+  }
+  flag(x, z, high, t, last) {
+    const g = this.g, foot = this.pr(x, 0, z), top = this.pr(x, high, z), k = top[2], long = (last ? 27 : 18) * k, deep = (last ? 17 : 12) * k;
+    this.glow([foot, top], C.ask, .9, 1.4); this.orb(foot[0], foot[1], 16 * k, C.ask, .6);
+    g.beginPath(); g.moveTo(top[0], top[1]); g.lineTo(top[0] + long, top[1] + deep / 2 + 1.5 * k * Math.sin(t * 3)); g.lineTo(top[0], top[1] + deep); g.closePath(); g.fillStyle = rgba(C.ask, .5); g.fill(); this.line([top, [top[0] + long, top[1] + deep / 2 + 1.5 * k * Math.sin(t * 3)], [top[0], top[1] + deep]], C.ask, 1, 1.3);
+  }
+
+  // What patrol found: brackets close in on the agent, and one that goes in circles has its circle on the ground.
+  stuck(p, e, kind, t) {
+    const at = { x: p[0], z: p[2] }, bad = kind === 'circles' || kind === 'stopped', c = bad ? C.bad : C.ask, w = 34 * e[2], l = 11 * e[2], y = e[1];
+    for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) this.glow([[e[0] + a * w, y + b * (w - l)], [e[0] + a * w, y + b * w], [e[0] + a * (w - l), y + b * w]], c, bad ? 1 : .8, 1.8);
+    if (kind === 'circles') this.around(at, c, t);
+  }
+  // Two arrows that chase each other.
+  around(at, c, t) {
+    for (const o of [0, Math.PI]) { const a = t * .9 + o, pts = this.ring(at, 44, 1, a, a + 2.4, 22), end = a + 2.4; this.line(pts, c, .95, 2.4); this.line([this.pr(at.x + 35 * Math.cos(end - .26), 1, at.z + 35 * Math.sin(end - .26)), pts[pts.length - 1], this.pr(at.x + 53 * Math.cos(end - .26), 1, at.z + 53 * Math.sin(end - .26))], c, .95, 2.4); }
   }
 
   // The line you draw from an agent to where the pointer is, and what is under it.
@@ -198,7 +234,7 @@ export class Holo {
       const w = Math.max(70, m.name.length * 7); taken.push([e[0] - w, e[1] + 4, e[0] + w, e[1] + 48]);
     }
     for (const [, , e] of list) taken.push([e[0] - 15, e[1] - 24, e[0] + 15, e[1] + 24]);
-    const weight = s => s === hover ? 0 : s.state === 'asks' ? 1 : s.state === 'working' ? 2 : 3;
+    const weight = s => s === hover ? 0 : s.state === 'asks' || d.stuck?.has(s.key) ? 1 : s.state === 'working' ? 2 : 3;
     for (const [s, , e] of [...list].sort((a, b) => weight(a[0]) - weight(b[0]))) {
       if (small && weight(s) > 1) continue;
       const [title, line] = this.label(s);

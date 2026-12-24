@@ -20,6 +20,7 @@ where you were.
 - **After a restart**: the sessions that were open on a machine are offered again, with one click.
 - **Hand over**: when a budget runs out, Codex goes on where Claude stopped, or the other way around.
 - **Shared memory**: agents can ask whether a problem was solved before, on any machine.
+- **Patrol and Pathfinder**: patrol finds the agents that are stuck; a pathfinder goes ahead, only reads, and comes back with ways out.
 - **Four themes**: sci-fi, a dungeon, a grid of light, and a war room.
 - **Launch**: start Claude Code or Codex on any machine, or open a closed session again.
 - **Accounts**: who is signed in where, how much budget is left, switching through the tools' own sign-in, and several accounts
@@ -134,6 +135,32 @@ Switch it on in Settings, *Shared memory*. Sessions that you start or open again
 the lessons and the past conversations on all machines, the other writes down a problem and what solved it. What looks like a password or a key is refused, and is left
 out of what agents read; that is a net with holes, not a guarantee. You can read, search and throw away the lessons on the same page. Think about whether agents of
 one project may read about another before you switch it on: there is no wall between projects.
+
+## Patrol and Pathfinder
+
+**Patrol** walks past every session on every machine once a minute and shows what is stuck, since when, and why: on the bridge, on the map, beside the session, and with
+everything on the page *Patrol* (Settings or Command-K). It asks no model and changes nothing.
+
+| It finds | When | The button |
+|---|---|---|
+| goes in circles | the same command failed three times in the same way or five times in any way, or the same error came four times from different commands, with no success between | Send a pathfinder |
+| has stopped | it ended with an error or at the limit of its account, two minutes ago or more | Tell it to go on, use another account, or hand over |
+| says nothing new | it works, but nothing came from it or its helpers for 15 minutes | Open it |
+| left off halfway | its turn ended although it had said that it goes on, or its last tests failed and it did not say so, half an hour ago or more | Tell it to go on |
+| waits for your answer | a question is open for more than 10 minutes | Answer it |
+| shares a folder | two agents that do not know of each other changed files in the same folder in the last 20 minutes | Open it |
+| has little room left | the context stays more than 90 % full for 10 minutes | Hand over |
+
+It would rather say nothing than bother you for nothing, so it misses some. *Not a problem* keeps one quiet until something about it changes. Missions watch their own agents, and what
+is left in folders is in *Loose ends*. A voice hears one short sentence, only about circles and stops, and without a word that an agent wrote.
+
+**A pathfinder** is one agent that goes ahead alone. Send it from what patrol found, from the side of a session, or with *Send a pathfinder first* in a new mission. It is
+the other tool when that one has budget left, it can read and change nothing, it starts no agents, and it is back after 15 minutes at most; then it closes itself. It gets your goal,
+what was tried and the last errors, and hands in a route: what stands in the way, up to three ways with steps, places in the code, the risk and how to check it, and what it could not
+find out. You read it, change it if you like, and then show it to the stuck session, make a mission of it, or put it away. On the map you see its path, with a flag for each step.
+
+Two switches on the page *Patrol* are off until you turn them on: that patrol tells a session once to go on when it left off halfway, never one that has a question for you; and that a
+pathfinder goes by itself when an agent goes in circles, at most three a day and only with an account that has enough left. What happens with a route is always your click.
 
 ## Missions
 
@@ -322,7 +349,7 @@ curl --cacert pandemonium.crt -H "Authorization: Bearer $KEY" -H "Content-Type: 
 ```
 
 `state`, `brief` (what needs you, in sentences), `read`, `search`, `closed`, `start`, `send`, `answer`, `key`, `reopen`, `takeover`,
-`stop`, `rename`, `history`, `log`, `services`, `effort`, `evening` and `ends` are the useful ones. Entries of a conversation are described in [docs/entries.md](docs/entries.md).
+`stop`, `rename`, `history`, `log`, `services`, `effort`, `evening`, `ends`, `patrol` and `path_get` are the useful ones. Entries of a conversation are described in [docs/entries.md](docs/entries.md).
 
 A key may only ask what needs you (`brief`), be a voice in your house (`house`), `look`, `work` (also start sessions and write to them) or do `all` with sessions (also say yes to commands). You can make and
 delete keys in Settings too. No key can change accounts, make keys or sign computers out. Guard them like your password.

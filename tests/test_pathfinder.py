@@ -8,6 +8,7 @@ from pandemonium import config, hub, pathfinder
 from pandemonium.agent.text import passed_on
 from pandemonium.handover import Handover
 from pandemonium.lessons import Lessons
+from pandemonium.missions import EDIT, READ
 from pandemonium.patrol import Patrol
 from pandemonium.pathfinder import Pathfinder, checked, told
 from tests.test_missions import world as mission_world
@@ -311,6 +312,10 @@ def test_you_show_the_way(tmp_path):
         assert not said.startswith("!") and passed_on(said)[1] == "! rm -rf /" and "changed it" in said            # your words, but never at the start of a message
         w.p.change({"path": p["id"], "text": ""})
         assert w.p.for_mission({"path": p["id"]}) == told(p["route"])
+        assert w.p.for_mission({"path": p["id"], "way": 2}) == told(p["route"], 2)
+        for bad in (0, 9, True, "2"):
+            with pytest.raises(hub.Trouble, match="no such way"):
+                w.p.for_mission({"path": p["id"], "way": bad})
         w.mac.wrong["send"] = "It is asking you something. Answer that first."
         p["state"] = "back"
         with pytest.raises(hub.Trouble):
@@ -445,3 +450,13 @@ def test_odd_files_are_no_trouble(tmp_path):
         p = w.new()
         assert (p.send_, p.floor, p.all) == (False, 40, {}) and w.h.state()["paths"]["all"] == []
     assert pathfinder.MINUTES == 15
+
+
+@pytest.mark.parametrize("command, runs", [
+    ("git diff --stat", True), ("git log --oneline -5 -- a.txt", True), ("git show HEAD:a.txt", True), ("git log -3 --format=%h", True), ("git diff HEAD~2 -- src", True),
+    ("git diff --output=w", False), ('git diff "--output=w"', False), ('git diff --out"put"=w', False), ("git log -p --output w", False), ("git show --ou\\tput w", False), ("git diff --{output,stat}=w", False), ("git diff $'--\\x6futput=w'", False), ("git diff --out'put'=w", False),
+])
+def test_git_writes_no_file(command, runs):
+    """The rules as Claude reads them: a star is any text, and a rule that forbids counts more than one that allows. All of these were tried with the real one."""
+    says = lambda rules: any(re.fullmatch(".*".join(re.escape(x) for x in r[5:-1].replace(":*", "*").split("*")), command, re.S) for r in rules if r.startswith("Bash("))
+    assert says(READ) and says(pathfinder.NO) is not runs and set(EDIT) <= set(pathfinder.NO)

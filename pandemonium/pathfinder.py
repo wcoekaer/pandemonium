@@ -158,7 +158,7 @@ class Pathfinder(Part):
             raise Trouble("Three pathfinders are on their way. Wait until one is back.")
         which, profile = self.choose(x, s, self.floor if alone else ENOUGH, alone)
         cwd, ident = s["cwd"] if s else ahead["places"][0]["folder"], secrets.token_hex(4)
-        p = self.all[ident] = {"id": ident, "machine": x.id, "session": s["id"] if s else "", "title": s["title"] if s else short(goal, 60), "project": project(self.hub.config["projects"], s["repo"], s["folder"]) if s else cwd.rstrip("/").split("/")[-1], "cwd": cwd,
+        p = self.all[ident] = {"id": ident, "machine": x.id, "session": s["id"] if s else "", "title": s["title"] if s else short(goal, 60), "project": project(self.hub.config["projects"], *((s["repo"], s["folder"]) if s else (cwd.rstrip("/").split("/")[-1], cwd))), "cwd": cwd,
                                "tool": which, "profile": profile, "by": "", "state": "goes", "at": int(self.clock()), "over": 0, "alone": alone, "goal": goal, "form": ahead, "route": None, "words": "", "error": "", "quiet": 0, "asked": False, "closed": False}
         self.jobs[ident] = asyncio.ensure_future(self.go(x, p, s))
         self.save()
@@ -338,7 +338,7 @@ class Pathfinder(Part):
 
     def get(self, d):
         p = self.one(d)
-        return {"path": dict({k: p[k] for k in ("id", "machine", "session", "by", "tool", "profile", "title", "project", "state", "at", "over", "alone", "goal", "form", "route", "words", "error")}, texts=[told(p["route"], n + 1) for n in range(len(p["route"]["ways"]))] if p["route"] else [])}
+        return {"path": dict({k: p[k] for k in ("id", "machine", "session", "by", "tool", "profile", "title", "project", "state", "at", "over", "alone", "goal", "form", "cwd", "route", "words", "error")}, texts=[told(p["route"], n + 1) for n in range(len(p["route"]["ways"]))] if p["route"] else [])}
 
     def change(self, d):
         """Your version of the route. Without a text, the route is again as it was handed in."""
@@ -366,9 +366,9 @@ class Pathfinder(Part):
         return {}
 
     def for_mission(self, d):
-        """The route as the lead of a mission gets it."""
+        """The route as the lead of a mission gets it: the way that you chose, or all of them."""
         p = self.back(d)
-        return p["words"] or told(p["route"])
+        return p["words"] or told(p["route"], self.way(p, d) if d.get("way") is not None else None)
 
     def went(self, d):
         """A mission has begun with it."""

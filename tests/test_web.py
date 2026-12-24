@@ -1,9 +1,11 @@
 import asyncio
 import json
 import os
+import re
 import ssl
 import sys
 import time
+from pathlib import Path
 
 import pytest
 from aiohttp import ClientSession, CookieJar, TCPConnector, WSMsgType, WSServerHandshakeError, web
@@ -302,3 +304,9 @@ def test_a_key_that_only_asks_what_needs_you(tmp_path):
             async with phone.get(s.url + "/sw.js") as r:
                 assert r.status == 200 and "javascript" in r.headers["Content-Type"]
     site(tmp_path, work)
+
+
+def test_pages_make_no_html_of_text():
+    """What agents say becomes text nodes. Nothing in the pages can turn a string into elements."""
+    for f in sorted((Path(__file__).parent.parent / "web" / "js").glob("*.js")):
+        assert not re.search(r"innerHTML|outerHTML|insertAdjacentHTML|document\.write|createContextualFragment|srcdoc|\beval\(|new Function", f.read_text()), f.name
