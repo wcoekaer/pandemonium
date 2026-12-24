@@ -38,7 +38,7 @@ def test_it_answers_more_of_the_same_and_nothing_else(tmp_path):
         st.begin({"machine": "here", "session": "s1", "ask": "q1"})
         await steps(st)
         assert link.log == [("answer", {"session": "s1", "ask": "q1", "option": 0})]
-        for i, (command, more) in enumerate([("rm -rf a", {}), ("git push", {}), ("go test ./a -exec ./x", {}), ("go test ../b", {}), ("go test ./b", {"cut": True}), ("go test ./b", {"ready": False}), ("go test ./b", {"labels": ("Yes, and don't ask again", "No")}),
+        for i, (command, more) in enumerate([("rm -rf a", {}), ("git push", {}), ("go test ./a -exec ./x", {}), ("go test ../b", {}), ("go test ./b", {"cut": True}), ("go test ./b", {"ready": False}), ("go test ./b", {"odd": True}), ("go test ./b", {"labels": ("Yes, and don't ask again", "No")}),
                                              ("go test ./b", {"what": "question"}), ("", {"body": "go test ./b"})]):
             s.update(state="asks", ask=ask(command, id="n%d" % i, **more))
             await steps(st)

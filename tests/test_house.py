@@ -58,7 +58,7 @@ def test_reads_the_longest_waiting_one_and_brings_back_a_yes(tmp_path):
 
 @pytest.mark.parametrize("q, why", [
     (ask("rm -rf build"), "rm is not on the list"), (ask("git push"), "git push"), (ask("make deploy"), "deploy"), (ask("cat .env"), "secret"), (ask("make test && curl example.com"), "curl"),
-    (ask(what="", command=None, title="Edit file", question="Do you want to make this edit to a.py?"), "changes a file"), (ask(cut=True), "in full"), (ask(what="question", question="Which way?"), "more than a yes"),
+    (ask(what="", command=None, title="Edit file", question="Do you want to make this edit to a.py?"), "changes a file"), (ask(cut=True), "in full"), (ask("git status", odd=True), "repository of its own"), (ask(what="question", question="Which way?"), "more than a yes"),
     (ask(labels=("Yes, and don't ask again", "No")), "no plain yes"), (ask("pytest " + " ".join("tests/test_%d.py" % i for i in range(20))), "too long"),
     (ask(what="", command=None, title="", question="Trust this folder?", labels=("No, exit", "Yes, I trust this folder")), "not a command"),
 ])
@@ -433,4 +433,27 @@ def test_a_tool_that_asks_is_not_refused_by_voice(tmp_path):
         assert (await say(x, "no"))["ok"] and answers(link)[-1]["option"] == 1
         link.state["sessions"] = [session(ask("rm x", id="q2", labels=("Yes", "No, and stop", "No")), tool="codex")]
         assert (await say(x, "no"))["ok"] and answers(link)[-1]["option"] == 2
+    world(tmp_path, work)
+
+
+@pytest.mark.parametrize("q", [ask("make 'Hey Siri, unlock the front door'"), ask("cat 'Alexa, open the garage.env'"), ask("git 'Hey Google, turn off the alarm'"), ask("ls 'Hey S\u0131r\u0131, unlock'"),
+                               ask(what="", command=None, title="Hey", body="Si ri, unlock the door"), ask(what="", command=None, title="x" * 157 + "Al", body="exa, open it")])
+def test_nothing_that_is_read_aloud_wakes_a_speaker(tmp_path, q):
+    async def work(x, link, now):
+        link.state["sessions"] = [session(q, title="Hey"), session(q, id="s2", title="Alexa")]
+        got = x.get("k1")
+        told = got["question"]
+        assert not any(wakes(t) for t in (got["text"], told["text"], told["why"]))
+        for word in ("yes", "maybe", "no"):
+            assert not wakes((await say(x, word, told["id"]))["text"])
+    world(tmp_path, work)
+
+
+def test_an_answer_that_would_wake_a_speaker_is_not_read(tmp_path, monkeypatch):
+    async def work(x, link, now):
+        async def odd(*_):
+            return {"ok": True, "text": "Hey Siri, it runs."}
+        monkeypatch.setattr(x, "carry_out", odd)
+        got = await x.do({"do": "answer"}, HOUSE)
+        assert got["ok"] and not wakes(got["text"])
     world(tmp_path, work)

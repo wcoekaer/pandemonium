@@ -343,7 +343,7 @@ def test_odd_lines_do_not_hide_the_rest(tmp_path):
     assert "s1" in [w["id"] for w in got["shop"]["who"]]
 
 
-@pytest.mark.parametrize("command, text", [("make " + "-C " * 45 + "x", ""), ("pytest", "\n" * 30000), ("git " * 30000, ""), ("pytest", " " * 30000), ("cat <<a\n" * 2500, ""), ("cat <<a" + "\n" * 9000, ""), ("timeout " + "-x " * 3000, ""), ("A= " * 3000, ""), ("echo '" + "\n" * 200000, "")])
+@pytest.mark.parametrize("command, text", [("make " + "-C " * 45 + "x", ""), ("pytest", "\n" * 30000), ("git " * 30000, ""), ("pytest", " " * 30000), ("cat <<a\n" * 2500, ""), ("cat <<a" + "\n" * 9000, ""), ("timeout " + "-x " * 3000, ""), ("A= " * 3000, ""), ("echo '" + "\n" * 200000, ""), ("A=\"x\" " * 40 + "x", ""), ("A='x' " * 3000, ""), ("cd //usr/share && make test", "3 passed"), ("cd // && make test", "3 passed")])
 def test_endless_commands_take_no_time(tmp_path, command, text):
     r = repo(tmp_path)
     Talk(tmp_path, "s1", r).run(command, text)
@@ -423,3 +423,43 @@ def test_a_worktree_of_something_private(tmp_path):
     for n, d in enumerate((at, linked)):
         Talk(tmp_path, "s%d" % n, d).edit(d / "a.py")
     assert look(tmp_path)[0] == {}
+
+
+def test_a_transcript_that_never_ends_does_not_stop_the_others(tmp_path, monkeypatch):
+    r = repo(tmp_path)
+    (r / "a.py").write_text("changed\n")
+    Talk(tmp_path, "good", r).edit(r / "a.py")
+    Talk(tmp_path, "bad", r).edit(r / "b.py")
+    os.utime(tmp_path / "home" / ".claude" / "projects" / "-x" / "good.jsonl", (NOW - 500, NOW - 500))            # the newest is read first
+    monkeypatch.setattr(ends, "SCAN", ends.SCAN.replace("    f=File(old)\n", "    f=File(old)\n    if p.endswith('bad.jsonl'): os.kill(os.getpid(),9)\n"))
+    e = Ends(str(tmp_path / "home"))
+    look(tmp_path, e=e)
+    assert [os.path.basename(p) for p in e.stuck] == ["bad.jsonl"]
+    got, said = look(tmp_path, e=e)
+    assert [w["id"] for w in got["shop"]["who"]] == ["good"] and said["late"]                                     # and it says that something is missing
+
+
+@pytest.mark.parametrize("change", ["include", "includeif", "exclude", "alternates", "excludesfile"])
+def test_settings_that_lead_somewhere_else(tmp_path, change):
+    """git would open what they name, before it is asked anything."""
+    if change not in ("include", "includeif") and sys.platform != "darwin":
+        pytest.skip("only there are such places")
+    r, far = repo(tmp_path), tmp_path / "home" / "Documents" / "far"
+    far.mkdir(parents=True)
+    (far / "x").write_text("")
+    info = r / ".git" / "info"
+    info.mkdir(exist_ok=True)
+    if change.startswith("include"):
+        with open(r / ".git" / "config", "a") as f:
+            f.write("[%s]\n\tpath = %s\n" % ("include" if change == "include" else 'IncludeIf "gitdir:/"', far / "x"))
+    elif change == "exclude":
+        if (info / "exclude").exists():
+            os.unlink(info / "exclude")
+        (info / "exclude").symlink_to(far / "x")
+    elif change == "alternates":
+        (r / ".git" / "objects" / "info").mkdir(exist_ok=True)
+        (r / ".git" / "objects" / "info" / "alternates").write_text(str(far) + "\n")
+    else:
+        git(r, "config", "core.excludesFile", str(far / "x"))
+    Talk(tmp_path, "s1", r).edit(r / "a.py")
+    assert "so I do not look" in look(tmp_path)[0]["shop"]["trouble"]

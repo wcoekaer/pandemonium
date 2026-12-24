@@ -38,7 +38,7 @@ def bare(command):
 
 def usual(p):
     """Whether a question is about running one command here, and nothing more."""
-    return bool(p.get("command")) and all(k in KNOWN for k, v in p.items() if v) and all(p.get(k) is None or p[k] in fine for k, fine in USUAL.items())
+    return bool(p.get("command")) and all(k in KNOWN for k, v in p.items() if v is not None) and all(p.get(k) is None or p[k] in fine for k, fine in USUAL.items())
 
 
 def entry(item, at):
@@ -394,7 +394,7 @@ class Codex:
                 if usual(p) and str(p.get("cwd") or t.info.get("cwd")) == str(t.info.get("cwd")):
                     q.update(what="command", command=bare(str(p["command"])))
                 else:
-                    more = {k: v for k, v in p.items() if v and k != "networkApprovalContext" and (k not in KNOWN or k in USUAL and v not in USUAL[k])}
+                    more = {k: v for k, v in p.items() if v is not None and k != "networkApprovalContext" and (k not in KNOWN or k in USUAL and v not in USUAL[k])}
                     q["body"] += "\n" + json.dumps(more, indent=1) if more else ""
                 q["choices"] = [(CHOICES[d], {"decision": d}) for d in p.get("availableDecisions") or ("accept", "acceptForSession", "decline") if isinstance(d, str) and d in CHOICES]
             elif method == "item/fileChange/requestApproval":

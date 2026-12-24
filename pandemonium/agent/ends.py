@@ -24,7 +24,7 @@ import glob,json,os,re,signal,sys,time
 q=json.load(sys.stdin);end=time.time()+q["seconds"];os.nice(15);signal.alarm(int(q["seconds"])+10);oldest=time.time()-q["days"]*86400
 '''
 # How to see that a command runs tests, and how they ended. trail.py uses it as well.
-JUDGE = r'''W=r"""(?:[A-Za-z_]\w*=(?:"[^"\n]*"|'[^'\n]*'|[^\s;&|]*)|env|time|nice|command|exec|npx|bunx|timeout(?:\s+-\S+)*\s+\d+\w?|uv\s+run|poetry\s+run|pipenv\s+run|bundle\s+exec|pnpm\s+exec|yarn\s+exec|xvfb-run|perl\s+-e\s+'[^'\n]*')\s+"""
+JUDGE = r'''W=r"""(?:[A-Za-z_]\w*=(?:"[^"\n]*"|'[^'\n]*'|(?!["'])[^\s;&|]*)|env|time|nice|command|exec|npx|bunx|timeout(?:\s+-\S+)*\s+\d+\w?|uv\s+run|poetry\s+run|pipenv\s+run|bundle\s+exec|pnpm\s+exec|yarn\s+exec|xvfb-run|perl\s+-e\s+'[^'\n]*')\s+"""
 R=r"""[^;&|\n]*"""
 P=(r"(?:py\.?test|tox|nox|jest|vitest|mocha|ctest|phpunit|rspec|bats)(?![\w./-])"+R, r"python[\d.]*\s+(?:-[A-Za-z]\s+)*-m\s+(?:pytest|unittest)\b"+R, r"(?:go|cargo|swift|dotnet|deno|mix)\s+(?:test|nextest)\b"+R,
    r"(?:npm|pnpm|yarn|bun)\s+(?:(?:run|-s|--\S+)\s+)*(?:test|check|e2e)[\w:.-]*"+R, r"g?make\s+(?:-C\s*\S+\s+|-(?!C)\S+\s+|\w+=\S+\s+)*(?:test|check|verify)[\w-]*"+R, r"playwright\s+test\b"+R, r"node\s+--test\b"+R,
@@ -126,7 +126,9 @@ for at,p,sid,tool,size in seen[:2000]:
     old=q["known"].get(p) or {}
     if old.get("pos",0)>size: old={}
     if old.get("pos",0)==size: continue
+    if p in q["stuck"]: late=True;continue
     if time.time()>end: late=True;break
+    print(json.dumps({"began":p}),flush=True)
     f=File(old)
     try:
         with open(p,"rb") as h:
@@ -138,13 +140,15 @@ for at,p,sid,tool,size in seen[:2000]:
                     try: (f.claude if tool=="claude" else f.codex)(raw)
                     except (ValueError,TypeError,AttributeError,KeyError): pass
                 if time.time()>end: late=True;break
-    except OSError: continue
+    except OSError:
+        print(json.dumps({"began":""}),flush=True)
+        continue
     print(json.dumps({"file":p,"new":not old,"id":sid,"tool":tool,"last":at,"pos":f.pos,"edits":f.edits,"made":f.made[-200:],"hashes":f.hashes,"tests":f.tests,"cwds":f.cwds,"pend":f.pend}),flush=True)
 print(json.dumps({"late":late}))
 '''
 
 GIT = r'''
-import json,os,signal,subprocess,sys,time
+import json,os,re,signal,subprocess,sys,time
 q=json.load(sys.stdin);end=time.time()+q["seconds"];os.nice(15);home=q["home"];mac=sys.platform=="darwin";now=None
 def over(*_):
     if now and now.poll() is None: now.kill()
@@ -154,6 +158,7 @@ KEEP=[os.path.join(home,x) for x in("Documents","Desktop","Downloads","Library",
 def private(p): return any(p==k or p.startswith(k+"/") for k in KEEP)       # macOS asks before a program may look there
 def real(p):
     """The path without links, or None when it leads somewhere private. It never looks into such a place to find out."""
+    p="/"+p.lstrip("/")
     for _ in range(40):
         at=""
         for part in [x for x in p.split("/") if x]:
@@ -174,11 +179,29 @@ def leads(g):
         with open(g,"rb") as f: said=f.read(5000).decode("utf-8","surrogateescape")
     except OSError: return None
     return True if not said.startswith("gitdir:") or real(os.path.normpath(os.path.join(os.path.dirname(g),said[7:].strip()))) else None
+def odd(root):
+    """Why git should not even read the settings of a repository: it would open what they name, also where macOS asks you first."""
+    g=os.path.join(root,".git")
+    if os.path.isfile(g):
+        with open(g,"rb") as f: g=os.path.normpath(os.path.join(root,f.read(5000).decode("utf-8","surrogateescape")[7:].strip()))
+    dirs=[g]
+    if os.path.isfile(os.path.join(g,"commondir")):
+        with open(os.path.join(g,"commondir"),"rb") as f: dirs.append(os.path.normpath(os.path.join(g,f.read(5000).decode("utf-8","surrogateescape").strip())))
+    for d in dirs:
+        for x in("config","config.worktree","info/exclude","info/attributes","objects/info/alternates"):
+            at=os.path.join(d,x)
+            if not os.path.lexists(at): continue
+            if real(at) is None or not os.path.isfile(at): return "Its settings lead somewhere else, so I do not look."
+            if x.startswith("info"): continue
+            with open(at,"rb") as f: said=f.read(1000000)
+            if x.startswith("config") and re.search(rb"(?im)^[ \t]*\[[ \t]*include",said): return "Its settings include another file, so I do not look."
+            if x.startswith("objects") and any(real(os.path.normpath(os.path.join(d,"objects",y.decode("utf-8","surrogateescape")))) is None for y in said.split(b"\n") if y.strip()): return "Its history is somewhere else, so I do not look."
+    return ""
 tops={}
 def top(p):
     """The folder of the repository that a folder belongs to, or None."""
     way=[];at=p
-    while len(at)>1:
+    while at.strip("/"):
         if at in tops: found=tops[at];break
         way.append(at);there=leads(os.path.join(at,".git"))
         if there is not False: found=at if there else None;break
@@ -202,7 +225,10 @@ def git(root,*args,ok=(0,),until=0,more=()):
     if now.returncode not in ok: raise No(" ".join(err.decode("utf-8","replace").split())[:200] or "git ended with an error")
     return out.decode("utf-8","replace") if now.returncode==0 else ""
 def look(root,first,looked):
-    until=time.time()+q["each"];r={"repo":root}
+    until=time.time()+q["each"];r={"repo":root};why=odd(root)
+    if why: raise No(why)
+    named=[git(root,"config","--path","--get",k,ok=(0,1),until=until).strip("\n") for k in("core.excludesFile","core.attributesFile")]          # a tilde is worked out by git
+    if any(n and real(os.path.normpath(os.path.join(root,n))) is None for n in named): raise No("Its settings lead somewhere else, so I do not look.")
     config=[x.partition("\n") for x in git(root,"config","--null","--get-regexp",r"^(filter\..*\..*|remote\..*\.url)$",ok=(0,1),until=until).split("\0") if x]
     names={k[7:k.rindex(".")] for k,_,_ in config if k.startswith("filter.")}
     if any("=" in n or "\n" in n or "\ufffd" in n for n in names): raise No("It has an odd filter, so I do not look.")
@@ -296,18 +322,24 @@ class Ends:
         self.home, self.scanning, self.asking, self.each = home, scan, ask, each
         self.known = {}                     # transcript -> what was found in it so far
         self.repos, self.last = {}, {}      # repository -> what git said, and when it was asked
+        self.stuck = set()                  # transcripts that did not come to an end; without them, the others get their turn
         self.busy = asyncio.Lock()
 
     async def read(self, claude, codex):
         """Goes on with the transcripts where it stopped the last time. Returns whether there is more to read."""
-        late = False
-        for d in await program(SCAN, {"claude": claude, "codex": codex, "days": DAYS, "seconds": self.scanning, "known": {p: {"pos": f["pos"], "pend": f["pend"]} for p, f in self.known.items()}}, self.scanning + 12):
+        late, began = False, ""
+        for d in await program(SCAN, {"stuck": sorted(self.stuck), "claude": claude, "codex": codex, "days": DAYS, "seconds": self.scanning, "known": {p: {"pos": f["pos"], "pend": f["pend"]} for p, f in self.known.items()}}, self.scanning + 12):
             if "there" in d:
                 there = set(d["there"])
                 self.known = {p: f for p, f in self.known.items() if p in there}
+            elif "began" in d:
+                began = d["began"]
             elif "file" in d:
+                began = ""
                 self.add(d)
             late = late or bool(d.get("late"))
+        if began:
+            self.stuck.add(began)
         return late
 
     def add(self, d):

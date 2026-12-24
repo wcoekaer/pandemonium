@@ -59,7 +59,7 @@ class Agent:
         if what == "paste":
             return {"name": os.path.basename(m.paste(d["data"]))}
         if what == "search":
-            return await m.search([str(w) for w in d["words"]][:8], int(d.get("limit") or 15), before=float(d.get("before") or 0))
+            return await m.search([str(w) for w in d["words"]][:8], int(d.get("limit") or 15), before=float(d.get("before") or 0), wide=d.get("wide") is True)
         if what == "reply":
             return m.desk.reply(d.get("call"), d.get("ok"), d.get("error"))
         if what in CODE:

@@ -91,7 +91,7 @@ class Reader:
     def home(self, path):
         """The folder where the conversation began. Claude keeps it under the name of that folder and finds it only from there, wherever the agent went since."""
         at = self.cwd
-        while len(at) > 1:
+        while at.strip("/"):
             if re.sub(r"[^A-Za-z0-9]", "-", at) == os.path.basename(os.path.dirname(path)):
                 return at
             at = os.path.dirname(at)

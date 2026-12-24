@@ -73,6 +73,7 @@ class Outside:
         """`address` is what you type outside: https://console.example.org"""
         at = urlsplit(address)
         self.path, self.address, self.name, self.host, self.clock = path, "https://" + at.netloc.lower(), at.hostname, at.netloc.lower(), clock
+        self.unread = False                 # the file is there, but could not be read: then it is not written over
         self.set, self.unsaved = self.read(), False
         self.secret, self.used, self.invited, self.wrong = os.urandom(32), {}, {}, OrderedDict()
 
@@ -84,7 +85,10 @@ class Outside:
         except FileNotFoundError:
             return new
         except OSError:
+            log.exception("%s cannot be read now. The door to the outside is closed.", self.path)
+            self.unread = True
             return dict(new, open=False)
+        self.unread = False
         try:
             d = json.loads(there)
         except (ValueError, RecursionError):
@@ -100,11 +104,17 @@ class Outside:
         return dict(new, open=False)
 
     def save(self, what=None):
+        if self.unread:
+            raise OSError("the file with the passkeys cannot be read")
         keep(self.path, self.set if what is None else what)
         self.unsaved = False
 
     def again(self):
-        """Writes down that the door is closed, when that failed before. Otherwise it would be open after a restart."""
+        """Writes down what could not be written before: that the door is closed, or a passkey gone. Otherwise a restart would undo it."""
+        if self.unread:
+            there = self.read()
+            if not self.unread:
+                self.set = dict(there, open=False) if self.unsaved else there
         if self.unsaved:
             self.save()
 
@@ -223,8 +233,7 @@ class Outside:
             del self.invited[digest(d["invitation"])]
             now = int(self.clock())
             x = {"id": secrets.token_hex(6), "name": " ".join(str(d.get("name") or "").split())[:60] or "A device", "key": ident, "public": b64(key), "kind": kind, "count": int.from_bytes(data[33:37], "big"), "since": now, "seen": now}
-            self.set["keys"].append(x)
-            self.save()
+            self.open(dict(self.set, keys=self.set["keys"] + [x]))
             return x
         return self.careful(work, address)
 
@@ -240,7 +249,11 @@ class Outside:
             if (count or x["count"]) and count <= x["count"]:           # most passkeys do not count; one that does must go forward
                 raise No("a copy of the passkey %s" % x["name"])
             x.update(count=count, seen=int(self.clock()))
-            self.save()
+            self.unsaved = True
+            try:
+                self.save()
+            except OSError:                         # it is written down later (again); a full disk must not keep you out
+                pass
             self.wrong.pop(self.place(address), None)
             return x
         return self.careful(work, address, wait=not any(x["key"] == d.get("id") for x in self.set["keys"]))
@@ -248,8 +261,7 @@ class Outside:
     def remove(self, ident):
         if not self.has(ident):
             raise Trouble("That passkey is gone already.")
-        self.set["keys"] = [x for x in self.set["keys"] if x["id"] != ident]
-        self.save()
+        self.close(keys=[x for x in self.set["keys"] if x["id"] != ident])
 
     @property
     def hurried(self):
@@ -276,13 +288,13 @@ class Outside:
             self.open(dict(self.set, shut=False))
 
     def close(self, **how):
-        """Closed at once, whatever happens to the file."""
+        """What takes something away counts at once, whatever happens to the file."""
         self.set.update(how)
         self.unsaved = True
         self.save()
 
     def open(self, new):
-        """Open only when that is written down."""
+        """What lets somebody in counts only when it is written down."""
         self.save(new)
         self.set = new
 

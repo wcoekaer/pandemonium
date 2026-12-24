@@ -140,7 +140,7 @@ async def boss(h, t, here, mode):
 
 def test_whoever_comes_back_with_less_hands_on_less(tmp_path):
     async def work(h, t, here, far):
-        for had, now, gives in (("auto", "auto", "auto"), ("auto", "ask", "ask"), ("all", "ask", "ask"), ("all", "all", "edits"), ("edits", "plan", "ask"), ("ask", "all", "ask"), ("auto", "", "auto"), ("auto", "something", "ask")):
+        for had, now, gives in (("auto", "auto", "auto"), ("auto", "ask", "ask"), ("all", "ask", "ask"), ("all", "all", "edits"), ("edits", "plan", "ask"), ("ask", "all", "ask"), ("auto", "", "ask"), ("auto", "something", "ask")):
             sid, s = await boss(h, t, here, had)
             s["mode"] = now                                                 # after a restart, or because you changed it there
             await tool(h, here, "start_agent", sid, task="Do it", title="Part")
@@ -189,4 +189,17 @@ def test_an_agent_of_an_agent_gets_no_memory_when_it_is_opened_again(tmp_path):
             await c.carry_out({"do": "reopen", "machine": "here", "session": s, "mode": "ask"}, {"kind": "computer"})
             assert here.log[-1][1].get("tools") == tools
         assert t.all["here/" + sid]["mode"] == "ask"
+    world(tmp_path, work)
+
+
+def test_an_agent_that_may_more_than_its_director_takes_no_more_work(tmp_path):
+    async def work(h, t, here, far):
+        sid, s = await boss(h, t, here, "auto")
+        await tool(h, here, "start_agent", sid, task="Do it", title="Part")
+        await tool(h, here, "tell_agent", sid, agent="a1", text="Go on")
+        before = len(here.log)
+        s["mode"] = "plan"
+        with pytest.raises(hub.Trouble, match="may do more than you"):
+            await tool(h, here, "tell_agent", sid, agent="a1", text="Change it")
+        assert len(here.log) == before
     world(tmp_path, work)

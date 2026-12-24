@@ -71,6 +71,12 @@ NOTED = {"pass_invite", "pass_remove", "pass_open", "answer", "send", "key", "st
 HOME = {"add_key", "pass_invite", "door_shut"}
 
 
+def takes(d):
+    """Whether a request takes something away: that counts at once, also when the disk is full. Opening the door does not."""
+    return d.get("do") in ("pass_remove", "sign_off") or d.get("do") == "door_shut" and bool(d.get("shut")) or d.get("do") == "pass_open" and not d.get("on")
+
+
+
 # A key that opens one address and nothing else. Nothing else opens that of the house either.
 ONLY = {"brief": "/api/brief", "house": "/api/house"}
 SHELL = re.compile(r"[\s\x00-\x1f\x7f-\x9f\u200b-\u200f\u2060\ufeff]*[!\uff01]")
@@ -286,9 +292,10 @@ class Console:
         return r
 
     async def sign_off(self, ident):
-        gone = self.gate.remove(ident)
-        self.cut(ident, 4401, b"signed out")
-        return gone
+        try:
+            return self.gate.remove(ident)
+        finally:                                    # also when that cannot be written down
+            self.cut(ident, 4401, b"signed out")
 
     def cut(self, ident, code, message):
         """Closes what a device has open."""
@@ -544,9 +551,16 @@ class Console:
             self.outside.save()
             return self.outside.invite()
         if what == "pass_remove":
-            self.outside.remove(d.get("passkey"))
-            for x in [x["id"] for x in self.gate.devices.values() if x.get("pass") == d.get("passkey")]:
-                await self.sign_off(x)
+            theirs, lost = [x["id"] for x in self.gate.devices.values() if x.get("pass") == d.get("passkey")], None
+            for work in [lambda: self.outside.remove(d.get("passkey"))] + [lambda x=x: self.gate.remove(x) for x in theirs]:
+                try:
+                    work()
+                except OSError as e:
+                    lost = e
+            for x in theirs:
+                self.cut(x, 4401, b"signed out")
+            if lost:
+                raise lost
             return {}
         if what == "pass_open":
             if d.get("on") is True and device.get("door"):
@@ -673,6 +687,9 @@ class Console:
                 queue.put_nowait({"re": d.get("id"), "ok": answer or {}})
             except Trouble as e:
                 queue.put_nowait({"re": d.get("id"), "error": str(e)})
+            except OSError as e:
+                queue.put_nowait({"re": d.get("id"), "error": "It counts for now, but it could not be written down (%s)." % (e.strerror or "the file cannot be used") if takes(d) else
+                                  "That could not be written down (%s)." % (e.strerror or "the file cannot be used")})
             except (KeyError, TypeError, ValueError):
                 queue.put_nowait({"re": d.get("id"), "error": "The request was not complete."})
         self.hub.listeners.add(state)

@@ -83,6 +83,22 @@ def pictures(said):
 REPOS = {}
 
 
+def pretends(cwd, command):
+    """Whether git, started by this command, would take a plain folder for a repository of its own. Any agent can write such a folder,
+    and the settings in it name programs that git starts."""
+    if "git" not in command:
+        return False
+    at = [os.path.normpath(cwd or "/")]
+    for w in [w for w in re.split(r"[\s;&|'\"]+", command) if w and ".." not in w and not w.startswith(("-", "/", "~"))][:60]:
+        at += [p for p in (os.path.normpath(os.path.join(x, w)) for x in at[:32]) if p not in at and os.path.isdir(p)][:32]
+    for p in at:
+        while p.strip("/") and not os.path.lexists(os.path.join(p, ".git")):
+            if os.path.lexists(os.path.join(p, "HEAD")) and any(os.path.lexists(os.path.join(p, x)) for x in ("objects", "commondir", "config")):
+                return True
+            p = os.path.dirname(p)
+    return False
+
+
 def repo(cwd):
     """The repository a folder belongs to: '~/git/shop/web' is 'shop'. A worktree counts for its repository."""
     cwd = str(cwd or "").rstrip("/")
@@ -93,7 +109,7 @@ def repo(cwd):
         name = "Home folder"
     elif not re.match(re.escape(HOME) + r"/(Documents|Desktop|Downloads|Library)(/|$)", cwd):     # macOS asks before a program may look there
         at = cwd
-        while len(at) > 1 and at != HOME:
+        while at.strip("/") and at != HOME:                 # not len(at) > 1: above "//x" is "//", for ever
             git = os.path.join(at, ".git")
             if os.path.isdir(git):
                 name = os.path.basename(at)

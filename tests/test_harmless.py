@@ -1,6 +1,6 @@
 import pytest
 
-from pandemonium.harmless import harmless
+from pandemonium.harmless import harmless, heard
 
 HERE = "/work/shop"
 
@@ -11,7 +11,17 @@ pytest tests src/cart
 phpunit tests/CartTest.php
 rspec spec/cart_spec.rb
 npm test -- cart.test.js
+npm test -w packages/cart
+npm test --workspace=@shop/cart -- cart.test.js
 npm run lint src/a.ts
+pytest tests/test_*.py
+pytest tests/*_test.py::test_total
+python3 -m unittest discover tests "test_*.py"
+python3 -m unittest discover -s tests -t .
+phpunit --colors=always tests/CartTest.php
+jq '.dependencies | keys' package.json
+sort a.txt -- b.txt
+./gradlew testDebugUnitTest
 ls -la
 printf '%s\n' done
 printf 'Tests: %s, %s\n' a 'b c'
@@ -88,6 +98,43 @@ tsc -p .
 """.strip().splitlines()
 
 NO = r"""
+sort --files0-from=names.txt
+wc --files0-from names.txt
+du --files0-from=names.txt
+file -f names.txt
+file --files-from names.txt
+jq -n 'import "config" as $x {search: "/srv/x"}; $x'
+jq -n 'include "config"; .'
+uniq -- in -out
+black -- --check src
+eslint -f evil src
+vitest run --reporter=evil
+tsc --noEmit false
+tsc --noEmit false src/a.ts
+phpunit --colors src/pay.php
+phpunit src/pay
+python3 -m unittest discover . "d*"
+python3 -m unittest discover src "*"
+python3 -m unittest discover os
+python3 -m unittest discover -s os
+pytest src/*
+pytest s*
+rspec lib/*
+npm test -- src/*
+npm test -- src/ship
+npm test evil
+npm test -w ../other
+npm test -w tools/x.js
+npm test --workspace=
+npm test -- -w src/ship
+npm test -- -t ./x
+npm run build:shipIt
+npm run test:andShip
+./gradlew buildAndShip
+./gradlew testAndPay
+make testShip
+make test-saveIt
+node --test src/*
 cd tools && python3 -m unittest flush
 cd +1 && cat x
 npm run test:nuke
@@ -366,3 +413,12 @@ def test_more_than_a_line():
     for bad in ("ls\nrm x", "cat <<EOF\nx\nEOF", "ls\rrm x", "ls\x00", "", " ", "ls \x1b[0m"):
         assert not harmless(bad, HERE)[0], bad
     assert not harmless("cat /work/shop/../other", HERE)[0] and not harmless("cat /work/shopping/x", HERE)[0] and not harmless("cat /work/shop/x", "")[0]
+
+
+@pytest.mark.parametrize("command", ["xcodebuild -scheme ReleaseUpload build", "xcodebuild -scheme 'Upload to App Store' build", "xcodebuild -target Deploy test", "grep -rn 'gelöscht' src", "ls 'Ηey'", "cat src/*.py"])
+def test_what_nobody_should_answer_by_ear(command):
+    assert harmless(command, HERE)[0] and not heard(command, HERE)[0]
+
+
+def test_an_ordinary_scheme_can_be_heard():
+    assert heard("xcodebuild -scheme Shop test", HERE) == (True, "")

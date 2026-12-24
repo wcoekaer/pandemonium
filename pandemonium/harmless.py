@@ -17,6 +17,7 @@ DEED = re.compile(r"(?i)submit|creat|teardown|tear-down|(?<![a-z])(down|up|rm|pa
 CODE = re.compile(r"\.(py|js|mjs|cjs|ts|tsx|jsx|go|rs|java|kt|kts|swift|c|h|cc|cpp|hpp|m|mm|cs|rb|php|css|scss|html|vue|svelte|md|rst|sql|proto|gradle)\Z")
 QUIET = re.compile(r"(?:[12]?>&[12]|&>\s*/dev/null|[12]?>\s*/dev/null)(?=$|[\s;|&])")
 TARGET = re.compile(r"^(test|tests|check|lint|build|all|compile|typecheck|type-check|unit|vet|verify|coverage)([-_:.][A-Za-z0-9]+)*\Z")
+JOINED = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")          # buildAndShip
 PLAIN = re.compile(r"^-{0,2}[\w@%+=:,./\[\]*-]*\Z")
 
 
@@ -105,12 +106,18 @@ def split(command):
     return out
 
 
+def does(name):
+    """Whether the name of a task says that it does more than look, build or test."""
+    return any(x.search(n) for n in (name, JOINED.sub("-", name)) for x in (RISKY, HEAVY, DEED))
+
+
 def flags(args):
     return [a for a in args if a.startswith("-") and a != "-"]
 
 
 def rest(args):
-    return [a for a in args if not a.startswith("-") or a == "-"]
+    end = args.index("--") if "--" in args else len(args)           # after it, "-out" is a file as well
+    return [a for a in args[:end] if not a.startswith("-") or a == "-"] + list(args[end + 1:])
 
 
 def none(args, *bad):
@@ -131,21 +138,26 @@ def simple(args):
 VALUE = re.compile(r"^[\w\s@%+=:,./\[\]()*|^$-]*\Z")
 
 
-def program(options, first=(), need=(), words=simple, **values):
-    """A program with every option it may get. "-k=" takes a value, as the next word or after "="; `values` says which ones are fine (tb="short|long").
+def program(options, first=(), need=(), words=simple, through=False, **values):
+    """A program with every option it may get. "-k=" takes a value, as the next word or after "=", and "--color==" only after "="; `values` says which ones are fine (tb="short|long").
 
-    An option that is not here is not harmless: many write a report over any file, load code or send something."""
-    known = {o.rstrip("="): o.endswith("=") for o in options.split()}
+    An option that is not here is not harmless: many write a report over any file, load code or send something.
+    After "--" come files, also when they look like options (black -- --check src); with `through`, options for what it starts."""
+    known, tied = {o.rstrip("="): o.endswith("=") for o in options.split()}, {o.rstrip("=") for o in options.split() if o.endswith("==")}
 
     def check(args):
+        if not through and "--" in args and flags(args[args.index("--") + 1:]):
+            raise No("an option there is taken for a file")
         it, left = iter(args), []
         for a in it:
             name, given, value = a.partition("=")
             if a == "--":
                 continue
             if not a.startswith("-") or a == "-":
+                if a.lower() in ("true", "false"):              # some take it as the value of the option before: --noEmit false
+                    raise No("I do not know what %s does there" % a)
                 left.append(a)
-            elif known.get(name):
+            elif known.get(name) and (given or name not in tied):
                 value = value if given else next(it, None)
                 fine = values.get(name.strip("-").replace("-", "_"))
                 if value is None or value.startswith("-") or not VALUE.match(value) or fine and not re.match("(%s)\\Z" % fine, value):
@@ -164,10 +176,10 @@ def program(options, first=(), need=(), words=simple, **values):
 
 
 READ = {
-    "ls": (), "pwd": (), "cat": (), "nl": (), "wc": (), "head": (), "cut": (), "tr": (), "diff": (), "cmp": (), "comm": (), "file": ("-C", "-m", "--compile", "--magic-file"), "stat": (), "du": (), "df": (), "which": (),
+    "ls": (), "pwd": (), "cat": (), "nl": (), "wc": ("--files0-from",), "head": (), "cut": (), "tr": (), "diff": (), "cmp": (), "comm": (), "file": ("-C", "-m", "--compile", "--magic-file", "-f", "--files-from"), "stat": (), "du": ("--files0-from",), "df": (), "which": (),
     "echo": (), "true": (), "false": (), "basename": (), "dirname": (), "realpath": (), "readlink": (), "tac": (), "rev": (), "seq": (), "paste": (), "fold": (), "column": (),
     "md5": (), "md5sum": (), "shasum": (), "sha256sum": (), "strings": (), "uname": (), "tail": ("-f", "-F", "--follow", "--retry"), "grep": (), "egrep": (), "fgrep": (), "rg": ("--pre", "--hostname-bin"),
-    "sort": ("-o", "--output", "-T", "--temporary-directory", "--compress-program"), "tree": ("-o", "-R"), "jq": ("-f", "--from-file", "-L"),
+    "sort": ("-o", "--output", "-T", "--temporary-directory", "--compress-program", "--files0-from"), "tree": ("-o", "-R"), "jq": ("-f", "--from-file", "-L"),
 }
 GIT = {"status", "log", "diff", "show", "rev-parse", "ls-files", "ls-tree", "blame", "describe", "shortlog", "rev-list", "cat-file", "merge-base", "name-rev", "grep", "count-objects"}
 
@@ -213,10 +225,29 @@ def make(args):
         some = some or bool(TARGET.match(a))
         if a == "-C":
             next(it, None)
-        elif not re.match(r"^(-j\d*|-s|-k|-n|--no-print-directory|\d+)\Z", a) and (not TARGET.match(a) or RISKY.search(a) or HEAVY.search(a) or DEED.search(a)):
+        elif not re.match(r"^(-j\d*|-s|-k|-n|--no-print-directory|\d+)\Z", a) and (not TARGET.match(a) or does(a)):
             raise No("I do not know what %s does" % a)
     if not some:
         raise No("I do not know what that does")
+
+
+PART = re.compile(r"^@?[\w-]+(/[\w-]+)*\Z")
+
+
+def npm(args):
+    """Before "--", the options are its own: in which part of the project the script is."""
+    end = args.index("--") if "--" in args else len(args)
+    own, i = [], 0
+    while i < end:
+        a, _, value = args[i].partition("=")
+        if a in ("-w", "--workspace"):
+            i += not value
+            if not PART.match(value or (args[i] if i < end else "")):
+                raise No("I do not know that part of the project")
+        elif args[i] not in ("--workspaces", "--if-present"):
+            own.append(args[i])
+        i += 1
+    package(own + list(args[end:]))
 
 
 def package(args):
@@ -229,10 +260,12 @@ def package(args):
     if not args or not (args[0] == "t" or TARGET.match(args[0])) or "." in args[0]:          # build.ts is a file: bun would run it
         raise No("I do not know what that script does")
     simple(args[:1])
-    if HEAVY.search(args[0]) or DEED.search(args[0]):
+    if does(args[0]):
         raise No("I do not know what that script does")
-    program("--watch --watchAll --no-watch --ci --coverage --no-coverage --runInBand --run --verbose --bail --passWithNoTests --workspaces --if-present --workspace= -w= -t= --testNamePattern= --grep= --filter=",
-            words=simple if re.match(r"lint|vet|type-?check|compile|build", args[0]) else tests)(args[1:])
+    # Which program the script starts is not known, and to some of them an option here is a switch: then the word after it is a file to run.
+    sought = r"[^./\\]*"
+    program("--watch --watchAll --no-watch --ci --coverage --no-coverage --runInBand --run --verbose --bail --passWithNoTests -w= -t= --testNamePattern= --grep= --filter=",
+            words=simple if re.match(r"lint|vet|type-?check|compile|build", args[0]) else named, through=True, w=r"\d+%?", t=sought, testNamePattern=sought, grep=sought, filter=r"[@\w-]*")(args[1:])
 
 
 def python(args):
@@ -258,7 +291,7 @@ def maven(args):
 
 def gradle(args):
     def words(some):
-        if not some or any(not re.match(r"^:?([\w-]+:)*(test|build|check|lint|assemble|compile|bundle)(?![a-z])\w*\Z", a) or RISKY.search(a) or HEAVY.search(a) or DEED.search(a) for a in some):
+        if not some or any(not re.match(r"^:?([\w-]+:)*(test|build|check|lint|assemble|compile|bundle)(?![a-z])\w*\Z", a) or does(a) for a in some):
             raise No("I do not know what that does")
     program("-q --quiet --offline --stacktrace --no-daemon --info --continue --parallel --console= --tests= --warning-mode=", words=words)(args)
 
@@ -292,7 +325,7 @@ def npx(args):
 def node(args):
     def words(some):
         simple(some)
-        if any(not re.search(r"(^|[/._-])(tests?|spec|__tests__)([/._-]|$)", a) for a in some):
+        if any(vague(a) or not re.search(r"(^|[/._-])(tests?|spec|__tests__)([/._-]|$)", a) for a in some):
             raise No("I cannot tell what that program does")
     if args in (["--version"], ["-v"]) or args[:1] == ["--check"] and len(args) > 1 and not flags(args[1:]):
         return
@@ -317,10 +350,25 @@ def nextest(args):
 
 COMMON = "--version -q --quiet -v --verbose --color --no-color "
 FORMAT = "[a-z]+(-[a-z]+)*"            # a name, not the path of a program to load
+LINTED = "stylish|json|json-with-metadata|html|compact|unix|visualstudio|junit|tap|checkstyle|jslint-xml|codeframe|table"
 CARGO = program(COMMON + "--release --workspace --all --all-targets --all-features --no-default-features --lib --bins --tests --examples --locked --offline --frozen --no-run --no-fail-fast --nocapture --ignored --include-ignored --exact "
                 "--show-output --duplicates -d --features= -p= --package= --bin= --test= --example= --exclude= -j= --jobs= --test-threads= --message-format= --skip= --depth= -i= --invert= -D= -W= -A=",
-                first=("build", "test", "check", "clippy", "nextest", "tree"))
+                first=("build", "test", "check", "clippy", "nextest", "tree"), through=True)
 TESTS = re.compile(r"(^|[/._-])(tests?|specs?|__tests__|e2e|conftest)([/._-]|$)|[a-z0-9](Tests?|Spec)(\.\w+)?$")
+
+
+def vague(a):
+    """Whether a pattern could name something else than tests: src/*, but not tests/test_*.py"""
+    name = a.split("::")[0]
+    return bool(re.search(r"[*?\[]", name)) and not any(TESTS.search(re.sub(r"\*+|\?|\[[^\]]*\]", x, name.rstrip("/").split("/")[-1])) for x in ("_", "x"))
+
+
+def named(args):
+    """Only what is named like tests: a word such as src/ship could be the file src/ship.js."""
+    simple(args)
+    for a in args:
+        if vague(a) or not TESTS.search(a):
+            raise No("%s does not look like a test" % a)
 
 
 def tests(args):
@@ -328,25 +376,29 @@ def tests(args):
     simple(args)
     for a in args:
         name = a.split("::")[0]
-        if "." in name.rstrip("/").split("/")[-1].strip(".") and not TESTS.search(name):
+        if vague(a) or "." in name.rstrip("/").split("/")[-1].strip(".") and not TESTS.search(name):
             raise No("%s does not look like a test" % a)
 
 
 def modules(args):
     """unittest takes names of modules, and imports each of them."""
     simple(args)
-    if args[:1] == ["discover"]:
-        args = [a for a in args[1:] if "." in a.strip("./")]
+    if args[:1] == ["discover"]:                            # a folder (a name that is none would be imported), a pattern, and where the project begins
+        if len(args) > 4 or args[1:2] and not re.match("(%s)\\Z" % PLACE, args[1]) or args[2:3] and not re.match("(%s)\\Z" % NAMED, args[2]):
+            raise No("I cannot tell which files that runs")
+        return
     for a in args:
         if not TESTS.search(a):
             raise No("%s does not look like a test" % a)
 
 
+NAMED = r"[\w*?]*(test|spec)[\w*?.]*"
+PLACE = r"\.|[\w./-]*/|([\w./-]*[/._-])?(tests?|specs?|e2e|__tests__)([/._-][\w./-]*)?"
 PYTEST = program(COMMON + "-x -s -l --lf --last-failed --ff --failed-first --nf --exitfirst --showlocals --co --collect-only --no-header --no-summary --disable-warnings --no-cov --stepwise --sw --strict-markers --strict-config "
                  "-ra -rA -rf -rs -rx -rfE -rN -k= -m= -n= -p= --maxfail= --tb= --durations= --durations-min= --timeout= --dist= --cov= --cov-report= --capture= --import-mode= --ignore= --deselect=", p="no:[a-z]+", cov_report="term|term-missing", words=tests)
 MODULE = {
     "pytest": PYTEST,
-    "unittest": program("-q -v -b -f -c --quiet --verbose --buffer --failfast --catch --locals -k= -s= -t= -p= --durations=", words=modules, p=r"[\w*?]*(test|spec)[\w*?.]*"),
+    "unittest": program("-q -v -b -f -c --quiet --verbose --buffer --failfast --catch --locals -k= -s= -t= -p= --durations=", words=modules, p=NAMED, s=PLACE),
     "mypy": program(COMMON + "--strict --ignore-missing-imports --show-error-codes --pretty --no-error-summary --no-incremental --namespace-packages --explicit-package-bases --check-untyped-defs --exclude= -p= -m= --package= --module= --python-version="),
     "flake8": program(COMMON + "--count --statistics --show-source --max-line-length= --max-complexity= --select= --ignore= --extend-ignore= --exclude= -j="),
     "ruff": program(COMMON + "--no-fix --no-cache --statistics --preview --show-files --select= --ignore= --extend-select= --extend-ignore= --exclude= --line-length= --target-version= --output-format=", first=("check",)),
@@ -356,18 +408,18 @@ MODULE = {
 
 
 PROGRAM = {
-    "git": git, "sed": sed, "find": find, "make": make, "gmake": make, "npm": package, "pnpm": package, "yarn": package, "bun": package, "python": python, "python3": python,
+    "git": git, "sed": sed, "find": find, "make": make, "gmake": make, "npm": npm, "pnpm": package, "yarn": package, "bun": package, "python": python, "python3": python,
     "mvn": maven, "./mvnw": maven, "gradle": gradle, "./gradlew": gradle, "go": go, "npx": npx, "node": node, "xcodebuild": xcode, "cargo": nextest, "tsc": typescript,
     **{k: MODULE[k] for k in ("pytest", "mypy", "flake8", "ruff", "black")},
     "swift": program("-v -q --verbose --quiet --parallel --enable-code-coverage --list-tests -c= --configuration= --filter= --skip= --product= --target= -j= --jobs=", first=("build", "test")),
-    "eslint": program(COMMON + "--no-eslintrc --no-cache --no-error-on-unmatched-pattern --report-unused-disable-directives --ext= --max-warnings= --ignore-pattern= -f= --format=", f=FORMAT, format=FORMAT),
+    "eslint": program(COMMON + "--no-eslintrc --no-cache --no-error-on-unmatched-pattern --report-unused-disable-directives --ext= --max-warnings= --ignore-pattern= -f= --format=", f=LINTED, format=LINTED),
     "prettier": program(COMMON + "--check -c -l --list-different --no-config --ignore-unknown -u --no-error-on-unmatched-pattern --log-level= --loglevel= --parser=", need=("--check",), parser=FORMAT),
-    "shellcheck": program("-x -a --version -s= --shell= -S= --severity= -e= --exclude= -f= --format= --color=", f=FORMAT, format=FORMAT),
+    "shellcheck": program("-x -a --version -s= --shell= -S= --severity= -e= --exclude= -f= --format= --color==", f=FORMAT, format=FORMAT),
     "jest": program(COMMON + "--ci --runInBand -i --coverage --no-coverage --silent --bail -b --passWithNoTests --no-cache --watch --watchAll --no-watch --listTests --onlyChanged --detectOpenHandles --forceExit "
                     "-t= --testNamePattern= --testPathPattern= --testPathPatterns= --maxWorkers= -w= --selectProjects="),
-    "vitest": program(COMMON + "--coverage --silent --passWithNoTests -t= --testNamePattern= --bail= --retry= --project= --reporter=", first=("run",), reporter=FORMAT),
+    "vitest": program(COMMON + "--coverage --silent --passWithNoTests -t= --testNamePattern= --bail= --retry= --project= --reporter=", first=("run",), reporter="default|basic|verbose|dot|tree|json|tap|tap-flat|junit|html|minimal|github-actions|hanging-process"),
     "ctest": program("--output-on-failure -V -VV -Q -N --verbose --quiet --show-only --progress --rerun-failed --stop-on-failure --version -R= --tests-regex= -E= --exclude-regex= -L= -LE= -C= --build-config= -j= --parallel= --timeout= --test-dir="),
-    "phpunit": program(COMMON + "--testdox --stop-on-failure --stop-on-error --no-coverage --no-progress --list-tests --colors= --filter= --testsuite= --group= --exclude-group=", words=tests),
+    "phpunit": program(COMMON + "--testdox --stop-on-failure --stop-on-error --no-coverage --no-progress --list-tests --colors== --filter= --testsuite= --group= --exclude-group=", words=named),
     "rspec": program(COMMON + "--fail-fast --backtrace -b --dry-run --profile -f= --format= -e= --example= -t= --tag= --order= --seed=", f="p|progress|d|documentation|j|json", format="p|progress|d|documentation|j|json", words=tests),
     "dotnet": program(COMMON.replace("-v --verbose", "-v= --verbosity=") + "--no-restore --no-build --nologo --list-tests -c= --configuration= -f= --framework= --filter=", first=("build", "test")),
 }
@@ -441,6 +493,8 @@ def one(words, folder):
         none(args, *READ[name])
         if name == "jq" and re.search(r"(?i)\benv\b|input_filename", " ".join(args)):
             raise No("it reads the environment")
+        if name == "jq" and re.search(r"(?<![.\w\"])(import|include)\b", " ".join(args)):
+            raise No("it reads a file that it names itself")
     elif name in PROGRAM:
         PROGRAM[name](args)
     else:
@@ -464,6 +518,10 @@ def heard(command, folder=""):
         name, args = words[0], words[1:]
         if any(getattr(a, "glob", False) for a in args):
             return False, "it names files with a pattern"
+        if not all(a.isascii() for a in args):
+            return False, "I cannot read all of it aloud"
+        if name == "xcodebuild" and any(does(args[i + 1]) for i, a in enumerate(args[:-1]) if a in ("-scheme", "-target", "-testPlan")):
+            return False, "I do not know what that scheme does"
         if name in ("cd", "git") and (name == "cd" or "-C" in args) or name in ("make", "gmake") and "-C" in args:
             return False, "it runs in another folder"
         if name in ("make", "gmake", "npm", "pnpm", "yarn", "bun", "gradle", "./gradlew"):

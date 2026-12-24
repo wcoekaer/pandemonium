@@ -13,7 +13,7 @@ from cryptography.hazmat.primitives.asymmetric import ec, ed25519, padding, rsa
 from pandemonium import config, hub
 from pandemonium.auth import HOURS, Gate, Slow
 from pandemonium.outside import No, Outside, b64, public
-from pandemonium.web import COOKIE, Console, Few, Memory
+from pandemonium.web import COOKIE, Console, Few, Memory, takes
 
 HERE = "https://console.example.org"
 
@@ -385,3 +385,86 @@ def test_strangers_do_not_fill_the_log():
     log.warning("no %d", 10)
     log.warning("no %d", 11)
     assert said == ["no 0", "no 1", "no 2", "(7 lines like this were left out) no 10", "no 11"]
+
+
+def full(*_):
+    raise OSError(28, "No space left on device")
+
+
+def test_a_full_disk_keeps_nobody_in(tmp_path, monkeypatch):
+    async def work(s):
+        phone, me = Phone(), {"kind": "computer", "name": "Laptop", "id": "l"}
+        x = known(s.door, phone)
+        await sign_in(s, phone)
+        async with s.page() as ws:
+            await ws.ask("ping")
+            with monkeypatch.context() as m:
+                m.setattr("pandemonium.outside.keep", full)
+                m.setattr(s.gate, "save", full)
+                with pytest.raises(OSError):
+                    await s.console.do({"do": "pass_remove", "passkey": x["id"]}, me)
+                while not (await ws.receive(timeout=5)).type.name.startswith("CLOS"):
+                    pass
+                assert (await sign_in(s, phone))[0] == 401 and s.gate.list() == [] and s.door.set["keys"] == []
+        assert Outside(s.door.path, HERE).set["keys"]                   # that is still in the file ...
+        s.door.again()
+        assert not Outside(s.door.path, HERE).set["keys"]               # ... until there is room again
+    site(tmp_path, work)
+
+
+def test_a_full_disk_lets_nobody_new_in_and_does_not_lock_you_out(tmp_path, monkeypatch):
+    o, _ = door(tmp_path)
+    phone, other = Phone(), Phone()
+    known(o, phone)
+    t = token(o)
+    monkeypatch.setattr("pandemonium.outside.keep", full)
+    with pytest.raises(OSError):
+        o.add(other.make(o.options(t), t), "192.0.2.1")
+    assert len(o.set["keys"]) == 1
+    phone.count = 7
+    assert o.enter(phone.use(o.options()), "192.0.2.1")["count"] == 7 and o.unsaved
+    monkeypatch.undo()
+    o.again()
+    assert not o.unsaved and Outside(o.path, HERE).set["keys"][0]["count"] == 7
+
+
+def test_what_counts_at_once():
+    assert all(takes(d) for d in ({"do": "pass_remove"}, {"do": "sign_off"}, {"do": "door_shut", "shut": True}, {"do": "pass_open", "on": False}))
+    assert not any(takes(d) for d in ({"do": "door_shut", "shut": False}, {"do": "pass_open", "on": True}, {"do": "pass_invite"}, {"do": ["x"]}, {}))
+
+
+@pytest.mark.skipif(os.getuid() == 0, reason="root reads everything")
+def test_a_file_that_cannot_be_read_now_is_not_written_over(tmp_path):
+    o, _ = door(tmp_path)
+    known(o, Phone())
+    before = o.path.read_bytes()
+    o.path.chmod(0)
+    o = Outside(o.path, HERE)
+    assert o.closed and o.get()["keys"] == []
+    for change in (lambda: o.turn(True), lambda: o.lock(True), o.again):
+        with pytest.raises(OSError):
+            change()
+    o.path.chmod(0o600)
+    assert o.path.read_bytes() == before
+    o.again()
+    assert len(o.set["keys"]) == 1 and o.closed                         # you had closed it meanwhile
+    o.turn(True)
+    assert len(Outside(o.path, HERE).set["keys"]) == 1 and not Outside(o.path, HERE).closed
+
+
+def test_the_page_at_home_hears_that_the_disk_is_full(tmp_path, monkeypatch):
+    async def work(s):
+        x = known(s.door, Phone())
+        async with s.http.ws_connect(s.home + "/ws", headers={"Cookie": "%s=%s" % (COOKIE, s.gate.add("Laptop")), "Origin": s.home.replace("http://", "https://")}) as ws:
+            async def ask(**d):
+                await ws.send_json(dict(d, id=9))
+                while True:
+                    m = await ws.receive_json(timeout=5)
+                    if m.get("re") == 9:
+                        return m
+            monkeypatch.setattr("pandemonium.outside.keep", full)
+            assert "It counts for now" in (await ask(do="door_shut", shut=True))["error"] and s.door.closed
+            assert "It counts for now" in (await ask(do="pass_remove", passkey=x["id"]))["error"] and s.door.set["keys"] == []
+            got = (await ask(do="door_shut", shut=False))["error"]
+            assert "could not be written down" in got and "counts" not in got and s.door.closed
+    site(tmp_path, work)

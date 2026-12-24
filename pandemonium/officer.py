@@ -33,6 +33,8 @@ def limits(s):
     labels = [str(o.get("label") or "") for o in q["options"]]
     if q.get("cut"):
         return False, "Not all of it is on its screen."
+    if q.get("odd"):
+        return False, "It is yours, because git would take a folder there for a repository of its own."
     if q.get("what") == "command":
         ok, why = harmless(q["command"], s.get("cwd") or "")
         if ok and "Yes" not in labels:

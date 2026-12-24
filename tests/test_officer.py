@@ -75,7 +75,7 @@ def test_answers_by_the_rules_and_writes_it_down(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("q, why", [
-    (ask("rm -rf build"), "rm is not on the list"), (ask("git push"), "git push"), (ask(what="", command=None), "always yours"), (ask(cut=True), "Not all of it"),
+    (ask("rm -rf build"), "rm is not on the list"), (ask("git push"), "git push"), (ask(what="", command=None), "always yours"), (ask(cut=True), "Not all of it"), (ask("git status", odd=True), "repository of its own"),
     (ask(labels=("Yes, and don't ask again", "No")), "no plain yes"), (ask(what="question", question="Deploy now?", labels=("Yes", "No")), "deploy"),
     (ask(what="question", question="Which way?", labels=("Fast", "Delete the old table")), "delet"), (ask(what="question", question="Which?", options=[{"label": "A", "detail": "", "checked": False}]), "several answers"),
 ])

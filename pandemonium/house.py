@@ -14,7 +14,7 @@ import re
 import secrets
 import time
 
-from .aloud import name, wakes
+from .aloud import name, safe, wakes
 from .harmless import heard
 from .hub import Trouble
 from .officer import limits
@@ -46,6 +46,8 @@ def may_yes(s):
         return False, "it runs in a plain terminal"
     if (s.get("ask") or {}).get("what") == "question":
         return False, "it wants more than a yes or a no"
+    if (s.get("ask") or {}).get("odd"):
+        return False, "git would take a folder there for a repository of its own"
     if not q:
         return False, "it changes a file" if re.match(r"Do you want to (make this edit|create|overwrite)", str((s.get("ask") or {}).get("question"))) else "it is not a command that I know in full"
     ok, why = limits(s)
@@ -88,9 +90,9 @@ def sentence(s, place):
     if wakes(" ".join(str(q.get(k) or "") for k in ("command", "title", "body", "question"))):
         return "%s asks something that I do not read aloud." % who
     if q.get("what") == "command":
-        return "%s wants to run: %s" % (who, clean(q.get("command"), ALOUD + 1))
+        return safe("%s wants to run: %s" % (who, clean(q.get("command"), ALOUD + 1)))
     said = ". ".join(clean(x, 160).rstrip(".") for x in (q.get("title"), q.get("body"), q.get("question")) if x)
-    return "%s asks: %s" % (who, said or "something")
+    return safe("%s asks: %s" % (who, said or "something"))
 
 
 class House(Part):
@@ -138,11 +140,18 @@ class House(Part):
                 del self.given[old]
             ident = secrets.token_urlsafe(16)
             self.given[ident] = {"key": key, "at": now, "machine": s["machine"], "session": s["id"], "mark": mark(s)}
-            out["question"] = {"id": ident, "text": sentence(s, s["place"]), "yes": ok, "why": "" if ok else "A yes to that needs the screen, because %s." % why}
+            out["question"] = {"id": ident, "text": sentence(s, s["place"]), "yes": ok, "why": "" if ok else safe("A yes to that needs the screen, because %s." % why)}
         return out
 
     async def do(self, d, device):
         """One request of the key `device`. Refusals are sentences to read aloud as well."""
+        try:
+            got = await self.carry_out(d, device)
+        except Trouble as e:
+            raise Trouble(safe(str(e)))
+        return dict(got, text=safe(got["text"]))
+
+    async def carry_out(self, d, device):
         if d.get("do") == "answer":
             return await self.answer(d, device)
         if d.get("do") == "door" and isinstance(d.get("shut"), bool):

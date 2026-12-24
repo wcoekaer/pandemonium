@@ -21,7 +21,7 @@ LONG, MOST = 3600, 100              # seconds it lasts; answers in that time
 def open_(s):
     """The question of a session, when it is a command that can be answered now."""
     q = s.get("ask") or {}
-    return q if s.get("state") == "asks" and q.get("id") and q.get("ready") and s.get("write") and q.get("what") == "command" and q.get("command") and not q.get("cut") else None
+    return q if s.get("state") == "asks" and q.get("id") and q.get("ready") and s.get("write") and q.get("what") == "command" and q.get("command") and not q.get("cut") and not q.get("odd") else None
 
 
 def yes(q):

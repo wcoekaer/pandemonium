@@ -4,8 +4,15 @@ import asyncio
 import json
 import logging
 import os
+import unicodedata
 
 log = logging.getLogger("pandemonium")
+
+
+def quoted(text, most=80):
+    """A name or a line that somebody else chose, for a text that an agent reads: in quotes that it cannot end, and on one line."""
+    text = " ".join("".join(" " if unicodedata.category(c)[0] in "CZ" else c for c in str(text or "") if c not in "\"“”„‟«»").split())
+    return "“%s”" % (text if len(text) <= most else text[:most - 1].rstrip() + "…")
 
 
 def between(now, a, b):

@@ -14,6 +14,7 @@ import pytest
 
 from pandemonium.agent.claude import Reader, Sessions
 from pandemonium.agent.codex import Codex
+from pandemonium.agent.main import Agent
 from pandemonium.agent.machine import OURS, Machine, flag
 from pandemonium.agent.mux import Mux, Pasted, Refused
 from pandemonium.revive import Revive
@@ -158,7 +159,7 @@ def test_a_start_that_fails_says_why(tmp_path):
         await until(m, lambda: not m.sessions)
         with pytest.raises(Refused, match="does not exist"):
             await m.start("claude", shop + "/nowhere")
-        for more in ({"mode": "bypassPermissions"}, {"mode": "x"}, {"model": "--dangerously-skip-permissions"}):
+        for more in ({"mode": "bypassPermissions"}, {"mode": "x"}, {"model": "--dangerously-skip-permissions"}, {"model": "opus --dangerously-skip-permissions"}, {"model": "opus\n"}):
             with pytest.raises(Refused, match="no such"):
                 await m.start("claude", shop, **more)
     machine(tmp_path, "--bad", work)
@@ -312,6 +313,8 @@ def test_going_back_searching_and_pictures(tmp_path):
         found = await m.search(["otter", "pet"])
         assert found["full"] and [(x["id"], x["count"], x["hits"][-1]["who"]) for x in found["found"]] == [(sid, 2, "you")]
         assert (await m.search(["otter", "zebra"]))["found"] == []
+        hits = [(await Agent(m, None).do(dict({"do": "search", "words": ["otter"]}, **more)))["found"][0]["hits"][0] for more in ({}, {"wide": True})]
+        assert "wide" not in hits[0] and "Otter" in hits[1]["wide"]                  # what is around it, so that a secret there is seen as one
         path = m.paste(__import__("base64").b64encode(b"\x89PNG" + b"\0" * 20))
         assert os.stat(path).st_mode & 0o77 == 0 and m.pasted("../../" + os.path.basename(path)) == path
         with pytest.raises(Refused, match="Only PNG"):

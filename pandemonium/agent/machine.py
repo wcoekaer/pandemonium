@@ -400,6 +400,10 @@ class Machine:
             if not old or old[0] != s["state"]:
                 self.since[s["id"]] = old = (s["state"], now if old else s.get("since") or now)
             s["since"] = old[1]
+        for s in out.values():
+            q = s.get("ask") or {}
+            if q.get("what") == "command" and T.pretends(q.get("into") or s["cwd"], q.get("command") or ""):
+                q["odd"] = True
         self.sessions = out
         self.trail.keep(set(out))
         self.claude.forget(set(registry) | {h["id"] for s in out.values() for h in s["helpers"]} | self.watched)
@@ -812,7 +816,7 @@ class Machine:
 
     async def start(self, tool, cwd, words="", model="", mode="", title="", resume="", extra=(), profile="", tools=None, how=None, file=""):
         """Starts a session, or opens a closed one again. Returns its id."""
-        if mode and mode != "all" and mode not in MODES and mode not in KNOWN or str(model).startswith("-"):
+        if mode and mode != "all" and mode not in MODES and mode not in KNOWN or model and not re.match(r"^\w[\w.:/@\[\]-]*\Z", str(model)):
             raise Refused("There are no such rules for a session, or no such model.")
         cwd = os.path.expanduser(cwd or "~")
         if tool == "codex":

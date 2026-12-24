@@ -10,7 +10,7 @@ import time
 
 from .hub import Trouble
 from .hush import mask
-from .parts import Part, entries
+from .parts import Part, entries, quoted
 
 log = logging.getLogger("pandemonium")
 NAME = {"claude": "Claude", "codex": "Codex"}
@@ -164,13 +164,13 @@ class Handover(Part):
         except Trouble:
             r = None
         if r and not r.get("trouble"):
-            names = [n for n, _ in r["names"][:20]]
-            out.append("The folder: branch %s, %s, %s." % (r["branch"], "%d file%s not committed (%s)" % (r["files"], "" if r["files"] == 1 else "s", ", ".join(names) + (" and more" if r["files"] > len(names) else "")) if r["files"] else "everything is committed",
+            names = [quoted(n) for n, _ in r["names"][:20]]
+            out.append("The folder: branch %s, %s, %s." % (quoted(r["branch"]), "%d file%s not committed (%s)" % (r["files"], "" if r["files"] == 1 else "s", ", ".join(names) + (" and more" if r["files"] > len(names) else "")) if r["files"] else "everything is committed",
                                                          "%d commit%s not pushed" % (r["commits"], "" if r["commits"] == 1 else "s") if r["commits"] else "nothing to push" if r["remote"] else "no server to push to"))
             seen = next((o for m in self.ends.all()["machines"] if m["id"] == x.id for o in m["repos"] if o["cwd"] == r["repo"]), None) if self.ends else None
             t = (seen or {}).get("tests")
             if t:
-                out.append("The last tests %s: %s%s" % ({"failed": "failed", "passed": "passed"}.get(t["state"], "ended, but it is not known how"), t["command"], " (%s)" % t["said"] if t["said"] else ""))
+                out.append("The last tests %s: %s%s" % ({"failed": "failed", "passed": "passed"}.get(t["state"], "ended, but it is not known how"), quoted(t["command"], 200), ", and their output says " + quoted(t["said"], 140) if t["said"] else ""))
         if not out:
             raise Trouble("There is nothing in this conversation yet.")
         return "\n\n".join(out) + "\n\nLook at the state of the work first, for example with git status and git diff. If the goal is not clear from this, ask before you change anything."

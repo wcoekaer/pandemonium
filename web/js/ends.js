@@ -6,13 +6,13 @@ import { open, shut, close, launch } from './panels.js';
 const soft = 'color:var(--soft)', many = (n, one, more = one + 's') => `${n} ${n === 1 ? one : more}`, old = t => ago(Math.max(0, A.now() - t)).replace('now', 'less than a minute');
 export const TESTS = { failed: 'failed', passed: 'passed', unknown: 'ended, but it is not known how' };
 // The name of a file is chosen by whoever made it: one line, not too long, and in quotes.
-const named = n => `“${String(n).replace(/[\p{C}\p{Z}\s]+/gu, ' ').slice(0, 80)}”`;
+const named = (n, most = 80) => `“${String(n).replace(/["“”„‟«»]/g, '').replace(/[\p{C}\p{Z}\s]+/gu, ' ').slice(0, most)}”`;
 const list = (title, rows, more = 0) => h('details', null, h('summary', null, title), h('ul', null, rows.map(([a, b]) => h('li', null, a, b && h('small', null, b)))), more > 0 && h('p', { class: 'none' }, `And ${more} more.`));
 
 // What a new session is asked first. You see it, and can change it, before anything starts.
 export function words(r) {
-  const what = [r.files && `${many(r.files, 'file')} ${r.files === 1 ? 'is' : 'are'} not committed (${r.names.slice(0, 8).map(n => named(n[0])).join(', ')}${r.files > 8 ? ' and more' : ''})`, r.commits && `${many(r.commits, 'commit')} on ${r.branch} ${r.commits === 1 ? 'is' : 'are'} not pushed`, ...r.branches.map(([n, c]) => `the branch ${named(n)} has ${many(c, 'commit')} that ${c === 1 ? 'is' : 'are'} only here`)].filter(Boolean);
-  return `In this folder something was left behind: ${what.join('; ') || 'the last tests failed'}.${r.tests?.state === 'failed' ? ` The last tests failed (${r.tests.command}${r.tests.said ? ': ' + r.tests.said : ''}).` : ''} Look at it, and tell me in a few sentences what it is, whether it is finished, and what you suggest. Do not commit, push, change or throw away anything before I say so.`;
+  const what = [r.files && `${many(r.files, 'file')} ${r.files === 1 ? 'is' : 'are'} not committed (${r.names.slice(0, 8).map(n => named(n[0])).join(', ')}${r.files > 8 ? ' and more' : ''})`, r.commits && `${many(r.commits, 'commit')} on ${named(r.branch)} ${r.commits === 1 ? 'is' : 'are'} not pushed`, ...r.branches.map(([n, c]) => `the branch ${named(n)} has ${many(c, 'commit')} that ${c === 1 ? 'is' : 'are'} only here`)].filter(Boolean);
+  return `In this folder something was left behind: ${what.join('; ') || 'the last tests failed'}.${r.tests?.state === 'failed' ? ` The last tests failed: ${named(r.tests.command, 200)}${r.tests.said ? ', and their output says ' + named(r.tests.said, 140) : ''}.` : ''} Look at it, and tell me in a few sentences what it is, whether it is finished, and what you suggest. Do not commit, push, change or throw away anything before I say so.`;
 }
 const past = (r, w) => A.by.get(r.machine + '/' + w.id) || { helpers: [], ask: null, write: true, model: '', context: 0, state: 'closed', say: '', machine: r.machine, id: w.id, key: r.machine + '/' + w.id, tool: w.tool, title: w.title || 'A session', project: r.project, folder: r.folder, cwd: r.cwd, last: w.at };
 

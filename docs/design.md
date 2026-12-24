@@ -66,7 +66,7 @@ It would have failed if it lost a session, answered the wrong question, or gave 
   it was made at, lasts 12 hours, and cannot make passkeys or keys through the console. That is a hurdle, not a wall: whoever is signed in can run commands as you,
   so a stolen session is as bad as somebody at your keyboard. Closing the door ends all sessions from outside at once.
 - **The door has two bolts.** `open` is the setting, `shut` the one for a hurry. It is open only when `open` is exactly true and `shut` exactly false, so a damaged file means
-  closed, until you open the door at home. It remembers who shut it: a voice lifts only what a voice has shut. Opening is written down first and counts after that; shutting counts
+  closed, until you open the door at home; one that cannot be read right now is not written over. Taking a passkey away works like shutting, a new one counts only when it is written down. It remembers who shut it: a voice lifts only what a voice has shut. Opening is written down first and counts after that; shutting counts
   at once, and is written down again later when the disk was full. While it is shut, devices outside get no notifications, except the warning that it was shut. `Outside.closed` is asked for each request, again after a request body has arrived (a slow sign-in must not slip through), and for each open connection. Shutting
   cuts off everyone even when the disk is full. Only a device at home can open it.
 - **Switching accounts** is always your click, through the tools' own login.
@@ -150,7 +150,10 @@ code, not in the prompt: it only sees questions where every command is on a list
 that lasts longer than this once, and it never touches trust questions, sign-ins, secrets, pushes, deployments, deletions or other machines.
 
 - `harmless.py` is a list of what is allowed, word by word and option by option, not of what is forbidden. What it does not understand completely is not harmless:
-  test runners have options that upload results or write them over any file.
+  test runners have options that upload results or write them over any file. A pattern such as `src/*` counts only where any file would do, and the name of a task is read
+  word by word, also in `buildAndShip`.
+- Git takes any folder with the right files in it for a repository, and its settings name programs that git starts. So the agent program looks at the folders in a command with
+  `git` (`pretends` in `agent/text.py`); when one of them only looks like a repository, the question is yours.
 - The exact command comes from the program, not from the screen, which wraps and cuts it. Codex sends it. Claude writes it into its transcript only after the
   answer, so sessions started here get a hook (`--settings`, next to your own hooks) that writes each request into a private file and answers nothing. The
   question on the screen must be exactly that command and its description; if two requests would look the same, it is yours.
@@ -233,7 +236,8 @@ stands in the line that Pandemonium writes above each message, never in the text
   - The id of a question is random, belongs to the key it was given to, and ends after three minutes or one answer. Behind it stands what was read aloud (`mark`): session, process,
     folder, question, options and command. All of it is compared again, and the test for a yes repeated, right before the answer; the machine then compares the screen once more.
   - Forty times yes in an hour is the most. Each answer is written down as said by voice.
-  - What agents write is spoken by one machine and heard by others. `aloud.py` finds wake words however they are spelled; such a text is not read. The name of a session is cut
+  - What agents write is spoken by one machine and heard by others. `aloud.py` finds wake words however they are spelled; such a text is not read. The
+    finished sentence is checked, not only its parts, and a letter of which we do not know the sound counts as one too many. The name of a session is cut
     to a few words without punctuation, and one that sounds like our own sentences is left out.
   - A new question is read aloud once it is known what it is about, or after eight seconds, because the hook and the screen do not arrive at the same moment.
 - *Night shift* (`night.py`): a rule starts a mission, never a loose session, so its worst case is spent budget. That is limited by the hours, the number of missions
@@ -248,7 +252,9 @@ transcripts (30 seconds, and goes on where it stopped the next time), one asks g
 the agent program.
 
 - A repository can carry programs that git starts: filters, fsmonitor, hooks, signature checks, lazy fetches. All are switched off, and git writes no index. A repository
-  with a filter whose name cannot be switched off, or not even be read as text, is not looked at.
+  with a filter whose name cannot be switched off, or not even be read as text, is not looked at. Its settings are read before git reads them: when they include another file,
+  or lead to a folder that macOS protects, it is not looked at either.
+- A transcript that uses up the time without coming to an end is left out from then on, so that the others get their turn, and the page says that something is missing.
 - At most 40 repositories in one look; those that had to wait come first the next time, and what was seen of the others stays. When a program breaks off, that is reported as
   trouble, never as "everything is tidy".
 - Commands and outputs are cut before patterns search them, so that an endless line does not use up the time of all others.
@@ -269,6 +275,7 @@ waits for your click. The options of a running Claude are read only up to its na
 
 `handover.py` asks the agent in its own session when that is idle and its account has at least 3 % left, and waits four minutes. An answer counts only if it follows our request. Otherwise the text is
 put together without a model. The text of an agent is a draft for you and starts nothing. What looks like a secret is masked in both.
+Names of files, branches and commands, and the last line of a test, stand in quotes that they cannot end (`quoted` in `parts.py`), because any agent can choose them.
 
 ### Shared memory
 
