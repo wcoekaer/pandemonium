@@ -332,3 +332,4 @@ html:not([data-theme=scifi]) #sky{animation:none}
 @font-face{font-family:Shrikhand;font-weight:400;font-display:swap;src:url(fonts/themes/shrikhand-400.woff2) format("woff2")}
 @font-face{font-family:"Vast Shadow";font-weight:400;font-display:swap;src:url(fonts/themes/vast-shadow-400.woff2) format("woff2")}
 @font-face{font-family:Aldrich;font-weight:400;font-display:swap;src:url(fonts/themes/aldrich-400.woff2) format("woff2")}
+@font-face{font-family:"Jacques Francois Shadow";font-weight:400;font-display:swap;src:url(fonts/themes/jacques-francois-shadow-400.woff2) format("woff2")}
