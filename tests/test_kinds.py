@@ -84,7 +84,7 @@ def test_never(command):
 
 
 def test_what_only_looks_needs_no_kind():
-    assert "first officer" in no("git status") and "first officer" in no("grep -rn total src | head")
+    assert "first officer" in no("git status") and "first officer" in no("grep -rn total src --include=*.py | head")
 
 
 def test_a_folder_of_its_own():

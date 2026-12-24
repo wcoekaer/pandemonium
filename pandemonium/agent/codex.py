@@ -471,7 +471,7 @@ class Codex:
         self.left.change(tid)
         if tid not in self.threads:
             config, only = self.extra(tid)
-            got = await self.ask("thread/resume", dict({"threadId": tid, "excludeTurns": True}, **await self.limits_of(mode, config, only)), 60)
+            got = await self.ask("thread/resume", dict({"threadId": tid, "excludeTurns": True}, **await self.limits_of(mode, config, only, tid=tid)), 60)
             t = Thread(got["thread"])
             t.settings(got)
             t.joined = True
@@ -479,11 +479,13 @@ class Codex:
             await self.fill(t)
         return self.threads[tid]
 
-    async def limits_of(self, mode, config, only):
+    async def limits_of(self, mode, config, only, cwd="", tid=""):
         """Rules and settings for a thread. One that may only read gets no other tools than ours: neither your own servers nor apps and plugins, which know nothing of the sandbox."""
         if only:
             try:
-                others = (await self.ask("config/read", {"includeLayers": False}))["config"].get("mcp_servers") or {}
+                # Servers of the repository are only named when Codex knows the folder.
+                cwd = cwd or (await self.ask("thread/read", {"threadId": tid, "includeTurns": False}))["thread"]["cwd"]
+                others = (await self.ask("config/read", {"includeLayers": False, "cwd": cwd}))["config"].get("mcp_servers") or {}
             except (KeyError, AttributeError, TypeError):
                 raise Refused("Codex does not say which tools it has, so it cannot be kept from using them.")
             ours = (config or {}).get("mcp_servers") or {}
@@ -494,7 +496,7 @@ class Codex:
         cwd = os.path.expanduser(cwd)
         if not os.path.isdir(cwd):
             raise Refused("The folder %s does not exist." % cwd)
-        p = dict({"cwd": cwd}, **await self.limits_of(mode, config, only))
+        p = dict({"cwd": cwd}, **await self.limits_of(mode, config, only, cwd))
         if model:
             p["model"] = model
         return self.add(await self.ask("thread/start", p, 60))
@@ -519,7 +521,7 @@ class Codex:
             if not cursor:
                 break
         e = entry(found["item"], T.ms(found.get("startedAtMs") or found.get("completedAtMs"))) or {}
-        new = self.add(await self.ask("thread/fork", dict({"threadId": tid, "lastTurnId": before, "excludeTurns": True}, **(await self.limits_of("look", config, True) if config else {})), 60), False) if before else None
+        new = self.add(await self.ask("thread/fork", dict({"threadId": tid, "lastTurnId": before, "excludeTurns": True}, **(await self.limits_of("look", config, True, tid=tid) if config else {})), 60), False) if before else None
         if new:
             await self.fill(self.threads[new])
         return new, e.get("text") or "", e.get("at") or 0

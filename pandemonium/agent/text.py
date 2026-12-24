@@ -32,7 +32,7 @@ def line(text, most=160):
     """One line, short, without Markdown signs."""
     text = MARKUP.sub(" ", str(text or "")[:20000])
     text = re.sub(r"\[([^\][]{1,500})\]\([^)(]{0,2000}\)", r"\1", text)
-    text = " ".join(re.sub(r"[*`]+", "", re.sub(r"^\s*(?:[-•]|#+)\s+", "", text, flags=re.M)).split())
+    text = " ".join(re.sub(r"[*`]+", "", re.sub(r"^[ \t]*(?:[-•]|#+)[ \t]+", "", text, flags=re.M)).split())
     return text if len(text) <= most else text[:most - 1].rsplit(" ", 1)[0].rstrip(",.;: ") + "…"
 
 
@@ -100,15 +100,15 @@ class Words(list):
 
 def split(command):
     """The simple commands in a line, each a list of words. Raises No for everything that needs a real shell to understand."""
-    out, words, now, glob, i = [], Words(), None, False, 0
+    out, words, now, glob, quoted, i = [], Words(), None, False, False, 0
 
     def end():
-        nonlocal now, glob
+        nonlocal now, glob, quoted
         if now is not None:
             w = Word(now)
             w.glob = glob
             words.append(w)
-        now, glob = None, False
+        now, glob, quoted = None, False, False
     while i < len(command):
         c = command[i]
         if c in " \t":
@@ -119,7 +119,7 @@ def split(command):
             j = command.find("'", i + 1)
             if j < 0:
                 raise No("a quote stays open")
-            now, i = (now or "") + command[i + 1:j], j
+            now, quoted, i = (now or "") + command[i + 1:j], True, j
         elif c == '"':
             j, text = i + 1, ""
             while True:
@@ -137,13 +137,13 @@ def split(command):
                         raise No("it has an unusual character")
                 text += d
                 j += 1
-            now, i = (now or "") + text, j
+            now, quoted, i = (now or "") + text, True, j
         elif c == "\\":
             d = command[i + 1:i + 2]
             if not d or d not in ".()*?[]|+ '\"&;/":
                 raise No("it has an unusual character")
             now, i = (now or "") + d, i + 1
-        elif (now is None or now in ("1", "2")) and QUIET.match(command, i - len(now or "")):
+        elif (now is None or now in ("1", "2") and not quoted) and QUIET.match(command, i - len(now or "")):
             m = QUIET.match(command, i - len(now or ""))
             now, i = None, m.end() - 1
         elif c in "&|;":
@@ -204,6 +204,13 @@ def fake(p):
 
 
 def pretends(cwd, command):
+    try:
+        return pretends_(cwd, command)
+    except ValueError:                  # half a character, or one that no path can have
+        return "git" in command
+
+
+def pretends_(cwd, command):
     """Whether git, started by this command, would take a plain folder for a repository of its own. Any agent can write such a folder,
     and the settings in it name programs that git starts. Yes also when nobody can say in which folder git would run."""
     at, some = {cwd or "/"}, "git" in command

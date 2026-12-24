@@ -74,7 +74,11 @@ def sane(ident, p):
         return False
     if not all(isinstance(p.get(k), str) for k in ("machine", "session", "by", "tool", "profile", "title", "project", "cwd", "goal", "words", "error")) or not all(type(p.get(k)) in (int, float) for k in ("at", "over", "quiet")):
         return False
+    if not all(type(p.get(k)) is bool for k in ("alone", "closed")) or p.get("form") is not None and not isinstance(p["form"], dict):
+        return False
     r = p.get("route")
+    if r is not None and not (isinstance(r, dict) and isinstance(r.get("ways"), list) and all(isinstance(w, dict) and isinstance(w.get("steps"), list) and isinstance(w.get("places"), list) for w in r["ways"])):
+        return False
     if r is not None and not (isinstance(r, dict) and isinstance(r.get("ways"), list) and type(r.get("take")) is int and 1 <= r["take"] <= len(r["ways"]) and all(isinstance(w, dict) and {"title", "steps", "places", "risk", "check"} <= set(w) for w in r["ways"])):
         return False
     return p["state"] != "back" or r is not None
@@ -114,7 +118,7 @@ class Pathfinder(Part):
         d = load(path, {})
         self.send_, self.floor = d.get("send") is True, d["floor"] if type(d.get("floor")) is int and ENOUGH <= d["floor"] <= 90 else 40
         self.all = {k: p for k, p in d["all"].items() if sane(k, p)} if isinstance(d.get("all"), dict) else {}
-        self.alone = [t for t in d.get("alone") or [] if isinstance(t, (int, float))]            # when some went by themselves
+        self.alone = [t for t in d.get("alone") if isinstance(t, (int, float))] if isinstance(d.get("alone"), list) else []            # when some went by themselves
         self.tried = {k: t for k, t in d["tried"].items() if type(t) in (int, float)} if isinstance(d.get("tried"), dict) else {}                         # circles for which one went by itself, or could not
         self.jobs = {}
         for p in self.all.values():
@@ -164,7 +168,7 @@ class Pathfinder(Part):
                 raise Trouble("This session is not open.")
             if (x.id, s["id"]) in self.scouts():
                 raise Trouble("That is a pathfinder itself.")
-            old = next((p for p in self.all.values() if (p["machine"], p["session"]) == (x.id, s["id"]) and p["state"] in ("goes", "back")), None)
+            old = next((p for p in self.all.values() if (p["machine"], p["session"]) == (x.id, s["id"]) and p["state"] in ("goes", "back") and not p.get("gone")), None)
             if old:
                 raise Trouble("A pathfinder is on its way already." if old["state"] == "goes" else "There is a route already. Read it, or put it away first.")
         else:

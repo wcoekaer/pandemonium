@@ -57,7 +57,7 @@ GUARD = r'''"""Lets only git diff, log, show and status through, when no shell c
 import json,re,sys
 try: c=json.load(sys.stdin)["tool_input"]["command"].strip(" ")
 except Exception: c=""
-if re.match(r"git (?:diff|log|show|status)(?: +[\w@.,:/%+-][\w@.,:/%+~^=-]*)*\Z",c) and " --ou" not in c: sys.exit(0)
+if re.match(r"git (?:diff|log|show|status)(?: +[\w@.,:/%+-][\w@.,:/%+~^=-]*)*\Z",c) and not re.search(" --(?:ou|no-i)",c): sys.exit(0)
 sys.exit("Only git diff, log, show and status run here, written plainly: one command, without quotes, patterns, pipes or redirects. Read files with your other tools.")
 '''
 ONLY = ["--setting-sources", "", "--strict-mcp-config", "--tools", "Bash,Read,Grep,Glob"]        # none of your own rules, tools and hooks: they may allow more

@@ -310,11 +310,13 @@ def test_a_thread_that_only_reads_has_no_other_tools():
         await c.start("/", None, "all", ours, True)
         got = [p for m, p in s.heard if m == "thread/start"][-1]
         assert (got["config"], got["sandbox"], got["approvalPolicy"]) == (want, "read-only", "never")
+        assert [p["cwd"] for m, p in s.heard if m == "config/read"] == ["/"]      # with the folder, or it does not name the servers of the repository
         c.extra = lambda tid: (ours, True)
         c.threads.pop(TID, None)
         await c.open(TID, "all")
         got = [p for m, p in s.heard if m == "thread/resume"][-1]
         assert (got["config"], got["sandbox"], got["approvalPolicy"]) == (want, "read-only", "never")
+        assert [p["cwd"] for m, p in s.heard if m == "config/read"][-1] == s.thread["cwd"]
         s.config = None                                             # it does not say what it has: then it does not start
         with pytest.raises(Refused, match="which tools"):
             await c.start("/", None, "look", ours, True)
