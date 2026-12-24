@@ -21,6 +21,7 @@ GONE = 3600                     # seconds that a hushed finding may be away with
 SLACK = 120                     # a case that begins later than this after the last sight of a hushed one is another case. All kinds need longer than that to be found
 KINDS = ("circles", "stopped", "silent", "left", "waits", "crowd", "full")          # the most telling first
 SHOWN = ("key", "kind", "machine", "session", "title", "project", "since", "words", "proof", "button", "to", "resets", "other", "same")
+WALK, DAY = 2, 10               # nudges by itself on one walk, and in a day
 GO_ON = "You had not finished when you stopped. Go on where you left off. If you need a decision or cannot go on, say so in a sentence."
 BY_CLICK, BY_ITSELF = "The user pressed a button to send it.", "The user has set that a session which stopped halfway gets this message once."
 
@@ -54,7 +55,7 @@ class Patrol(Part):
         d = load(path, {})
         self.on = d.get("nudge") is True
         self.hushed = {k: v for k, v in (d.get("hushed") or {}).items() if isinstance(v, dict) and all(isinstance(v.get(n), t) for n, t in (("what", str), ("last", int), ("at", int)))} if isinstance(d.get("hushed"), dict) else {}      # key -> {what, last: until when it was seen, at: when that was looked at}
-        self.nudged = d.get("nudged") if isinstance(d.get("nudged"), dict) else {}        # "machine/session" -> when patrol nudged it by itself
+        self.nudged = {k: at for k, at in d["nudged"].items() if type(at) in (int, float)} if isinstance(d.get("nudged"), dict) else {}        # "machine/session" -> when patrol nudged it by itself
         self.all, self.saved, self.count, self.fulls = [], clock(), len(self.hushed), {}       # fulls: "machine/session" -> since when its context is full
 
     def save(self):
@@ -83,7 +84,7 @@ class Patrol(Part):
 
     def finding(self, x, s, kind, since, words, proof="", **more):
         return dict({"key": "%s/%s|%s" % (x.id, s["id"], kind), "kind": kind, "machine": x.id, "session": s["id"], "title": s["title"], "project": project(self.hub.config["projects"], s["repo"], s["folder"]), "since": int(since),
-                     "words": words, "proof": mask(proof)[:300], "what": "", "last": int(since), "state": s["state"], "button": "open"}, **more)
+                     "words": words, "proof": mask(proof)[:300], "what": "", "last": int(since), "state": s["state"], "turn": s["since"], "button": "open"}, **more)
 
     def about(self, x, s, now, fulls):
         """What is wrong with one session: (kind, since when, a sentence, the evidence, more). `what` and `last` tell one case from another."""
@@ -96,12 +97,12 @@ class Patrol(Part):
         loop = trail.get("loop")
         if loop and state in ("working", "command", "asks"):
             words = "The same error came %d times, from different commands." if loop["what"] == "error" else "The same command failed %d times."
-            yield "circles", loop["since"], words % loop["count"], "%s: %s" % (loop["title"], loop["say"]), {"button": "path", "what": loop["mark"], "last": int(loop["last"])}
+            yield "circles", loop["since"], words % loop["count"], "%s: %s" % (mask(loop["title"])[:120], mask(loop["say"])[:170]), {"button": "path", "what": loop["mark"], "last": int(loop["last"])}
         wrong = trail.get("wrong")
         if state in ("turn", "failed") and (wrong or state == "failed") and STOPPED <= idle < OLD:
             yield self.stopped_at(x, s, wrong or {"what": "error", "say": s["say"], "at": 0}, now)
         left = trail.get("left")
-        if left and state == "turn" and not s.get("asks_you") and s.get("mode") != "plan" and IDLE <= idle < OLD:
+        if left and state == "turn" and not any(now - h["at"] < IDLE for h in s.get("helpers") or []) and not s.get("asks_you") and s.get("mode") != "plan" and IDLE <= idle < OLD:
             words = "It ended its turn, although it had said that it goes on." if left["why"] == "said" else "Its last tests failed, and it did not say so."
             yield "left", s["since"], words, s["say"], {"button": "nudge" if s["write"] else "open"}
         if s.get("context") and state != "failed" and 100 * s["context"] / window(s) >= FULL:
@@ -154,7 +155,7 @@ class Patrol(Part):
     def still(self, f):
         """A finding is a minute old at most, but a session that went on meanwhile is not stuck."""
         s = self.hub.session(f["machine"], f["session"])
-        return bool(s) and s["state"] == f["state"]
+        return bool(s) and s["state"] == f["state"] and s["since"] == f["turn"]
 
     def quiet(self, f):
         """Whether you said that this is not a problem, and it is still the same case."""
@@ -200,8 +201,12 @@ class Patrol(Part):
         for key in [k for k, at in self.nudged.items() if now - at > 30 * 86400]:
             del self.nudged[key]
         if self.on:
-            for f in self.found():
-                await self.by_itself(f, now)
+            some = [f for f in self.found() if f["kind"] == "left"]
+            for f in some:
+                if sum(at == int(now) for at in self.nudged.values()) >= WALK or sum(now - at < 86400 for at in self.nudged.values()) >= DAY:
+                    break                                       # many at once say that patrol is wrong, not they
+                if self.still(f):                               # sending takes a while, and meanwhile it may have gone on
+                    await self.by_itself(f, now)
         if self.hushed and now - self.saved > GONE / 4 or len(self.hushed) != self.count:
             self.save()
         if before != [(f["key"], f["since"], f["words"]) for f in self.all]:

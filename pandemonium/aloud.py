@@ -15,7 +15,7 @@ def spelled(*letters):
     return GAP.join(letters)
 
 
-HEY = "(?:(?:hey|hay|hei|hi|ok|okay|okey)" + GAP + ")"
+HEY = "(?:(?:%s)%s)" % ("|".join((spelled("h+", "[ae]+", "[yi]+"), spelled("h+", "i+"), spelled("o+", "k+"), spelled("o+", "k+", "[ae]+", "y+"), spelled("o+", "c+", "a+", "y+"))), GAP)
 WAKE = re.compile("siri|alexa|(?<![a-z])(?:%s)(?![a-z])" % "|".join((
     spelled("s", "i+", "r+", "i+"), "[sc][iye]+r+(?:[iy]e?|ee|ey)", HEY + "(?:s[iyeu]|c[iye])[iye]*r+(?:[iy]e?|ee|ey)", HEY + spelled("g", "o+", "o*", "g+", "[aeou]?", "l+", "e?"),
     spelled("[ae]", "l+", "[ei]", "(?:x+|c?k" + GAP + "s)", "a"))))
@@ -41,4 +41,4 @@ def safe(text):
 def name(title):
     """What a session is called, for the ear. An agent chooses that name, so it must not sound like a sentence of ours, or like an order."""
     title = " ".join(re.sub(r"[^\w\s'-]+", " ", str(title or "")).split()[:10])[:60].strip()
-    return "A session" if not title or wakes(title) or re.search(r"(?i)\b(wants? to|asks?|needs? you|turn (on|off)|has your|doors?|(un)?lock(ed)?|(is|are|was|were) (open|shut|closed)|i do not|please)\b", title) else title
+    return "A session" if not title or wakes(title) or re.search(r"(?i)\b(wants? to|asks?|needs? you|turn (on|off)|has your|doors?|(un)?lock(ed)?|(is|are|was|were) (open|shut|closed)|i do not|please|nobody|nothing|everything|(not )?connected)\b", title) else title

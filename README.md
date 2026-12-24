@@ -36,7 +36,7 @@ The projects, machines and accounts in these pictures are made up.
 
 You need a Mac with Python 3.9 or newer, and [tmux](https://github.com/tmux/tmux) (`brew install tmux`). Xcode's command line
 tools are needed to build the Mac app. Each other machine needs SSH access with a key, Python 3.9 or newer, and tmux for Claude
-Code. Nothing is installed on them.
+Code. Nothing is installed on them. Where `python3` is older, name a newer one for that machine with `python:` in `config.yaml`.
 
 ```bash
 git clone https://github.com/wcoekaer/pandemonium.git
@@ -155,7 +155,7 @@ It would rather say nothing than bother you for nothing, so it misses some. *Not
 is left in folders is in *Loose ends*. A voice hears one short sentence, only about circles and stops, and without a word that an agent wrote.
 
 **A pathfinder** is one agent that goes ahead alone. Send it from what patrol found, from the side of a session, or with *Send a pathfinder first* in a new mission. It is
-the other tool when that one has budget left, it can read and change nothing, it starts no agents, and it is back after 15 minutes at most; then it closes itself. It gets your goal,
+the other tool when that one has budget left, it can read and change nothing (your own rules and tool servers do not count for it), it starts no agents, and it is back after 15 minutes at most; then it closes itself. It gets your goal,
 what was tried and the last errors, and hands in a route: what stands in the way, up to three ways with steps, places in the code, the risk and how to check it, and what it could not
 find out. You read it, change it if you like, and then show it to the stuck session, make a mission of it, or put it away. On the map you see its path, with a flag for each step.
 

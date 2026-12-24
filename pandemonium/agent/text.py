@@ -31,7 +31,7 @@ def load(path):
 def line(text, most=160):
     """One line, short, without Markdown signs."""
     text = MARKUP.sub(" ", str(text or "")[:20000])
-    text = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", text)
+    text = re.sub(r"\[([^\][]{1,500})\]\([^)(]{0,2000}\)", r"\1", text)
     text = " ".join(re.sub(r"[*`]+", "", re.sub(r"^\s*(?:[-•]|#+)\s+", "", text, flags=re.M)).split())
     return text if len(text) <= most else text[:most - 1].rsplit(" ", 1)[0].rstrip(",.;: ") + "…"
 
@@ -83,19 +83,153 @@ def pictures(said):
 REPOS = {}
 
 
+QUIET = re.compile(r"(?:[12]?>&[12]|&>\s*/dev/null|[12]?>\s*/dev/null)(?=$|[\s;|&])")
+
+
+class No(Exception):
+    pass
+
+
+class Word(str):
+    glob = False                        # an unquoted * or ?: the shell puts file names there
+
+
+class Words(list):
+    link = ""                           # what stands before it: && || | or ;
+
+
+def split(command):
+    """The simple commands in a line, each a list of words. Raises No for everything that needs a real shell to understand."""
+    out, words, now, glob, i = [], Words(), None, False, 0
+
+    def end():
+        nonlocal now, glob
+        if now is not None:
+            w = Word(now)
+            w.glob = glob
+            words.append(w)
+        now, glob = None, False
+    while i < len(command):
+        c = command[i]
+        if c in " \t":
+            end()
+        elif command.startswith("\\\n", i):
+            i += 1
+        elif c == "'":
+            j = command.find("'", i + 1)
+            if j < 0:
+                raise No("a quote stays open")
+            now, i = (now or "") + command[i + 1:j], j
+        elif c == '"':
+            j, text = i + 1, ""
+            while True:
+                if j >= len(command):
+                    raise No("a quote stays open")
+                d = command[j]
+                if d == '"':
+                    break
+                if d in "$`":
+                    raise No("it puts in the result of something else")
+                if d == "\\":
+                    j += 1
+                    d = command[j:j + 1] if command[j:j + 1] in ('"', "\\") else "\\" + command[j:j + 1]
+                    if d in ("\\$", "\\`", "\\\n"):
+                        raise No("it has an unusual character")
+                text += d
+                j += 1
+            now, i = (now or "") + text, j
+        elif c == "\\":
+            d = command[i + 1:i + 2]
+            if not d or d not in ".()*?[]|+ '\"&;/":
+                raise No("it has an unusual character")
+            now, i = (now or "") + d, i + 1
+        elif (now is None or now in ("1", "2")) and QUIET.match(command, i - len(now or "")):
+            m = QUIET.match(command, i - len(now or ""))
+            now, i = None, m.end() - 1
+        elif c in "&|;":
+            end()
+            two = command[i:i + 2]
+            if two in ("&&", "||"):
+                i += 1
+            elif c == "&" or two == "|&":
+                raise No("it goes on in the background")
+            out.append(words)
+            words = Words()
+            words.link = two if two in ("&&", "||") else c
+        elif c in "$`<>(){}\n\r#!~^=" and (c not in "#!~^=" or now is None) or ord(c) < 32:
+            raise No("it does more than run a command")
+        else:
+            glob = glob or c in "*?["
+            now = (now or "") + c
+        i += 1
+    end()
+    out.append(words)
+    if out and not out[-1] and command.rstrip().endswith(";"):
+        out.pop()
+    if not out or not all(out):
+        raise No("it is not complete")
+    return out
+
+
+def sound(text):
+    """Text that can be sent and written down. Half a character, as some programs leave it behind, becomes a question mark."""
+    try:
+        text.encode()
+        return text
+    except UnicodeEncodeError:
+        return text.encode("utf-8", "replace").decode()
+
+
+def whole(git):
+    """Whether git accepts this folder as a repository. A .git that is empty or broken it passes over."""
+    try:
+        with open(os.path.join(git, "HEAD"), "rb") as f:
+            head = f.read(200)
+    except OSError:
+        return os.path.islink(os.path.join(git, "HEAD"))
+    return bool(re.match(rb"ref:\s*refs/|[0-9a-f]{40}", head)) and (os.path.isfile(os.path.join(git, "commondir")) or all(os.path.isdir(os.path.join(git, x)) for x in ("objects", "refs")))
+
+
+def fake(p):
+    """Whether git, started in this folder, would take a plain folder for a repository: it or one above it, before a real one comes."""
+    p = os.path.realpath(p)
+    while p.strip("/"):
+        git = os.path.join(p, ".git")
+        if os.path.isfile(git) or whole(git):
+            return False
+        if os.path.lexists(os.path.join(p, "HEAD")) and any(os.path.lexists(os.path.join(p, x)) for x in ("objects", "refs", "commondir", "config")):
+            return True
+        p = os.path.dirname(p)
+    return False
+
+
 def pretends(cwd, command):
     """Whether git, started by this command, would take a plain folder for a repository of its own. Any agent can write such a folder,
-    and the settings in it name programs that git starts."""
-    if "git" not in command:
-        return False
-    at = [os.path.normpath(cwd or "/")]
-    for w in [w for w in re.split(r"[\s;&|'\"]+", command) if w and ".." not in w and not w.startswith(("-", "/", "~"))][:60]:
-        at += [p for p in (os.path.normpath(os.path.join(x, w)) for x in at[:32]) if p not in at and os.path.isdir(p)][:32]
-    for p in at:
-        while p.strip("/") and not os.path.lexists(os.path.join(p, ".git")):
-            if os.path.lexists(os.path.join(p, "HEAD")) and any(os.path.lexists(os.path.join(p, x)) for x in ("objects", "commondir", "config")):
+    and the settings in it name programs that git starts. Yes also when nobody can say in which folder git would run."""
+    at, some = {cwd or "/"}, "git" in command
+    try:
+        lines = split(command.strip())
+    except No:                          # nobody but you answers what is not understood; this is only for the kinds that you allow
+        words = [w for w in re.split(r"[\s;&|'\"]+", command) if w and not w.startswith("-")]
+        return some and (len(words) > 200 or any(fake(p) for p in {os.path.join(cwd or "/", w) for w in words + ["."]} if os.path.isdir(p)))
+    for words in lines:
+        while words and (words[0] == "time" or words[0] == "timeout" and len(words) > 2):
+            words = words[1 if words[0] == "time" else 2:]
+        name, args = words[0] if words else "", list(words[1:])
+        if name == "cd":
+            if len(args) != 1 or getattr(args[0], "glob", False) or args[0].startswith(("-", "+", "~")):
+                at = None
+            elif at is not None:        # it may fail, and then the next command runs where it was
+                at |= {p for p in (os.path.join(x, args[0]) for x in at) if os.path.isdir(p)}
+                at = at if len(at) < 200 else None
+        elif name.split("/")[-1] == "git":
+            here = at
+            while args and args[0] in ("--no-pager", "-C"):
+                if args.pop(0) == "-C":
+                    to = args.pop(0) if args else ""
+                    here = None if here is None or getattr(to, "glob", False) or to.startswith("~") else {os.path.join(x, to) for x in here}
+            if here is None or any(fake(p) for p in here):
                 return True
-            p = os.path.dirname(p)
     return False
 
 

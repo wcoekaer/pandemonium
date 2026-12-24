@@ -463,3 +463,34 @@ def test_settings_that_lead_somewhere_else(tmp_path, change):
         git(r, "config", "core.excludesFile", str(far / "x"))
     Talk(tmp_path, "s1", r).edit(r / "a.py")
     assert "so I do not look" in look(tmp_path)[0]["shop"]["trouble"]
+
+
+@pytest.mark.parametrize("change", ["one line", "after a mark", "late", "link up", "objects", "commondir", "empty"])
+def test_more_ways_to_lead_somewhere_else(tmp_path, change):
+    r, home = repo(tmp_path), tmp_path / "home"
+    far, g = home / "Documents" / "far", r / ".git"
+    far.mkdir(parents=True)
+    if change not in ("one line", "after a mark", "late", "empty") and sys.platform != "darwin":
+        pytest.skip("only there are such places")
+    text = (g / "config").read_text()
+    if change == "one line":
+        (g / "config").write_text(text + "[core] [include]\n\tpath = x\n")
+    elif change == "after a mark":
+        (g / "config").write_text("\ufeff[include]\n\tpath = x\n" + text)
+    elif change == "late":
+        (g / "config").write_text(text + "# " + "x" * 1200000 + "\n[include]\n\tpath = x\n")
+    elif change == "link up":                                           # link/.. is where the link leads, and one up
+        (r / "link").symlink_to(far)
+        git(r, "config", "core.excludesFile", str(r / "link" / ".." / "ignored"))
+    elif change == "objects":
+        os.rename(g / "objects", far / "objects")
+        (g / "objects").symlink_to(far / "objects")
+    elif change == "commondir":
+        (far / "c").write_text(".")
+        (g / "commondir").symlink_to(far / "c")
+    else:
+        (r / "HEAD").write_text("ref: refs/heads/main\n")
+        [(r / x).mkdir() for x in ("objects", "refs")]
+        (g / "HEAD").unlink()
+    Talk(tmp_path, "s1", r).edit(r / "a.py")
+    assert "so I do not look" in look(tmp_path)[0]["shop"]["trouble"]

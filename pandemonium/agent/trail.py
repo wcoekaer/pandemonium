@@ -20,24 +20,33 @@ SPAN = 120                                  # seconds between the first and the 
 PAST = 8                                    # so many other results later, it does something else by now
 EVERY = 5                                   # seconds between two looks at a conversation that grows
 SHOWN = re.compile(r"\s*(?:\d?>&\d|\d?>\s*/dev/null|\|\s*(?:tail|head|cat)\b[^|;&\n]*)\s*\Z")      # how the output is looked at makes no other command
-LOOKS = re.compile(r"(?:e|f|z)?grep|rg|ag|diff|cmp|test|\[\[?|pgrep|which|type|command|ls|lsof|false|expr|stat|git\s+(?:diff|grep|merge-base|show-ref|ls-files|check-ignore)")       # they fail to say no
-WAITS = re.compile(r"\b(?:sleep|until|while|watch|wait|retry|timeout)\b")
+LOOKS = re.compile(r"(?:(?:e|f|z)?grep|rg|ag|diff|cmp|test|\[\[?|pgrep|which|type|command|ls|lsof|false|expr|stat|git\s+(?:diff|grep|merge-base|show-ref|ls-files|check-ignore)|gh\s+(?:pr\s+checks|run\s+(?:view|watch|list))|ssh|scp|ping6?|nc|curl|wget|pg_isready|systemctl\s+(?:is-active|status)|docker\s+(?:ps|inspect)|kubectl\s+(?:get|wait|rollout\s+status))(?![\w-])")       # they fail to say no
+WAITS = re.compile(r"(?:^|[|&;(\n]|\b(?:do|then|else|time)\s)\s*(?:sleep|until|while|watch|wait|retry|timeout)(?![\w./:-])")
 TELLS = re.compile(r"(?i)error|fail|fatal|exception|panic|denied|refused|not found|no such|cannot|can't|unable|undefined|unexpected|invalid|missing|timed out|✗|✕")
 VARIES = [(re.compile(p), "#") for p in (r"0x[0-9a-fA-F]+", r"\b[0-9a-f]{12,}\b", r"\d{4}-\d\d-\d\d[T ]?", r"\b\d{1,2}:\d\d(?::\d\d)?(?:[.,]\d+)?\b", r"\b\d+(?:\.\d+)?\s?(?:ms|s|sec|seconds?|min|minutes?)\b", r"(?i)\b(?:line|pid|port|column|col)[ :=]*\d+", r":\d+(?::\d+)?\b", r"/tmp/\S+|/var/folders/\S+")]
 GOES = re.compile(r"(?:(?:ok(?:ay)?|good|great|right|now|next|then|first|so|and|perfect)[,:.!]?\s+)*(?:let me|i(?:'ll|’ll| will| am going to|'m going to|’m going to))\s+(?:(?:now|next|also|then|just|quickly|first)\s+)*"
                   r"(?:run|re-?run|check|fix|add|update|write|look|start|continue|go on|implement|test|try|build|move|read|change|create|wire|make|do|finish|verify|investigate|search|commit|clean|remove|replace|rename|refactor|see|find|open|apply|set up|install|debug|adjust|handle|use|work|proceed|take|inspect|examine|confirm|edit|rewrite|extend|convert|patch)\b", re.I)
 HEAD = re.compile(r"(?:now|next|then)\b[^.!?]*:\Z", re.I)
-OPEN = re.compile(r"(?i)\b(?:if|when|once|until|unless|whenever|wait|later|after|you|your|tomorrow)\b|\?")
+OPEN = re.compile(r"(?i)\b(?:if|when|once|until|unless|whenever|wait|later|after|you|your|tomorrow|tonight|in (?:an?|a few|half an?|\d+) (?:seconds?|minutes?|hours?|days?)|at \d)\b|\?")
 TOLD = re.compile(r"(?i)\bfail|\bred\b|\bbroken?\b|\berrors?\b|n['’]t pass|not (?:yet )?pass|\?\s*\Z")
 LIMIT = re.compile(r"(?i)(?:usage|weekly|daily|hourly|session|5-hour|rate|spending|credit|opus|sonnet|fable)[ -]limit|hit your\b.{0,30}\blimit|out of (?:credits|usage)|quota")
 
 
 def same(command):
     """A command without what only shows its output differently."""
-    c, before = " ".join(command.split()), None
-    while c != before:
-        before, c = c, SHOWN.sub("", c)
+    c = " ".join(command[:20000].split())
+    for _ in range(4):
+        head, tail = c[:-300], c[-300:]             # only its end is looked at
+        c, before = head + SHOWN.sub("", tail), c
+        if c == before:
+            break
     return c
+
+
+def wider(command, other):
+    """Whether one run of tests covers another: the same program, and each of its words is the beginning of one there. `pytest tests` covers `pytest -x tests/test_a.py`."""
+    a, b = ([w for w in c.split() if not w.startswith("-")] for c in (command, other))
+    return bool(a) and bool(b) and a[0] == b[0] and all(any(w == v or v.startswith(w.rstrip("/") + "/") or v.startswith(w + "::") for v in b) for w in a)
 
 
 def only_looks(command):
@@ -56,7 +65,7 @@ def gist(out):
     core = "\n".join(some)[-2000:]
     for shape, sign in VARIES:
         core = shape.sub(sign, core)
-    return hashlib.sha256(core.encode("utf-8", "replace")).hexdigest()[:12], T.line(some[-1], 160)
+    return hashlib.sha256(core.encode("utf-8", "replace")).hexdigest()[:12], T.line(some[-1], 600)
 
 
 def result(e):
@@ -106,14 +115,16 @@ def walk(entries, error=""):
             if J["RUN"].search(J["bare"](command)):
                 tests = n if bad else None                      # one that nobody can judge is no failure
             if good:
-                runs.pop(command, None)
-                errors = {k: x for k, x in errors.items() if command not in x["who"]}
+                test = bool(J["RUN"].search(J["bare"](command)))
+                over = {c for c in set(runs) | {c for x in errors.values() for c in x["who"]} if c == command or test and wider(command, c)}
+                runs = {c: r for c, r in runs.items() if c not in over}
+                errors = {k: x for k, x in errors.items() if not over & x["who"]}
             if not bad:
                 continue
             core, line = gist(out)
             if not core:
                 continue
-            title = T.line(command, 120)
+            title = T.line(command, 400)          # long: the hub looks for secrets before it cuts
             r = runs.setdefault(command, {"first": at, "count": 0, "by": {}})
             r["by"].setdefault(core, []).append(at)
             r.update(count=r["count"] + 1, last=at, n=n, title=title, say=line)
@@ -129,7 +140,7 @@ def walk(entries, error=""):
     wrong = (said or {}).get("wrong")
     if wrong or error:
         text = error or said["text"]
-        out["wrong"] = {"what": "limit" if LIMIT.search(text) else "error", "say": T.line(text, 160), "at": 0 if error else said.get("at") or 0}
+        out["wrong"] = {"what": "limit" if LIMIT.search(text) else "error", "say": T.line(text, 600), "at": 0 if error else said.get("at") or 0}
     elif said:
         why = "said" if goes_on(said["text"]) else "tests" if tests and n - tests <= PAST and not TOLD.search(said["text"]) else ""
         if why:

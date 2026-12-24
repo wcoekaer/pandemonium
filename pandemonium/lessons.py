@@ -31,7 +31,7 @@ def words(text):
 
 
 def one(text, most):
-    return " ".join(plain(text).split())[:most]
+    return " ".join(plain(str(text)[:20 * most]).split())[:most]
 
 
 class Lessons(Part):

@@ -12,6 +12,7 @@ from cryptography.hazmat.primitives.asymmetric import ec, ed25519, padding, rsa
 
 from pandemonium import config, hub
 from pandemonium.auth import HOURS, Gate, Slow
+from pandemonium.hub import Trouble
 from pandemonium.outside import No, Outside, b64, public
 from pandemonium.web import COOKIE, Console, Few, Memory, takes
 
@@ -468,3 +469,30 @@ def test_the_page_at_home_hears_that_the_disk_is_full(tmp_path, monkeypatch):
             got = (await ask(do="door_shut", shut=False))["error"]
             assert "could not be written down" in got and "counts" not in got and s.door.closed
     site(tmp_path, work)
+
+
+def test_nothing_is_lost_when_there_is_no_room_for_a_copy(tmp_path, monkeypatch):
+    o, _ = door(tmp_path)
+    known(o, Phone())
+    o.path.write_text(o.path.read_text()[:-20])                         # damaged
+    before = o.path.read_bytes()
+    with monkeypatch.context() as m:
+        m.setattr("pandemonium.outside.os.open", full)
+        o = Outside(o.path, HERE)
+    with pytest.raises(OSError):
+        o.turn(True)
+    with pytest.raises(Trouble, match="cannot be read now"):
+        o.remove("anything")
+    assert o.path.read_bytes() == before and o.closed
+
+
+def test_a_full_disk_does_not_use_up_the_invitation(tmp_path, monkeypatch):
+    o, _ = door(tmp_path)
+    phone, t = Phone(), token(o)
+    with monkeypatch.context() as m:
+        m.setattr("pandemonium.outside.keep", full)
+        with pytest.raises(OSError):
+            o.add(phone.make(o.options(t), t), "192.0.2.1")
+    assert o.add(phone.make(o.options(t), t), "192.0.2.1")["name"]
+    with pytest.raises(No):
+        o.add(Phone().make(o.options(), t), "192.0.2.1")

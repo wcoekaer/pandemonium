@@ -57,7 +57,7 @@ class Link:
     def command(self, size):
         if not self.spec.get("ssh"):
             return [sys.executable, "-u", "-c", START % size]
-        return self.ssh() + ["exec python3 -u -c " + shlex.quote(START % size)]
+        return self.ssh() + ["exec %s -u -c " % self.spec["python"] + shlex.quote(START % size)]
 
     async def run(self):
         wait = 2

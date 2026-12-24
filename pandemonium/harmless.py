@@ -7,103 +7,19 @@ a command that is not understood completely, word for word, is not harmless.
 import os
 import re
 
-SECRET = re.compile(r"(?i)\.env\b|\.(pem|key|p12|pfx|jks|kdbx?|keystore|ppk|asc|gpg)\b|id_(rsa|dsa|ecdsa|ed25519)|credential|secret|passw|token|\.(ssh|aws|oci|gnupg|kube|docker|netrc|npmrc|pypirc|pgpass|claude|codex)\b|wallet|keychain|auth\.json|shadow|private")
-RISKY = re.compile(r"(?i)deploy|publi|releas|push|upload|install|clean|prod|reset|drop|migrat|delet|remov|seed|destroy|sign|notar|archive|exec|send|mail")
+from .agent.text import No, split
+
+SECRET = re.compile(r"(?i)\.env|\.(pem|key|p12|pfx|jks|kdbx?|keystore|ppk|asc|gpg)\b|id_(rsa|dsa|ecdsa|ed25519)|credential|secret|passw|token|\.(ssh|aws|oci|gnupg|kube|docker|netrc|npmrc|pypirc|pgpass|claude|codex)\b|wallet|keychain|auth\.json|shadow|private")
+RISKY = re.compile(r"(?i)deploy|testflight|(?<![a-z0-9])s3(?![a-z0-9])|publi|releas|push|upload|install|clean|prod|reset|drop|migrat|delet|remov|seed|destroy|sign|notar|archive|exec|send|mail")
 # More of these, for the names of scripts and tasks: "test-and-flush" starts well.
 HEAVY = re.compile(r"(?i)sudo|force|overwrit|\bdrop|wipe|purge|erase|restart|shutdown|rollback|rollout|uninstall|nuke|flush|truncat|kill|apply|(?<![a-z])ship(?![a-z])|go-?live|(?<![a-z])live(?![a-z])|start|stop|(?<!a)sync|(?<!pre)(?<!suf)fix(?!ture)|write|update|upgrade|(?<!in)format|://")
 # And these, which say what a task does rather than what it looks at.
 DEED = re.compile(r"(?i)submit|creat|teardown|tear-down|(?<![a-z])(down|up|rm|pay|post|tag|store|copy|move|save)(?![a-z])|promot|commit|check-?in(?![a-z])|provision|approv|merg|restor|import|export|notif|charg")
 # Which files a pattern may name when their contents are shown: code. What else it could find, nobody sees in the command.
 CODE = re.compile(r"\.(py|js|mjs|cjs|ts|tsx|jsx|go|rs|java|kt|kts|swift|c|h|cc|cpp|hpp|m|mm|cs|rb|php|css|scss|html|vue|svelte|md|rst|sql|proto|gradle)\Z")
-QUIET = re.compile(r"(?:[12]?>&[12]|&>\s*/dev/null|[12]?>\s*/dev/null)(?=$|[\s;|&])")
 TARGET = re.compile(r"^(test|tests|check|lint|build|all|compile|typecheck|type-check|unit|vet|verify|coverage)([-_:.][A-Za-z0-9]+)*\Z")
-JOINED = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")          # buildAndShip
+JOINED = re.compile(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")          # buildAndShip, buildIOSShip
 PLAIN = re.compile(r"^-{0,2}[\w@%+=:,./\[\]*-]*\Z")
-
-
-class No(Exception):
-    pass
-
-
-class Word(str):
-    glob = False                        # an unquoted * or ?: the shell puts file names there
-
-
-class Words(list):
-    link = ""                           # what stands before it: && || | or ;
-
-
-def split(command):
-    """The simple commands in a line, each a list of words. Raises No for everything that needs a real shell to understand."""
-    out, words, now, glob, i = [], Words(), None, False, 0
-
-    def end():
-        nonlocal now, glob
-        if now is not None:
-            w = Word(now)
-            w.glob = glob
-            words.append(w)
-        now, glob = None, False
-    while i < len(command):
-        c = command[i]
-        if c in " \t":
-            end()
-        elif command.startswith("\\\n", i):
-            i += 1
-        elif c == "'":
-            j = command.find("'", i + 1)
-            if j < 0:
-                raise No("a quote stays open")
-            now, i = (now or "") + command[i + 1:j], j
-        elif c == '"':
-            j, text = i + 1, ""
-            while True:
-                if j >= len(command):
-                    raise No("a quote stays open")
-                d = command[j]
-                if d == '"':
-                    break
-                if d in "$`":
-                    raise No("it puts in the result of something else")
-                if d == "\\":
-                    j += 1
-                    d = command[j:j + 1] if command[j:j + 1] in ('"', "\\") else "\\" + command[j:j + 1]
-                    if d in ("\\$", "\\`", "\\\n"):
-                        raise No("it has an unusual character")
-                text += d
-                j += 1
-            now, i = (now or "") + text, j
-        elif c == "\\":
-            d = command[i + 1:i + 2]
-            if not d or d not in ".()*?[]|+ '\"&;/":
-                raise No("it has an unusual character")
-            now, i = (now or "") + d, i + 1
-        elif (now is None or now in ("1", "2")) and QUIET.match(command, i - len(now or "")):
-            m = QUIET.match(command, i - len(now or ""))
-            now, i = None, m.end() - 1
-        elif c in "&|;":
-            end()
-            two = command[i:i + 2]
-            if two in ("&&", "||"):
-                i += 1
-            elif c == "&" or two == "|&":
-                raise No("it goes on in the background")
-            out.append(words)
-            words = Words()
-            words.link = two if two in ("&&", "||") else c
-        elif c in "$`<>(){}\n\r#!~^=" and (c not in "#!~^=" or now is None) or ord(c) < 32:
-            raise No("it does more than run a command")
-        else:
-            glob = glob or c in "*?["
-            now = (now or "") + c
-        i += 1
-    end()
-    out.append(words)
-    if out and not out[-1] and command.rstrip().endswith(";"):
-        out.pop()
-    if not out or not all(out):
-        raise No("it is not complete")
-    return out
 
 
 def does(name):
@@ -343,7 +259,7 @@ def typescript(args):
 
 
 def nextest(args):
-    if args[:1] == ["nextest"] and args[1:2] not in (["run"], ["list"]):
+    if "nextest" in rest(args) and (args[0] != "nextest" or args[1:2] not in (["run"], ["list"])):
         raise No("I only know nextest run and list")
     CARGO(args)
 
@@ -428,6 +344,26 @@ SHOWS = GREP + ("cat", "nl", "head", "tail", "cut", "diff", "comm", "tac", "rev"
 SEEK = re.compile(r"^(-[rRnilwoIHhsEFvcquSUNaz]+|-[ABCm]\d*|--(include|exclude|exclude-dir|glob|type|color|line-number|ignore-case|count|files-with-matches|hidden|no-heading|word-regexp|fixed-strings|heading)(=.*)?|-[gt])\Z")
 
 
+FILES = re.compile(r"^--(include|exclude|exclude-dir)=[\w*.-]+\Z")
+
+
+def wide(name, args):
+    """A search through folders shows what is in files that nobody has named, and some hold passwords. So it has to say that it means code, or
+    show only names. rg leaves out hidden files, unless it is told not to."""
+    if name == "rg":
+        if any(a.startswith(("--hidden", "--no-ignore", "--unrestricted", "--iglob")) or re.match(r"^-\w*[u.]", a) for a in args):
+            raise No("it looks into hidden files")
+        given = [b if "=" not in a else a.split("=", 1)[1] for a, b in zip(args, list(args[1:]) + [""]) if a.split("=")[0] in ("-g", "--glob")]
+        if any(not g.startswith("!") and not CODE.search(g) for g in given):
+            raise No("I cannot tell which files it shows")
+    elif any(re.match(r"^-\w*[rR]|^--(recursive|dereference-r)", a) for a in args) and not any(re.match(r"^-[a-zA-Z]*[lLcq]", a) for a in args):
+        given = [b if "=" not in a else a.split("=", 1)[1] for a, b in zip(args, list(args[1:]) + [""]) if a.split("=")[0] == "--include"]
+        left = [a for a in args if not a.startswith("-")]
+        clear = len(left) > 1 and re.search(r"\w{3}", left[0]) and not any(a.strip("./") == "" or a.startswith("/") for a in left[1:])        # a word, in a folder below
+        if not (given and all(CODE.search(g) for g in given) or clear and not given):
+            raise No("it shows what is in files that it does not name")
+
+
 def date(args):
     if any(not a.startswith("+") and a != "-u" for a in args):
         raise No("date can set the clock")
@@ -461,6 +397,8 @@ def one(words, folder):
         raise No("a file name could be taken for an option")
     for a in args:
         if getattr(a, "glob", False):
+            if name in GREP and FILES.match(a):         # whatever it is replaced by is again such an option
+                continue
             if name == "uniq" or a.startswith("-") or re.search(r"(^|/)\.[^/]*[*?\[]", a) or re.search(r"[*?\[]", a) and name in SHOWS and not CODE.search(a):
                 raise No("I cannot tell which files %s is" % a)
     if name == "command" and args[:1] == ["-v"] and len(args) == 2:
@@ -478,6 +416,8 @@ def one(words, folder):
         if text.startswith("/") and text != "/dev/null" and i != sought:
             if not folder or not (os.path.normpath(text) + "/").startswith(os.path.normpath(folder) + "/"):
                 raise No("%s is outside its folder" % a)
+    if name in GREP:
+        wide(name, args)
     if name == "cd":
         cd(args)
     elif name == "date":
@@ -520,6 +460,8 @@ def heard(command, folder=""):
             return False, "it names files with a pattern"
         if not all(a.isascii() for a in args):
             return False, "I cannot read all of it aloud"
+        if name in ("echo", "printf") and len(" ".join(args).split()) > 3:
+            return False, "it only says something, and that could be taken for my words"
         if name == "xcodebuild" and any(does(args[i + 1]) for i, a in enumerate(args[:-1]) if a in ("-scheme", "-target", "-testPlan")):
             return False, "I do not know what that scheme does"
         if name in ("cd", "git") and (name == "cd" or "-C" in args) or name in ("make", "gmake") and "-C" in args:

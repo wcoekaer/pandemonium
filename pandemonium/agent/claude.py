@@ -363,6 +363,18 @@ class Sessions:
         for name, root in self.roots.items():
             self.projects.setdefault(os.path.realpath(os.path.join(root, "projects")), name)
 
+    def denied(self, name, cwd):
+        """What your settings forbid. A session that starts without them has to keep to that all the same."""
+        at, out = os.path.realpath(os.path.expanduser(cwd)), []
+        folders = [self.roots.get(name) or os.path.join(self.home, ".claude")]
+        while at.strip("/") and at != self.home:
+            folders.append(os.path.join(at, ".claude"))
+            at = os.path.dirname(at)
+        for path in (os.path.join(f, n) for f in folders for n in ("settings.json", "settings.local.json")):
+            rules = T.load(path).get("permissions")
+            out += [r for r in (rules.get("deny") if isinstance(rules, dict) and isinstance(rules.get("deny"), list) else ()) if isinstance(r, str) and r and not r.startswith("-")]
+        return list(dict.fromkeys(out))
+
     def has(self, name, sid):
         """Can this profile open that conversation? They usually share them."""
         path = self.path(sid)

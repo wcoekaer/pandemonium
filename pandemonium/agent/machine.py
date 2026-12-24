@@ -20,7 +20,7 @@ from . import text as T
 from .claude import Sessions
 from .code import Code, picture
 from .codex import Codex
-from .desk import Desk
+from .desk import ONLY, Desk, reads
 from .ends import Ends
 from .mux import Mux, Pasted, Refused
 from .shell import Shell
@@ -354,8 +354,9 @@ class Machine:
         raise Refused("Codex is not running on this machine." if not c.profile else "Codex did not start for the profile %s." % c.profile)
 
     def extra(self, tid):
+        """The settings a Codex thread needs whenever it is opened, and whether it may only read."""
         name, d = self.desk.of(tid)
-        return self.desk.codex(name) if name else None
+        return self.desk.codex(name) if name else None, reads(d.get("how"))
 
     async def add_profile(self, tool, name):
         if tool not in ("claude", "codex"):
@@ -721,13 +722,19 @@ class Machine:
 
     async def fork(self, sid, ident, copy="", mode="", profile=""):
         """A new session that knows the conversation before the message `ident`. With `copy`, in a copy of the code as it was then."""
-        ident = str(ident).split(":")[0] if self.kind(sid) == "claude" else str(ident)
+        ident, kept = str(ident).split(":")[0] if self.kind(sid) == "claude" else str(ident), self.desk.of(sid)[1]
+        limited = reads(kept.get("how"))                # what may only read has no copy that may do more
         if self.kind(sid) == "codex":
             c = await self.keeper(sid)
             cwd = (self.sessions.get(sid) or await self.about(sid, "codex") or {}).get("cwd") or "~"
-            new, said, at = await c.branch(sid, ident)
             if copy:
                 raise Refused("A copy of the code is only possible for Claude sessions.")
+            ticket = self.desk.ticket(kept["tools"], kept["how"]) if limited else None
+            new, said, at = await c.branch(sid, ident, self.desk.codex(ticket) if ticket else None)
+            if ticket and new:
+                self.desk.bind(ticket, new)
+            if limited and not new:
+                raise Refused("There is nothing before that message.")
             return {"session": new or await c.start(cwd, mode=mode), "text": T.pictures(said)[0]}
         path = self.claude.path(sid)
         if not path:
@@ -749,7 +756,7 @@ class Machine:
         if some:
             with open(file, "a") as f:
                 f.write(json.dumps({"type": "custom-title", "customTitle": title, "sessionId": new}, separators=(",", ":")) + "\n")
-        return {"session": await self.start("claude", cwd, mode=mode, title=title, resume=new if some else "", profile=profile, file=file if some else ""), "text": "" if T.passed_on(said) else T.pictures(said)[0]}
+        return {"session": await self.start("claude", cwd, mode=mode, title=title, resume=new if some else "", profile=profile, file=file if some else "", **({"tools": kept["tools"], "how": kept["how"]} if limited else {})), "text": "" if T.passed_on(said) else T.pictures(said)[0]}
 
     async def deliver(self, sid):
         """Sends the first message of a new session as soon as it can take one."""
@@ -822,7 +829,8 @@ class Machine:
         if tool == "codex":
             c = await self.ready(profile)
             ticket = self.desk.ticket(tools, how) if tools else None
-            sid = await c.start(cwd, model, mode, self.desk.codex(ticket) if ticket else None)
+            only = reads(how)
+            sid = await c.start(cwd, model, "look" if only else mode, self.desk.codex(ticket) if ticket else None, only)
             if ticket:
                 self.desk.bind(ticket, sid)
             if title:
@@ -843,7 +851,9 @@ class Machine:
         elif tools:
             ticket = self.desk.ticket(tools, how)
             self.desk.bind(ticket, sid)
-        command = [program] + (["--resume", file or resume] if resume else ["--session-id", sid])
+        only = reads(how)
+        mode = "look" if only else mode                 # also when you open it again: its limits stay
+        command = [program] + (["--resume", file or resume] if resume else ["--session-id", sid]) + (ONLY if only else [])
         if model:
             command += ["--model", model]
         if mode == "all":
@@ -853,9 +863,9 @@ class Machine:
         if ticket:
             command += self.desk.claude(ticket, tools) + list((how or {}).get("allow") or [])
         if (how or {}).get("deny"):
-            command += ["--disallowedTools"] + list(how["deny"])
+            command += ["--disallowedTools"] + list(how["deny"]) + (self.claude.denied(profile, cwd) if only else [])
         window = "claude-" + sid[:8]
-        command += self.desk.listen(window)
+        command += self.desk.listen(window, only)
         for p in await self.mux.panes():
             if p["own"] and p["name"] == window:        # left over from a start that failed
                 await self.close_window(p)

@@ -1,3 +1,5 @@
+import time
+
 import pytest
 
 from pandemonium.agent import claude, codex, trail
@@ -165,3 +167,33 @@ def test_the_machine_tells_the_hub(tmp_path, monkeypatch):
     h = hub.Hub(config.complete({"machines": [{"id": "mac"}], "data": str(tmp_path / "data")}))
     h.links["mac"].state = {"sessions": [got]}
     assert "trail" not in h.state()["sessions"][0] and h.session("mac", "th")["trail"]["loop"]
+
+
+@pytest.mark.parametrize("command", ["gh pr checks 12", "ssh pi true", "nc -z localhost 80", "pg_isready", "make db && until make ping; do sleep 1; done", "kubectl get pods"])
+def test_waiting_is_no_circle(command):
+    assert "loop" not in trail.walk([ask(0)] + [ran(n, command, "Exit code 1\nerror: not yet") for n in range(1, 9)])
+
+
+@pytest.mark.parametrize("command", ["typeorm migration:run", "static-build.sh", "agent-build", "go build ./cmd/retry", "npm run test-watch.js"])
+def test_names_that_only_look_like_it(command):
+    assert trail.walk([ask(0)] + [ran(n, command, "Exit code 1\nerror: no such table") for n in range(1, 5)])["loop"]["count"] == 4
+
+
+def test_a_wider_run_that_passes_ends_it():
+    fine = "===== 40 passed in 2.0s ====="
+    bad = [ran(n, "pytest -x tests/test_cart.py::test_total", "Exit code 1\nE  assert 1 == 2\n1 failed in 1s") for n in range(1, 4)]
+    assert trail.walk([ask(0)] + bad)["loop"]
+    assert "loop" not in trail.walk([ask(0)] + bad + [ran(4, "pytest tests", fine, ok=True)]) and "loop" not in trail.walk([ask(0)] + bad + [ran(4, "pytest -q", fine, ok=True)])
+    assert trail.walk([ask(0)] + bad + [ran(4, "pytest tests/test_pay.py", fine, ok=True)])["loop"] and trail.walk([ask(0)] + bad + [ran(4, "make", "fine", ok=True)])["loop"]
+
+
+def test_a_command_without_end_takes_no_time():
+    began = time.time()
+    for _ in range(200):
+        trail.same("make " + "2>&1 " * 2000)
+    assert time.time() - began < 2
+
+
+@pytest.mark.parametrize("text", ["I'll check again in an hour.", "I'll run it again in 10 minutes.", "I'll look at 9 in the morning."])
+def test_a_time_that_it_names_is_no_turn_left_off(text):
+    assert not trail.goes_on(text) and trail.goes_on("I'll run the tests.")

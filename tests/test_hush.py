@@ -61,3 +61,16 @@ def test_letters_that_nobody_sees():
 def test_masked_twice_is_masked_once():
     for text in ("password = hunter2", "curl -u admin:letmein https://example.com", "Cookie: session=abcdefabcdef12345678"):
         assert mask(mask(text)) == mask(text)
+
+
+@pytest.mark.parametrize("piece", ["pw=", "\u33ba=", "token,=", "pw=a1b/", "eyJaaaaaaaa-", "eyJaaaaaaaa.aaaaaaaa-", "mysql ", "sqlplus a/b", "password is ", "a1"])
+def test_a_long_text_takes_no_time(piece):
+    began = time.time()
+    mask((piece * 20000)[:20000])
+    assert time.time() - began < 1
+
+
+@pytest.mark.parametrize("text", ["sqlplus admin/%s@db", "create user x identified by '%s'", "ALTER USER x IDENTIFIED BY %s;", "https://discord.com/api/webhooks/123456/%sabcdefghijklmnop"])
+def test_more_places_for_a_password(text):
+    word = "Wel" + "come1"
+    assert word not in mask(text % word) and found(text % word)

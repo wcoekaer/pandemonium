@@ -1,4 +1,5 @@
 import asyncio
+import json
 import os
 import pty
 import shutil
@@ -339,3 +340,38 @@ def test_the_rules_of_a_session():
     assert Machine.rules("claude --dangerously-skip-permissions", r) == "ask"
     r.mode = "something new"
     assert Machine.rules("claude", r) == "" and set(OURS.values()) == {"ask", "edits", "plan", "auto", "look", "all"}
+
+
+READER = {"allow": ["Bash(git diff:*)", "Read"], "deny": ["Edit"]}
+
+
+def test_what_may_only_read_stays_that_way(tmp_path):
+    """Also when it is opened again with other rules, or goes on from an earlier point."""
+    async def work(m, shop):
+        os.makedirs(os.path.join(shop, ".claude"))
+        with open(os.path.join(shop, ".claude", "settings.json"), "w") as f:
+            json.dump({"permissions": {"allow": ["Bash(rm:*)"], "deny": ["Read(./private/**)", 7]}}, f)
+        args = lambda sid: m.procs[m.sessions[sid]["pid"]]["args"]
+
+        def strict(sid):
+            a = args(sid)
+            return all(x in a for x in ("--setting-sources", "--strict-mcp-config", "--tools Bash,Read,Grep,Glob", "--permission-mode dontAsk", "--allowedTools mcp__pandemonium__route", "--disallowedTools Edit", "Read(./private/**)", "guard.py")) and "rm:" not in a and "skip-perm" not in a
+        sid = await m.start("claude", shop, words="Hello", mode="look", tools=[{"name": "route"}], how=READER)
+        await until(m, lambda: m.sessions.get(sid, {}).get("state") == "turn" and len(said(m, sid)) == 2)
+        assert strict(sid)
+        entry = m.claude.transcript(sid).recent()[-1]["id"]
+        await m.send(sid, "More")
+        await until(m, lambda: len(said(m, sid)) == 4)
+        last = [e for e in m.claude.transcript(sid).recent() if e["text"] == "More"][0]["id"]
+        new = (await m.fork(sid, last, mode="all"))["session"]
+        await until(m, lambda: m.sessions.get(new, {}).get("pid"))
+        assert entry and new != sid and strict(new)
+        await m.stop(sid)
+        await until(m, lambda: sid not in m.sessions)
+        await m.reopen(sid, mode="all")
+        await until(m, lambda: m.sessions.get(sid, {}).get("pid"))
+        assert strict(sid)
+        usual = await m.start("claude", shop, mode="ask", tools=[{"name": "finished"}], how={"allow": ["Bash(make test)"]})        # who works keeps your settings
+        await until(m, lambda: m.sessions.get(usual, {}).get("pid"))
+        assert "--setting-sources" not in args(usual) and "guard.py" not in args(usual)
+    machine(tmp_path, "chat", work)

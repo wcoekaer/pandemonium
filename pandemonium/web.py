@@ -14,6 +14,7 @@ from aiohttp import WSMsgType, web
 
 from . import __version__, terminal
 from .auth import HOURS, LEVELS, Slow
+from .agent.text import sound
 from .hub import Trouble
 from .outside import No, public
 from .parts import said
@@ -456,7 +457,7 @@ class Console:
         if what == "path_change":
             return self.pathfinder.change(d)
         if what == "path_show":
-            return await self.pathfinder.show(d)
+            return await self.pathfinder.show(d, device.get("kind") != "key")
         if what == "path_away":
             return await self.pathfinder.away(d)
         if what == "path_set":
@@ -666,7 +667,7 @@ class Console:
                 m = await queue.get()
                 if m == "state":
                     m = {"state": latest.pop("state"), "now": time.time()}
-                await ws.send_str(json.dumps(m, ensure_ascii=False, separators=(",", ":")))
+                await ws.send_str(sound(json.dumps(m, ensure_ascii=False, separators=(",", ":"))))
 
         async def handle(d):
             try:
@@ -704,7 +705,7 @@ class Console:
                 if m.type != WSMsgType.TEXT:
                     continue
                 try:
-                    d = json.loads(m.data)
+                    d = json.loads(m.data if "\\ud" not in m.data.lower() else sound(json.dumps(json.loads(m.data), ensure_ascii=False)))      # no half characters
                 except ValueError:
                     continue
                 if isinstance(d, dict):
