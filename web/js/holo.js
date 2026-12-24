@@ -232,19 +232,21 @@ export class Holo {
     for (const m of d.machines) {
       const s = M[m.id], e = this.pr(s.x, -22, s.z - R - 12), n = on[m.id].length;
       g.textAlign = 'center'; g.font = C.wide + ', Saira, sans-serif'; const sign = SKINS[C.id]?.sign, say = !m.up ? 'not connected' : m === land ? this.drag?.on ? 'go on here with its answer' : 'start something here' : n + (n === 1 ? ' session' : ' sessions');
-      if (sign) { sign.call(this, e[0], e[1] + 4, Math.max(52, g.measureText(m.name).width / 2 + 13, say.length * 3.6 + 8), m.up); g.shadowBlur = 0; }
+      let over = 0;
+      if (sign) { over = sign.call(this, e[0], e[1] + 4, Math.max(52, g.measureText(m.name).width / 2 + 13, say.length * 3.6 + 8), m.up) || 0; g.shadowBlur = 0; }
       g.fillStyle = m.up ? C.names || rgba(C.holo, 1) : C.wrong; g.fillText(m.name, e[0], e[1] + 22);
       g.font = `500 14px ${C.ui}, sans-serif`; g.fillStyle = m.up && C.says || C.small; g.fillText(say, e[0], e[1] + 41); g.shadowBlur = 8;
-      const w = Math.max(70, m.name.length * 7); taken.push([e[0] - w, e[1] + 4, e[0] + w, e[1] + 48]);
+      const w = Math.max(70, m.name.length * 7); taken.push([e[0] - w, e[1] + 4 - over, e[0] + w, e[1] + 48]);
     }
-    for (const [, , e] of list) taken.push([e[0] - 15, e[1] - 24, e[0] + 15, e[1] + 24]);
+    const tall = (s, e) => SKINS[C.id]?.tall?.(s, d.stuck?.get(s.key), e[2]) || 24;      // how far the marks of a theme reach above an agent
+    for (const [s, , e] of list) taken.push([e[0] - 15, e[1] - tall(s, e), e[0] + 15, e[1] + 24]);
     const weight = s => s === hover ? 0 : s.state === 'asks' || d.stuck?.has(s.key) ? 1 : s.state === 'working' ? 2 : 3;
     for (const [s, , e] of [...list].sort((a, b) => weight(a[0]) - weight(b[0]))) {
       if (small && weight(s) > 1) continue;
       const [title, line] = this.label(s);
       g.font = `600 15px ${C.ui}, sans-serif`;
       const w = Math.max(g.measureText(title).width, 60 + line.length * 5.2);
-      const spots = [['left', e[0] + 30, e[1] - 2], ['right', e[0] - 30, e[1] - 2], ['center', e[0], e[1] - 52], ['center', e[0], e[1] + 44], ['left', e[0] + 24, e[1] - 34], ['right', e[0] - 24, e[1] - 34], ['left', e[0] + 24, e[1] + 32], ['right', e[0] - 24, e[1] + 32]];
+      const spots = [['left', e[0] + 30, e[1] - 2], ['right', e[0] - 30, e[1] - 2], ['center', e[0], e[1] - 28 - tall(s, e)], ['center', e[0], e[1] + 44], ['left', e[0] + 24, e[1] - 34], ['right', e[0] - 24, e[1] - 34], ['left', e[0] + 24, e[1] + 32], ['right', e[0] - 24, e[1] + 32]];
       for (const [side, x, y] of spots) {
         const x0 = side === 'left' ? x : side === 'right' ? x - w : x - w / 2, r = [x0 - 4, y - 15, x0 + w + 4, y + 22];
         if (!free(r) && !(s === hover && side === spots[7][0] && y === spots[7][2])) continue;
