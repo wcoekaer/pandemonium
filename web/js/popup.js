@@ -280,6 +280,8 @@ const popup = {
     g.shadowBlur = 0; tab(3, 5, 2); g.fillStyle = 'rgba(29,33,80,.25)'; g.fill(); tab(0, 0, 3); g.fillStyle = '#fff'; g.fill(); g.strokeStyle = rgba(NAVY, .3); g.lineWidth = 1; g.stroke(); tab(0, 0, 0);
     if (up) { g.fillStyle = '#0c5f68'; g.fill(); } else { g.fillStyle = '#fff'; g.fill(); g.setLineDash([5, 5]); g.strokeStyle = rgba(C.bad, .9); g.lineWidth = 1.5; g.stroke(); g.setLineDash([]); }
   },
+  // No name lies on a scene, only beside it.
+  clear(m) { const a = this.pr(m.x, 120, m.z), b = this.pr(m.x, 0, m.z - R * .5), w = R * .52 * a[2]; return [a[0] - w, a[1], a[0] + w, b[1]]; },
   tag(r, side, title, line) {
     const g = this.g, w0 = g.measureText(title).width; g.font = '500 13px Andika, sans-serif'; const w = Math.max(w0, g.measureText(line).width), x = side === 'left' ? r[0] + 4 : side === 'right' ? r[2] - 4 - w : (r[0] + r[2] - w) / 2, y = r[1] - 3, q = r[3] - r[1] + 6;
     const blur = g.shadowBlur; g.shadowBlur = 0; g.fillStyle = 'rgba(29,33,80,.24)'; g.fillRect(x - 5, y + 4, w + 16, q); g.fillStyle = '#fff'; g.fillRect(x - 8, y, w + 16, q); g.strokeStyle = 'rgba(29,33,80,.28)'; g.lineWidth = 1; g.strokeRect(x - 8, y, w + 16, q); g.shadowBlur = blur;

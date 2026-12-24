@@ -6,12 +6,30 @@ const OCT = { v: [[1, 0, 0], [-1, 0, 0], [0, 1.7, 0], [0, -1.7, 0], [0, 0, 1], [
 const HEX = { v: [], f: [[0, 2, 4, 6, 8, 10], [1, 3, 5, 7, 9, 11]] };
 for (let i = 0; i < 6; i++) { const t = i * TAU / 6, j = (i + 1) % 6; HEX.v.push([1.1 * Math.cos(t), .75, 1.1 * Math.sin(t)], [1.1 * Math.cos(t), -.75, 1.1 * Math.sin(t)]); HEX.f.push([2 * i, 2 * j, 2 * j + 1, 2 * i + 1]); }
 
+// How fine the map is drawn. A computer that cannot keep up gets a coarser one, as long as that makes it faster, and later the fine one again.
+export class Pace {
+  constructor() { Object.assign(this, { share: 1, gap: 17, slow: 0, good: 0, wait: 30000, rest: 0, before: 0 }); }
+  set(share) { Object.assign(this, { share, gap: 17, slow: 0, good: 0 }); return true; }
+  // gap: milliseconds since the picture before, or 0 when it was slow on purpose. True when the share has changed.
+  step(gap) {
+    if (!(gap > 0 && gap < 250)) { this.slow = this.good = 0; return false; }
+    this.gap += (gap - this.gap) * .05; this.rest -= gap;
+    this.slow = this.gap > 24 ? this.slow + gap : 0; this.good = this.gap < 19 ? this.good + gap : 0;
+    if (this.slow > 2500 && this.rest <= 0) {
+      if (this.before && this.gap > this.before * .92) { this.before = 0; this.rest = 600000; return this.share < 1 && this.set(1); }      // it was not the fineness
+      if (this.share > .7) { this.before = this.gap; if (this.up) this.wait = Math.min(this.wait * 2, 600000); this.up = false; return this.set(this.share === 1 ? .75 : .625); }
+    }
+    if (this.good > this.wait && this.share < 1) { this.before = 0; this.up = true; return this.set(this.share === .625 ? .75 : 1); }
+    return false;
+  }
+}
+
 export class Holo {
   // look(): {machines, sessions, links, view, calm, still, now}; space(): the free area of the map in the window
   // pick(session), land(machine), drop(session, on session, on machine): what a click and a drag do; free(): whether things can be moved now
   constructor(canvas, { look, space, pick, label, land, drop, free }) {
-    Object.assign(this, { c: canvas, g: canvas.getContext('2d'), look, space, pick, label, land, drop, free, floors: [], drag: null, px: 0, py: 0, mx: 0, my: 0, turn: new Map(), hits: [], last: 0, cost: 0 });
-    const size = () => { this.dpr = Math.min(2, devicePixelRatio || 1); canvas.width = innerWidth * this.dpr; canvas.height = innerHeight * this.dpr; this.last = 0; };
+    Object.assign(this, { c: canvas, g: canvas.getContext('2d'), look, space, pick, label, land, drop, free, floors: [], drag: null, px: 0, py: 0, mx: 0, my: 0, turn: new Map(), hits: [], last: 0, cost: 0, pace: new Pace() });
+    const size = () => { const full = Math.min(2, devicePixelRatio || 1); this.dpr = Math.max(Math.min(full, 1.25), full * this.pace.share); canvas.width = innerWidth * this.dpr; canvas.height = innerHeight * this.dpr; this.last = 0; };
     size();
     addEventListener('resize', size);
     addEventListener('pointermove', e => { this.mx = e.clientX / innerWidth - .5; this.my = e.clientY / innerHeight - .5; this.at = [e.clientX, e.clientY]; });
@@ -29,6 +47,7 @@ export class Holo {
       requestAnimationFrame(tick);
       const d = this.look(), quick = /bridge|login/.test(d.view) && !d.calm && !d.still;
       if (document.hidden || ms - this.last < (d.still || d.calm ? 400 : quick ? (this.cost > 9 ? 30 : 14) : 60)) return;
+      if (this.dpr > 1 && this.pace.step(quick && this.cost <= 9 ? ms - this.last : 0)) size();
       this.last = ms;
       const began = performance.now();
       this.draw(d, d.still || d.calm ? 4 : ms / 1000 + 3);
@@ -228,7 +247,8 @@ export class Holo {
   names(d, M, on, list, box) {
     const g = this.g, taken = [], hover = this.near(), small = box.w < 640, land = !hover && this.free() && this.floor();
     g.globalCompositeOperation = 'source-over'; g.shadowColor = C.shadow; g.shadowBlur = 8;
-    const free = r => r[0] > box.x - 6 && r[2] < box.x + box.w + 6 && r[1] > box.y && !taken.some(o => r[0] < o[2] && r[2] > o[0] && r[1] < o[3] && r[3] > o[1]);
+    const scenes = d.machines.map(m => SKINS[C.id]?.clear?.call(this, M[m.id])).filter(Boolean);      // where a theme wants no names, except the one that matters most
+    const free = (r, first) => r[0] > box.x - 6 && r[2] < box.x + box.w + 6 && r[1] > box.y && !taken.some(o => r[0] < o[2] && r[2] > o[0] && r[1] < o[3] && r[3] > o[1]) && (first || !scenes.some(o => r[0] < o[2] && r[2] > o[0] && r[1] < o[3] && r[3] > o[1]));
     for (const m of d.machines) {
       const s = M[m.id], e = this.pr(s.x, -22, s.z - R - 12), n = on[m.id].length;
       g.textAlign = 'center'; g.font = C.wide + ', Saira, sans-serif'; const sign = SKINS[C.id]?.sign, say = !m.up ? 'not connected' : m === land ? this.drag?.on ? 'go on here with its answer' : 'start something here' : n + (n === 1 ? ' session' : ' sessions');
@@ -240,7 +260,7 @@ export class Holo {
     }
     const tall = (s, e) => SKINS[C.id]?.tall?.(s, d.stuck?.get(s.key), e[2]) || 24;      // how far the marks of a theme reach above an agent
     for (const [s, , e] of list) taken.push([e[0] - 15, e[1] - tall(s, e), e[0] + 15, e[1] + 24]);
-    const weight = s => s === hover ? 0 : s.state === 'asks' || d.stuck?.has(s.key) ? 1 : s.state === 'working' ? 2 : 3;
+    const weight = s => s === hover ? 0 : s.state === 'asks' ? .5 : d.stuck?.has(s.key) ? 1 : s.state === 'working' ? 2 : 3;
     for (const [s, , e] of [...list].sort((a, b) => weight(a[0]) - weight(b[0]))) {
       if (small && weight(s) > 1) continue;
       const [title, line] = this.label(s);
@@ -249,7 +269,7 @@ export class Holo {
       const spots = [['left', e[0] + 30, e[1] - 2], ['right', e[0] - 30, e[1] - 2], ['center', e[0], e[1] - 28 - tall(s, e)], ['center', e[0], e[1] + 44], ['left', e[0] + 24, e[1] - 34], ['right', e[0] - 24, e[1] - 34], ['left', e[0] + 24, e[1] + 32], ['right', e[0] - 24, e[1] + 32]];
       for (const [side, x, y] of spots) {
         const x0 = side === 'left' ? x : side === 'right' ? x - w : x - w / 2, r = [x0 - 4, y - 15, x0 + w + 4, y + 22];
-        if (!free(r) && !(s === hover && side === spots[7][0] && y === spots[7][2])) continue;
+        if (!free(r, weight(s) < 1) && !(weight(s) < 1 && side === spots[7][0] && y === spots[7][2])) continue;
         taken.push(r); SKINS[C.id]?.tag?.call(this, r, side, title, line); g.textAlign = side;
         g.font = `600 15px ${C.ui}, sans-serif`; g.fillStyle = s.state === 'asks' ? C.needs : s.quiet ? C.quiet : C.ink; g.fillText(title, x, y); g.fillText(title, x, y);
         g.font = `500 13px ${C.ui}, sans-serif`; g.fillStyle = C.small; g.fillText(line, x, y + 17); g.fillText(line, x, y + 17);

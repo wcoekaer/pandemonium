@@ -1,5 +1,8 @@
 """Every theme is whole, and none of them changes what another one looks like."""
+import json
 import re
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -70,3 +73,24 @@ def test_letters_are_here_with_their_licenses():
     for f in fonts.glob("*.woff2"):
         assert f.resolve() in used, f.name + " is not used"
         assert any(f.name.startswith(i.split("-")[0]) for i in licenses), f.name + " has no license"
+
+
+PACE = """
+import { readFileSync } from 'fs';
+const src = readFileSync(process.argv[1], 'utf8'), cut = src.slice(src.indexOf('export class Pace'), src.indexOf('export class Holo'));
+const { Pace } = await import('data:text/javascript,' + encodeURIComponent(cut));
+const run = (gapOf, seconds) => { const p = new Pace(), log = []; let t = 0; while (t < seconds * 1000) { const g = gapOf(p.share, t); t += g; if (p.step(g)) log.push(p.share); } return log; };
+console.log(JSON.stringify([
+  run(() => 16.7, 300),                                             // fast enough
+  run(s => 50 * s * s, 300),                                        // too much to paint
+  run(() => 33.3, 500),                                             // a laptop that saves its battery: coarser would change nothing
+  run((s, t) => t > 10000 && t < 70000 ? 45 * s : 16.7, 300),       // busy for a minute
+  run((s, t) => Math.floor(t / 1000) % 9 ? 16.7 : 60, 200),         // it stumbles now and then
+]));
+"""
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+def test_the_map_gets_coarser_only_when_that_helps():
+    out = subprocess.run(["node", "--input-type=module", "-e", PACE, str(WEB / "js" / "holo.js")], capture_output=True, text=True, timeout=60)
+    assert json.loads(out.stdout or "null") == [[], [.75, .625], [.75, 1], [.75, .625, .75, 1], []], out.stderr
