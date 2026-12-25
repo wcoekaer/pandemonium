@@ -182,8 +182,9 @@ const desk = {
     if (!this.view) return;
     const s = A.session(this.key), m = A.machine(s.machine), mode = B.dataset.mode;
     const line = [place(s), s.branch && s.branch !== 'HEAD' ? 'branch ' + s.branch : '', status(s)].filter(Boolean).join(', ');
-    put(this.head, JSON.stringify([s.title, line, mode, s.write, s.state === 'closed']), () => [glyph(s.tool), h('div', null, h('h1', null, s.title), h('p', null, line)),
-      s.state !== 'closed' && s.write && h('div', { class: 'flip', role: 'group', 'aria-label': 'How to show the session' }, ['conversation', 'terminal'].map(x => h('button', { 'aria-pressed': String(mode === x), onclick: () => flip(x) }, x === 'terminal' ? ['Terminal', h('span', { class: 'desk' }, ' ⌘J')] : 'Conversation')))]);
+    put(this.head, JSON.stringify([s.title, line, mode, s.write, s.state === 'closed', m.up]), () => [glyph(s.tool), h('div', null, h('h1', null, s.title), h('p', null, line)),
+      (s.state !== 'closed' || mode === 'terminal') && s.write && h('div', { class: 'flip', role: 'group', 'aria-label': 'How to show the session' }, ['conversation', 'terminal'].map(x => h('button', { 'aria-pressed': String(mode === x), onclick: () => flip(x) }, x === 'terminal' ? ['Terminal', h('span', { class: 'desk' }, ' ⌘J')] : 'Conversation'))),
+      s.state !== 'closed' && h('button', { class: 'b', disabled: !m.up, title: ENDS, onclick: () => stop(A.session(this.key)) }, 'Close', h('span', { class: 'desk' }, ' session'))]);
     if (mode === 'conversation') {
       const busy = s.state === 'working' || s.state === 'command', ask = s.state === 'asks' && s.ask;
       const mark = JSON.stringify([ask, ask && noteOn(s), ask && !!offerFor(s), busy && (s.live || s.doing || s.state), m.up, this.box.sending]);
@@ -210,7 +211,7 @@ const desk = {
     const changed = [...files].reverse().slice(0, 12), job = (A.missions || []).find(x => x.id === A.members.get(s.key)),
       mine = (A.team || []).find(t => t.machine + '/' + t.session === s.key), boss = (A.team || []).find(t => t.agents.some(a => a.machine + '/' + a.session === s.key)), above = boss && A.by.get(boss.machine + '/' + boss.session), crew = (mine?.agents || []).map(a => [a, A.by.get(a.machine + '/' + a.session)]).filter(([, o]) => o);
     const low = nearly(s), to = !job && s.state !== 'closed' && other(s), toName = to === 'codex' ? 'Codex' : 'Claude', ill = patrolSide(s), path = onItsWay(s), scouts = A.paths && !job && s.state !== 'closed' && !isScout(s) && !ill.path;
-    put($('#side'), JSON.stringify([s.key, s.state === 'closed', s.write, facts, s.helpers, [...chats], changed, s.attach, job?.title, nearly(s), other(s), (A.handover || []).find(o => o.key === s.key)?.state, ill.mark, path && [path.id, path.state], scouts, !!mine, above?.title, crew.map(([a, o]) => [a.id, o.title, status(o)])]), () => [
+    put($('#side'), JSON.stringify([s.key, s.state === 'closed', s.write, m.up, facts, s.helpers, [...chats], changed, s.attach, job?.title, nearly(s), other(s), (A.handover || []).find(o => o.key === s.key)?.state, ill.mark, path && [path.id, path.state], scouts, !!mine, above?.title, crew.map(([a, o]) => [a.id, o.title, status(o)])]), () => [
       ...ill.build(),
       low !== null && to && h('div', { class: 'p' }, h('h2', null, `Its account has ${low}% left`), h('p', { class: 'none' }, `${toName} has more there.`), h('div', { class: 'btns' }, h('button', { class: 'b go', onclick: () => handOver(s).catch(trouble) }, `Hand over to ${toName}`))),
       mine && h('div', { class: 'p' }, h('h2', null, 'Directs other agents'), crew.length ? crew.map(([, o]) => h('button', { class: 'net', onclick: () => openSession(o) }, h('b', null, o.title), h('small', null, `${A.machine(o.machine).name}, ${status(o)}`))) : h('p', { class: 'none' }, `It may start agents ${mine.reach === 'all' ? 'on every machine' : 'on ' + m.name}. None is open now.`)),
@@ -221,7 +222,7 @@ const desk = {
       changed.length ? h('div', { class: 'p' }, h('h2', null, 'Changed files'), changed.map(([f, [x, y]]) => h('div', { class: 'kv', title: f }, h('span', null, f.split('/').pop()), h('b', null, `+${x} −${y}`)))) : null,
       h('div', { class: 'p' }, h('h2', null, 'Runs on ' + m.name), facts.map(([k, v]) => h('div', { class: 'kv' }, h('span', null, k), h('b', null, String(v)))),
         s.attach && h('button', { class: 'copyline', title: `Opens the same session from any shell on ${m.name}. Click to copy.`, onclick: () => navigator.clipboard.writeText(s.attach).then(() => toast('Copied. Run it in any shell on ' + m.name + '.')) }, s.attach),
-        s.state !== 'closed' && h('div', { class: 'btns' }, s.write && h('button', { class: 'b', onclick: () => rename(s) }, 'Rename'), A.talks && h('button', { class: 'b', onclick: () => passOn(s) }, 'Pass its answer on'), to && low === null && h('button', { class: 'b', onclick: () => handOver(s).catch(trouble) }, `Hand over to ${toName}`), scouts && h('button', { class: 'b', onclick: () => path ? readRoute(path.id) : sendTo(s) }, !path ? 'Send a pathfinder' : path.state === 'back' ? 'Read the route' : 'See the pathfinder'), s.tool === 'claude' && others(s).length > 0 && h('button', { class: 'b', onclick: () => move(s) }, 'Use another account'), h('button', { class: 'b', onclick: () => stop(s) }, 'Close it'))),
+        s.state !== 'closed' && h('div', { class: 'btns' }, s.write && h('button', { class: 'b', onclick: () => rename(s) }, 'Rename'), A.talks && h('button', { class: 'b', onclick: () => passOn(s) }, 'Pass its answer on'), to && low === null && h('button', { class: 'b', onclick: () => handOver(s).catch(trouble) }, `Hand over to ${toName}`), scouts && h('button', { class: 'b', onclick: () => path ? readRoute(path.id) : sendTo(s) }, !path ? 'Send a pathfinder' : path.state === 'back' ? 'Read the route' : 'See the pathfinder'), s.tool === 'claude' && others(s).length > 0 && h('button', { class: 'b', onclick: () => move(s) }, 'Use another account'), h('button', { class: 'b', disabled: !m.up, onclick: () => stop(s) }, 'Close it'))),
     ]);
   },
 };
@@ -232,9 +233,11 @@ async function rename(s) {
   const title = await sure({ title: 'Rename this session', input: s.title, yes: 'Rename' });
   if (title && title !== s.title) A.call('rename', s, { title }).catch(trouble);
 }
-async function stop(s) {
+const ENDS = 'Ends the agent. The conversation is kept, and you can open it again.';
+export async function stop(s) {
   const busy = s.state === 'working' || s.state === 'command';
   if (!await sure({ title: `Close ${s.title}?`, text: (busy ? 'It is working, and that stops now. ' : '') + (s.where === 'terminal' ? 'It also ends in the terminal where it runs. ' : '') + 'The conversation is kept, and you can open it again.', yes: 'Close it' })) return;
+  if (desk.key === s.key && B.dataset.mode === 'terminal') flip('conversation');       // its terminal ends with it
   A.past.set(s.key, { ...s, state: 'closed', helpers: [], ask: null });
   A.call('stop', s).then(() => toast('Closed. You can open it again from New session.')).catch(trouble);
 }
@@ -363,14 +366,15 @@ function pane(key) {
     const words = reply.value; reply.value = '';
     try { await A.call('send', A.session(key), { text: words }); view.stick = true; } catch (x) { reply.value = words; trouble(x); }
   } });
-  const root = h('div', { class: 'p pane' }, h('div', { class: 'top' }, icon, h('div', null, pick, line)), view.box, h('div', { class: 'foot' }, reply, h('button', { class: 'b', onclick: () => openSession(A.session(key)) }, 'Open')));
+  const end = h('button', { class: 'b', title: ENDS, onclick: () => stop(A.session(key)) }, 'Close');
+  const root = h('div', { class: 'p pane' }, h('div', { class: 'top' }, icon, h('div', null, pick, line)), view.box, h('div', { class: 'foot' }, reply, h('button', { class: 'b', onclick: () => openSession(A.session(key)) }, 'Open'), end));
   let mark;
   return { key, root, view, close() { view.close(); talks.close(talk); root.remove(); }, update() {
     const s = A.session(key), up = A.machine(s.machine).up, busy = up && (s.state === 'working' || s.state === 'command');
     root.className = 'p pane ' + (s.state === 'asks' ? 'asks' : busy ? 'live' : '');
     line.textContent = `${place(s)}, ${status(s)}`;
     put(pick, JSON.stringify(A.sessions.map(x => [x.key, x.title])), () => A.sessions.map(x => h('option', { value: x.key, selected: x.key === key }, x.title)));
-    reply.disabled = !up || !s.write; reply.placeholder = !up ? 'Not connected' : s.write ? 'Reply…' : 'Runs in a plain terminal';
+    reply.disabled = !up || !s.write; end.disabled = !up; reply.placeholder = !up ? 'Not connected' : s.write ? 'Reply…' : 'Runs in a plain terminal';
     const m = JSON.stringify([s.state === 'asks' && s.ask, !!offerFor(s), busy && (s.live || s.doing)]);
     if (m !== mark) { mark = m; view.foot(s.state === 'asks' && s.ask && up ? gateOf(s) : null, busy ? h('div', { class: 'doing' }, h('span', null, s.live || s.doing || 'Thinking'), h('canvas', { class: 'wave', width: 700, height: 52, 'aria-hidden': 'true', data: { tool: s.tool } })) : null); }
   } };

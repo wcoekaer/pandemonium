@@ -126,13 +126,14 @@ On the left are all open sessions by project. The projects are yours to name in 
 - **Write**: Return sends, Shift-Return makes a new line. Slash commands such as `/compact` work too. A draft follows you to your other computers. *Stop* interrupts the agent.
 - **At the side**: model, account and folder, how full the context is, the files it changed, its helpers, the agents it talks to, and a line to copy that opens the
   same session in any shell.
-- **More**: rename it, pass its answer on to another agent, go on with another account, or close it. A closed one keeps its conversation; write to it, and it opens again.
+- **Close**: *Close session* at the top ends the agent, after asking you once more. So do *Close* side by side, and Command-K. The conversation is kept; write to it, and it opens again.
+- **More**: rename it, pass its answer on to another agent, or go on with another account.
 
 The projects, machines and accounts in the pictures on this page are made up.
 
 ### Side by side
 
-Four conversations next to each other, each with its questions and a line to reply. Choose in each place which session it shows; the choice stays, on every computer.
+Four conversations next to each other, each with its questions, a line to reply, and buttons to open or close it. Choose in each place which session it shows; the choice stays, on every computer.
 
 ### Start a session
 

@@ -1,6 +1,6 @@
 // What opens on top: starting sessions, accounts, settings, jumping, and short questions.
 import { $, TOUCH, h, svg, glyph, ago, clock, store } from './util.js';
-import { A, go, openSession, toast, trouble, left, calm, place, status } from './app.js';
+import { A, go, openSession, toast, trouble, left, calm, place, status, stop } from './app.js';
 import { log, newKey } from './log.js';
 import { newMission } from './missions.js';
 import { officer } from './officer.js';
@@ -64,7 +64,8 @@ const choose = t => { wear(t.id); A.remember('theme', t.id === 'scifi' ? null : 
 
 export function jump() {
   const field = h('input', { type: 'search', placeholder: 'Jump to a session, or find what was said', 'aria-label': 'Jump to a session, or find what was said' }), found = h('div', { class: 'found', role: 'listbox' });
-  const actions = [['New session', () => launch()], ['Bridge', () => go('bridge')], ['Side by side', () => go('wall')], ['Missions', () => go('missions')], ['New mission', () => newMission()], ['Accounts and budget', () => accounts()], ['What happened', () => log()], ['Patrol', () => patrol()], ['Replay', () => { go('bridge'); replay.open(); }], ['The day', () => today()], ['Live services', () => services()], ['Where the effort goes', () => effort()], ['Why agents keep asking', () => asking()], ['Claude in every shell', () => shells()], ['First officer', () => officer()], ['Night shift', () => nightShift()], ['Settings', () => settings()], ...Object.values(THEMES).map(t => ['Theme: ' + t.name, () => choose(t)])];
+  const here = document.body.dataset.view === 'session' && A.by.get(A.cur);
+  const actions = [['New session', () => launch()], ...(here && A.machine(here.machine).up ? [['Close this session: ' + here.title, () => stop(here)]] : []), ['Bridge', () => go('bridge')], ['Side by side', () => go('wall')], ['Missions', () => go('missions')], ['New mission', () => newMission()], ['Accounts and budget', () => accounts()], ['What happened', () => log()], ['Patrol', () => patrol()], ['Replay', () => { go('bridge'); replay.open(); }], ['The day', () => today()], ['Live services', () => services()], ['Where the effort goes', () => effort()], ['Why agents keep asking', () => asking()], ['Claude in every shell', () => shells()], ['First officer', () => officer()], ['Night shift', () => nightShift()], ['Settings', () => settings()], ...Object.values(THEMES).map(t => ['Theme: ' + t.name, () => choose(t)])];
   let old = [], at = 0, rows = [], said = { text: '', found: [], back: new Map(), busy: 0 }, timer;
   const draw = () => {
     const words = split(field.value);
