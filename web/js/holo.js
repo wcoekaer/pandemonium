@@ -260,13 +260,14 @@ export class Holo {
     }
     const tall = (s, e) => SKINS[C.id]?.tall?.(s, d.stuck?.get(s.key), e[2]) || 24;      // how far the marks of a theme reach above an agent
     for (const [s, , e] of list) taken.push([e[0] - 15, e[1] - tall(s, e), e[0] + 15, e[1] + 24]);
+    const broad = (s, e) => SKINS[C.id]?.broad?.(s, d.stuck?.get(s.key), e[2]) || 0;      // and how much wider than usual it is
     const weight = s => s === hover ? 0 : s.state === 'asks' ? .5 : d.stuck?.has(s.key) ? 1 : s.state === 'working' ? 2 : 3;
     for (const [s, , e] of [...list].sort((a, b) => weight(a[0]) - weight(b[0]))) {
       if (small && weight(s) > 1) continue;
       const [title, line] = this.label(s);
       g.font = `600 15px ${C.ui}, sans-serif`;
       const w = Math.max(g.measureText(title).width, 60 + line.length * 5.2);
-      const spots = [['left', e[0] + 30, e[1] - 2], ['right', e[0] - 30, e[1] - 2], ['center', e[0], e[1] - 28 - tall(s, e)], ['center', e[0], e[1] + 44], ['left', e[0] + 24, e[1] - 34], ['right', e[0] - 24, e[1] - 34], ['left', e[0] + 24, e[1] + 32], ['right', e[0] - 24, e[1] + 32]];
+      const o = broad(s, e), spots = [['left', e[0] + 30 + o, e[1] - 2], ['right', e[0] - 30 - o, e[1] - 2], ['center', e[0], e[1] - 28 - tall(s, e)], ['center', e[0], e[1] + 44 + o], ['left', e[0] + 24 + o, e[1] - 34], ['right', e[0] - 24 - o, e[1] - 34], ['left', e[0] + 24 + o, e[1] + 32], ['right', e[0] - 24 - o, e[1] + 32]];
       for (const [side, x, y] of spots) {
         const x0 = side === 'left' ? x : side === 'right' ? x - w : x - w / 2, r = [x0 - 4, y - 15, x0 + w + 4, y + 22];
         const must = weight(s) < 1 && side === spots[7][0] && y === spots[7][2];      // there is a place for this one, whatever is there

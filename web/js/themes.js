@@ -31,6 +31,10 @@ export const THEMES = {
   moonshot: { name: 'Moonshot', about: 'July 1969: is every machine go?', void: '#0a0c0f', ink: '#fffef6', wide: '400 17px Aldrich', holo: [223, 232, 220], claude: [255, 132, 52], codex: [104, 150, 255], ask: [255, 225, 74], apart: true },
   arcade: { name: 'Arcade', about: 'Islands in chunky pixels, and please insert coin', void: '#120d33', ink: '#f9f5ff', wide: '400 23px "Jersey 10"', holo: [255, 138, 208], claude: [255, 154, 61], codex: [140, 152, 255], ask: [255, 230, 46], apart: true },
   popup: { name: 'Pop-up book', about: 'Lions and elephants of paper, folding up from the page', void: '#f9b4c4', ink: '#1d2150', wide: '400 24px "Londrina Solid"', holo: [16, 122, 128], claude: [240, 84, 38], codex: [54, 72, 208], ask: [255, 208, 24], apart: true },
+  rascals: { name: 'Rascals', about: 'A secret workshop, and those who make a mess of it', void: '#1d1229', ink: '#fbf5fa', wide: '400 17px Chango', holo: [172, 226, 160], claude: [255, 132, 66], codex: [98, 138, 255], ask: [255, 222, 56], apart: true },
+  sortie: { name: 'Sortie', about: 'Pilots in armor, over the clouds at dawn', void: '#1b1e4c', ink: '#fff9f3', wide: '700 17px Oxanium', holo: [255, 214, 196], claude: [255, 124, 58], codex: [84, 128, 255], ask: [255, 226, 64], apart: true },
+  hedgerow: { name: 'Hedgerow', about: 'Small folk, an autumn evening, and something in the oven', void: '#2a3b4c', ink: '#fdf6e8', wide: '400 20px "Berkshire Swash"', holo: [206, 222, 168], claude: [232, 112, 48], codex: [82, 124, 224], ask: [255, 218, 66], apart: true },
+  needlework: { name: 'Needlework', about: 'Every agent stitches its own picture, on a cloth that is new each day', void: '#1b2550', ink: '#fdf9ee', wide: '700 21px "Oleo Script"', holo: [240, 230, 208], claude: [236, 108, 44], codex: [66, 108, 220], ask: [255, 214, 46], apart: true },
 };
 const whole = t => Object.assign(t, { wave: { ...t, ...t.wave } }).term.cursorAccent = t.term.background;
 for (const [id, t] of Object.entries(THEMES)) { t.id = id; if (!t.apart) whole(t); }

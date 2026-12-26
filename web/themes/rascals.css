@@ -1,0 +1,18 @@
+/* rascals: crates painted plum, with a strip of moss at the top and screws that do not match */
+@font-face{font-family:Chango;font-weight:400;font-display:swap;src:url(../fonts/themes/chango-400.woff2) format("woff2")}
+@font-face{font-family:Nunito;font-weight:500;font-display:swap;src:url(../fonts/themes/nunito-500.woff2) format("woff2")}
+@font-face{font-family:Nunito;font-weight:700;font-display:swap;src:url(../fonts/themes/nunito-700.woff2) format("woff2")}
+[data-theme=rascals]{--askfill:#ffde38;--void:#1d1229;--good:#9fdc92;--glass:#2b1b3d;--glass2:#3a2650;--ink:#fbf5fa;--dim:#c6b6d4;--soft:#eadff0;--soft2:#dccfe5;--soft3:#cfc0da;--holo:#ace2a0;--holo2:#cdf2c4;--on:#1c2a14;--on2:#35502a;--h:172 226 160;--t:240 226 248;--ask:#ffe05a;--ask2:#fff0a0;--askdim:#85732c;--onask:#251a02;--tape:#1d1229;--bad:#ff5c76;--b:255 92 118;--wrong:#ff9db0;--ember:#ff9a5e;--volt:#a3b6ff;
+--edge:#6d5486;--line:#4d3766;--well:#1f132d;--cmd:#e6f6de;--code:#1f132dd9;--code2:#1f132d99;--pick1:#46603f;--pick2:#3f3a52;--hover1:#543c6e;--hover2:#48325f;--wire:#7c6496;--done:#6fae66;--added:#c8f2be;--removed:#ffc6d0;--event0:#1d1229d9;--event:#3f2b56e6;--event2:#553d70;--term:#1a1025;--foot:#241634;--shade:#120a1ccc;--split:0 2px 0 #120a1c;--ui:Nunito,"Avenir Next",system-ui,sans-serif;--wide:Chango,Nunito,sans-serif}
+[data-theme=rascals] body{font-size:15.5px}[data-theme=rascals] #sky{object-fit:cover;background:linear-gradient(#24163a,#4a2f63 30%,#3b2552)}
+[data-theme=rascals] :is(.p,.over>.p,#login,#toast){--c:0px;clip-path:none;border-radius:16px 13px 17px 12px}[data-theme=rascals] .p:not(.asks,.clash,.live){background:#150c1f}[data-theme=rascals] .p{box-shadow:0 14px 0 -8px #150c1f66,0 20px 34px -16px #000}
+[data-theme=rascals] .p::before{inset:3px;clip-path:none;border-radius:13px 10px 14px 9px;background:linear-gradient(180deg,#0000 0,var(--glass2) 0,var(--glass) 220px);box-shadow:inset 0 0 0 2px #7a5f9466}
+[data-theme=rascals] aside.p::before,[data-theme=rascals] .over>.p{border-top:6px solid #689c58}
+[data-theme=rascals] .over>.p{background:linear-gradient(180deg,var(--glass2),var(--glass) 260px);box-shadow:0 0 0 3px #150c1f,0 26px 60px -20px #000}
+[data-theme=rascals] :is(.b,.new,.you,.row,.pick button,.found button,nav button,header .right button,.stepn li::before){clip-path:none;border-radius:11px 9px 12px 8px}
+[data-theme=rascals] .b:not(.holo,.go){background:#4b3564;box-shadow:0 3px 0 #150c1f,inset 0 0 0 1.5px #8a6fa6}[data-theme=rascals] .b:not(.holo,.go):hover{background:#5b4377}
+[data-theme=rascals] :is(.new,.b.holo):not(:disabled){background:#a6dc98;box-shadow:0 4px 0 #3f6636,inset 0 1px 0 #e4fbdd}[data-theme=rascals] :is(.new,.b.holo):not(:disabled):hover{background:#bdeab0}[data-theme=rascals] .b.go:not(:disabled){box-shadow:0 4px 0 #8f7410}[data-theme=rascals] :is(.b,.new):active{translate:0 3px}
+[data-theme=rascals] nav button{font-size:15px;padding:8px 13px;font-weight:700}[data-theme=rascals] .cell{font-size:13px;gap:7px}
+[data-theme=rascals] .mark,[data-theme=rascals] #login h1,[data-theme=rascals] #lost h1{font-size:21px;letter-spacing:0;rotate:-1.5deg}[data-theme=rascals] #login h1{font-size:33px}[data-theme=rascals] .over h1{font-family:var(--wide);font-size:26px;font-weight:400}[data-theme=rascals] .list h3{font-family:var(--wide);font-weight:400;font-size:16px;color:var(--holo)}
+[data-theme=rascals] .way.on{background:#5c5130}[data-theme=rascals] .term::after{display:none}[data-theme=rascals] .diff .add{background:#9fdc9226}[data-theme=rascals] ::placeholder{color:#b3a2c2}
+@media(max-width:820px){[data-theme=rascals] .mark{font-size:18px}[data-theme=rascals] #login h1{font-size:27px}[data-theme=rascals] .over h1{font-size:22px}}

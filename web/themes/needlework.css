@@ -1,0 +1,21 @@
+/* needlework: pockets of denim, sewn on with a seam that you can see; what you press is a patch of linen */
+@font-face{font-family:"Oleo Script";font-weight:700;font-display:swap;src:url(../fonts/themes/oleo-script-700.woff2) format("woff2")}
+@font-face{font-family:Figtree;font-weight:500;font-display:swap;src:url(../fonts/themes/figtree-500.woff2) format("woff2")}
+@font-face{font-family:Figtree;font-weight:700;font-display:swap;src:url(../fonts/themes/figtree-700.woff2) format("woff2")}
+[data-theme=needlework]{--askfill:#ffd62e;--void:#1b2550;--good:#9ad6ae;--glass:#1c2650;--glass2:#263263;--ink:#fdf9ee;--dim:#c6cee8;--soft:#e8e7e4;--soft2:#d5d8e4;--soft3:#c7cde0;--holo:#f0e6d0;--holo2:#fffaf0;--on:#1f2a55;--on2:#4c5784;--h:240 230 208;--t:226 230 246;--ask:#ffdc4a;--ask2:#ffeb96;--askdim:#86743a;--onask:#1f1b08;--tape:#1b2550;--bad:#ea4c5a;--b:234 76 90;--wrong:#ffb0ae;--ember:#ff9a62;--volt:#9ab8ff;
+--edge:#5b6aa6;--line:#38457c;--well:#121a3a;--cmd:#f6efde;--code:#121a3ad9;--code2:#121a3a99;--pick1:#4d5688;--pick2:#364376;--hover1:#40508e;--hover2:#334179;--wire:#7584bc;--done:#5fae84;--added:#c8efd6;--removed:#ffced0;--event0:#1c2650d9;--event:#2c3a72e6;--event2:#3d4c8a;--term:#0f1530;--foot:#1c2650;--shade:#0b1026cc;--split:0 2px 0 #10173400;--ui:Figtree,"Avenir Next",system-ui,sans-serif;--wide:"Oleo Script",Figtree,cursive;
+--twill:repeating-linear-gradient(116deg,#ffffff0a 0 1px,#0000 1px 3.5px)}
+[data-theme=needlework] body{font-size:15.5px}[data-theme=needlework] #sky{object-fit:cover;background:radial-gradient(#33437f,#1b2550)}
+[data-theme=needlework] :is(.p,.over>.p,#login,#toast){--c:0px;clip-path:none;border-radius:13px}[data-theme=needlework] .p:not(.asks,.clash,.live){background:#10173a}[data-theme=needlework] .p{box-shadow:0 12px 26px -12px #060a1ecc}
+[data-theme=needlework] .p::before{inset:1px;clip-path:none;border-radius:12px;background:var(--twill),linear-gradient(180deg,var(--glass2),var(--glass) 260px);outline:1.5px dashed #f0e6d070;outline-offset:-6px}
+[data-theme=needlework] .p.asks::before{inset:3px;outline-color:#ffd62e}
+[data-theme=needlework] .over>.p{border:1px solid #10173a;background:var(--twill),linear-gradient(180deg,var(--glass2),var(--glass) 300px);outline:1.5px dashed #f0e6d070;outline-offset:-8px;box-shadow:0 26px 60px -20px #000}
+[data-theme=needlework] :is(.b,.new,.you,.row,.pick button,.found button,nav button,header .right button,.stepn li::before){clip-path:none;border-radius:8px}
+[data-theme=needlework] .b:not(.holo,.go){background:#35437c;box-shadow:inset 0 0 0 1px #1a234c;outline:1.2px dashed #c9d2f08c;outline-offset:-4px}[data-theme=needlework] .b:not(.holo,.go):hover{background:#42529180}
+[data-theme=needlework] :is(.new,.b.holo):not(:disabled){background:#f0e6d0;outline:1.4px dashed #4a5a98;outline-offset:-4px;box-shadow:0 3px 0 #10173a}[data-theme=needlework] :is(.new,.b.holo):not(:disabled):hover{background:#fffaf0}[data-theme=needlework] .b.go:not(:disabled){outline:1.4px dashed #6b5a10;outline-offset:-4px;box-shadow:0 3px 0 #10173a}
+[data-theme=needlework] :is(.b,.new):focus-visible{outline:2.5px solid #fff;outline-offset:2px}
+[data-theme=needlework] nav button{font-size:15px;padding:8px 13px}[data-theme=needlework] .cell{font-size:13px;gap:7px}
+[data-theme=needlework] .mark,[data-theme=needlework] #login h1,[data-theme=needlework] #lost h1{font-size:28px;font-weight:700;letter-spacing:0}[data-theme=needlework] #login h1{font-size:40px}[data-theme=needlework] .over h1{font-family:var(--wide);font-size:31px;font-weight:700}[data-theme=needlework] .list h3{font-family:var(--wide);font-weight:700;font-size:19px;color:var(--holo)}
+[data-theme=needlework] .way.on{background:#57542f}[data-theme=needlework] .term::after{display:none}[data-theme=needlework] .diff .add{background:#9ad6ae26}[data-theme=needlework] ::placeholder{color:#a7b1d4}
+@media(max-width:820px){[data-theme=needlework] .mark{font-size:24px}[data-theme=needlework] #login h1{font-size:33px}[data-theme=needlework] .over h1{font-size:26px}}
+[data-theme=needlework] #maptools .tip>span{background:#1b2550d9;border-radius:8px;padding:5px 10px}

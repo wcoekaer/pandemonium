@@ -10,9 +10,9 @@ Coding agents work for hours, on several machines, each in a terminal of its own
 noticed, and a third went away with the laptop's connection. Pandemonium shows them all in one place, tells you which one needs you, lets you answer from
 any screen, and keeps what you start in it running when you leave. Sessions never depend on the console. Close it, restart it or lose the network, and they go on.
 
-It comes in thirteen themes. The picture above is the first of them, sci-fi, and these are the others ([each one in full size](#themes)):
+It comes in seventeen themes. The picture above is the first of them, sci-fi, and these are the others ([each one in full size](#themes)):
 
-![The same bridge twelve times: islands in a bright sky, a steampunk hall, a dungeon map, a grid of light, a war room, railroad stations at dusk, the capital of Hell, a greenhouse, the sea floor, the Moon, an arcade game, and a pop-up book](docs/pictures/themes.webp)
+![The same bridge sixteen times: islands in a bright sky, a steampunk hall, a dungeon map, a grid of light, a war room, railroad stations at dusk, the capital of Hell, a greenhouse, the sea floor, the Moon, an arcade game, a pop-up book, a workshop full of creatures, decks above the clouds, a village in autumn, and embroidery on indigo linen](docs/pictures/themes.webp)
 
 **On this page:** [What it can do](#what-it-can-do), [A look around](#a-look-around), [Install](#install), [How sessions work](#how-sessions-work),
 [Patrol and Pathfinder](#patrol-and-pathfinder), [Missions](#missions), [Agents that direct agents](#agents-that-direct-agents), [Talking agents, and the map](#talking-agents-and-the-map),
@@ -65,7 +65,7 @@ It comes in thirteen themes. The picture above is the first of them, sci-fi, and
 - **[Accounts](#accounts-and-budget)**: who is signed in where, how much budget is left and how long it will last, and several accounts side by side on one machine.
 - **[What happened](#how-sessions-work)**: a list of everything that was done from the console in the last 30 days, and by whom.
 - **[For scripts](#for-scripts)**: everything the pages can do with sessions is also available over HTTPS, with keys that may do more or less.
-- **[Thirteen themes](#themes)**: from holograms and a dungeon to railroad stations, a greenhouse, the sea floor, the Moon, chunky pixels, and a pop-up book.
+- **[Seventeen themes](#themes)**: from holograms and a dungeon to railroad stations, a greenhouse, the sea floor, the Moon, a pop-up book, pilots in armor, and agents that embroider themselves.
 
 ### What it does by itself, and what waits for you to turn it on
 
@@ -469,7 +469,7 @@ Then your history is safe for Claude, because the folder only links to it, but g
 
 ## Themes
 
-Settings has thirteen looks for the same layout (or press Command-K and type *theme*). Your choice follows you to every computer.
+Settings has seventeen looks for the same layout (or press Command-K and type *theme*). Your choice follows you to every computer.
 Whatever it looks like, yellow says the same: an agent waits for you.
 
 **Sci-fi**, the one it starts with: holograms over a nebula.
@@ -525,6 +525,26 @@ Whatever it looks like, yellow says the same: an agent waits for you.
 **Pop-up book**, another bright one: every machine is a scene that folds up from the page. Claude is a lion, Codex an elephant, and whoever is done lies down to sleep.
 
 ![Pop-up book: an open book on a pink table with folded paper scenes, a castle, a wood and a sailboat, agents as paper lions and elephants](docs/pictures/theme-popup.webp)
+
+**Rascals**: a secret workshop inside a hill, where every machine is a contraption. Claude is a ball of fuzz with long ears, Codex a pear with its eyes on feelers. One that goes in circles
+runs in a wheel, one that has stopped is tangled in its cable, and one that says nothing sleeps in a teacup.
+
+![Rascals: a purple cave with shelves of glowing jars, machines as wooden platforms with a teapot, an organ and umbrellas, agents as fuzzy orange and blue creatures](docs/pictures/theme-rascals.webp)
+
+**Sortie**: decks above the clouds at dawn, and small pilots in armor. Claude wears the beetle, with wing cases that open, and Codex the kite. Whoever works is in the air,
+whoever is done has landed, and a yellow beacon stands over the one that needs you.
+
+![Sortie: machines as ten-sided landing decks over pink and violet clouds, agents as orange beetle pilots and blue kite pilots, messages as vapor trails](docs/pictures/theme-sortie.webp)
+
+**Hedgerow**: a village of small folk on an evening in autumn, in homes made from a gourd, a tree stump or an old beehive. Claude bakes, Codex keeps the bees, robins bring the messages,
+and the one that needs you rings a bell under a yellow lantern.
+
+![Hedgerow: machines as fenced gardens with small homes under a full moon, agents as bakers in orange and beekeepers in blue, a hedge with berries behind them](docs/pictures/theme-hedgerow.webp)
+
+**Needlework**: the console is one piece of indigo linen, and every machine is a hoop. Claude is a fox and Codex a whale, and each stitches itself: the fuller its context, the more of the
+picture is there. A tear is a failure, and a moth sits on whoever has gone silent. The pattern in the cloth comes from the names of your machines and the date, so it is a new one every day.
+
+![Needlework: machines as embroidery hoops on dark blue cloth with white stitches, agents as embroidered foxes and whales, the one that needs you on yellow felt](docs/pictures/theme-needlework.webp)
 
 **Calm** turns the effects down. The system setting for reduced motion turns movement off.
 

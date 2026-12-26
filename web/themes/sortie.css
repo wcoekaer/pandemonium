@@ -1,0 +1,17 @@
+/* sortie: panels of dark blue enamel with a cut corner and one coral line, as on the door of a hangar */
+@font-face{font-family:Oxanium;font-weight:700;font-display:swap;src:url(../fonts/themes/oxanium-700.woff2) format("woff2")}
+@font-face{font-family:"Exo 2";font-weight:500;font-display:swap;src:url(../fonts/themes/exo-2-500.woff2) format("woff2")}
+@font-face{font-family:"Exo 2";font-weight:700;font-display:swap;src:url(../fonts/themes/exo-2-700.woff2) format("woff2")}
+[data-theme=sortie]{--askfill:#ffe240;--void:#1b1e4c;--good:#8fe0b4;--glass:#171a3e;--glass2:#232857;--ink:#fff9f3;--dim:#b9bfe0;--soft:#e4e6f6;--soft2:#d2d6ee;--soft3:#c4c9e6;--holo:#ffd0bc;--holo2:#ffe4d8;--on:#2b1422;--on2:#5e3345;--h:255 208 188;--t:222 228 255;--ask:#ffe45a;--ask2:#fff2a4;--askdim:#84783a;--onask:#201b02;--tape:#1b1e4c;--bad:#ff5066;--b:255 80 102;--wrong:#ffa3ab;--ember:#ff9660;--volt:#9db8ff;
+--edge:#5a639c;--line:#373e76;--well:#0f1230;--cmd:#e2f7fc;--code:#0f1230d9;--code2:#0f123099;--pick1:#5c4668;--pick2:#363a68;--hover1:#3d4585;--hover2:#30376e;--wire:#6a74ae;--done:#58a88c;--added:#c4f3dc;--removed:#ffc8d0;--event0:#171a3ed9;--event:#2a3066e6;--event2:#3c4486;--term:#0d1029;--foot:#131636;--shade:#0a0c24cc;--split:0 2px 8px #0a0c2499;--ui:"Exo 2","Avenir Next",system-ui,sans-serif;--wide:Oxanium,"Exo 2",sans-serif}
+[data-theme=sortie] body{font-size:15.5px}[data-theme=sortie] #sky{object-fit:cover;background:linear-gradient(#1b1e4c,#ea9f9f 30%,#8579b4 55%,#4b4c8e)}
+[data-theme=sortie] :is(.p,.over>.p,#login,#toast){--c:14px;border-radius:0}[data-theme=sortie] .p:not(.asks,.clash,.live){background:linear-gradient(180deg,#8d97cf,#4b548f 40%,#6a74ae)}
+[data-theme=sortie] .p::before{background:linear-gradient(90deg,#ff9a7c 0 44px,#0000 44px) 22px 0/100% 3px no-repeat,linear-gradient(180deg,var(--glass2),var(--glass) 240px)}
+[data-theme=sortie] .over>.p{background:linear-gradient(180deg,var(--glass2),var(--glass) 280px)}
+[data-theme=sortie] :is(.b,.new,.you,.row,.pick button,.found button,nav button,header .right button,.stepn li::before){clip-path:none;border-radius:3px 10px 3px 10px}
+[data-theme=sortie] .b:not(.holo,.go){background:#2f3670;box-shadow:inset 0 0 0 1.4px #7984c4}[data-theme=sortie] .b:not(.holo,.go):hover{background:#3d4585}
+[data-theme=sortie] :is(.new,.b.holo):not(:disabled){background:linear-gradient(180deg,#ffe0d2,#ffb79c);box-shadow:inset 0 1px 0 #fff,0 8px 18px -10px #ffab8c}[data-theme=sortie] :is(.new,.b.holo):not(:disabled):hover{background:linear-gradient(180deg,#fff0e8,#ffc9b2)}
+[data-theme=sortie] nav button{font-size:15px;padding:8px 13px}[data-theme=sortie] .cell{font-size:13px;gap:7px}
+[data-theme=sortie] .mark,[data-theme=sortie] #login h1,[data-theme=sortie] #lost h1{font-size:23px;font-weight:700;letter-spacing:.02em}[data-theme=sortie] #login h1{font-size:34px}[data-theme=sortie] .over h1{font-family:var(--wide);font-size:27px;font-weight:700}[data-theme=sortie] .list h3{font-family:var(--wide);font-weight:700;font-size:16.5px;color:var(--holo)}
+[data-theme=sortie] .way.on{background:#57533c}[data-theme=sortie] .term::after{display:none}[data-theme=sortie] .diff .add{background:#8fe0b426}[data-theme=sortie] ::placeholder{color:#a5acd4}
+@media(max-width:820px){[data-theme=sortie] .mark{font-size:20px}[data-theme=sortie] #login h1{font-size:28px}[data-theme=sortie] .over h1{font-size:23px}}
