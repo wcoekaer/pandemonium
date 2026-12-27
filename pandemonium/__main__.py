@@ -12,7 +12,7 @@ from pathlib import Path
 
 from aiohttp import web
 
-from . import config, tls
+from . import config, modules, tls
 from .auth import LEVELS, Gate
 from .effort import Effort
 from .ends import Ends
@@ -68,6 +68,8 @@ async def serve(c):
     console.patrol = Patrol(hub, c["data"] / "patrol.json", missions, team)
     console.pathfinder = Pathfinder(hub, c["data"] / "paths.json", console.handover, lessons, console.patrol)
     console.patrol.scouts = console.revive.scouts = console.pathfinder.scouts           # their sessions are no business of patrol, and not opened again
+    for name, module in modules.load(c).items():
+        console.add(name, module)
     hub.parts += [console.house, console.ends, console.revive, console.handover, lessons, console.patrol, console.pathfinder]
     runner = web.AppRunner(console.app(), access_log=None, shutdown_timeout=2)
     await runner.setup()

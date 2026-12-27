@@ -9,15 +9,16 @@ const DID = { answer: 'answered', send: 'wrote to', key: 'pressed a key in', sta
   patrol_nudge: 'told to go on:', patrol_hush: 'called no problem:', patrol_set: 'changed what patrol does by itself', path_send: 'sent a pathfinder ahead of', path_back: 'came back from', path_change: 'changed the route for', path_show: 'showed the way to', path_away: 'put away the route for', path_set: 'changed when pathfinders go by themselves',
   add_profile: 'added an account for', sign_off: 'signed a computer out', add_key: 'made a key', officer_set: 'changed the first officer', left: 'left to you', pass_on: 'passed an answer to', night_set: 'changed the night shift', night_now: 'started a night rule', skipped: 'did not start', shell_set: 'changed claude in every shell', standing_new: 'said yes to a kind in', standing_end: 'ended the yes in', standing_over: 'ended in', service_ill: 'saw trouble with', service_well: 'saw recover:', push_on: 'turned notifications on', push_off: 'turned notifications off', plan: 'planned', approve: 'approved', merge: 'merged', deliver: 'merged into your branch', review: 'reviewed', check: 'checked', drop: 'threw away', link: 'connected', pass: 'passed a message to',
   mission_new: 'started the mission', mission_approve: 'approved the plan of', mission_change: 'changed the plan of', mission_pick: 'chose a solution in', mission_tell: 'sent work back in', mission_skip: 'left a task out of', mission_retry: 'tried again', mission_deliver: 'merged into your branch', mission_stop: 'stopped', mission_discard: 'threw away', step: 'had trouble in' };
+const did = what => DID[what] || A.modules.find(m => m.says[what])?.says[what] || what;              // an optional part has words of its own
 
 export function log(filter = '') {
   const field = h('input', { type: 'search', value: filter, placeholder: 'Filter', 'aria-label': 'Filter what happened', style: 'margin-top:14px' }), list = h('div', { class: 'notes' }, h('p', { class: 'none' }, 'Looking it up…'));
   let notes = [];
   const draw = () => {
-    const words = field.value.toLowerCase().split(/\s+/).filter(Boolean), found = notes.filter(n => words.every(w => (JSON.stringify(n) + (WHO[n.by] || '')).toLowerCase().includes(w) || (DID[n.do] || '').includes(w)));
+    const words = field.value.toLowerCase().split(/\s+/).filter(Boolean), found = notes.filter(n => words.every(w => (JSON.stringify(n) + (WHO[n.by] || '')).toLowerCase().includes(w) || did(n.do).includes(w)));
     list.replaceChildren(...(found.length ? found.slice(0, 400).map(n => {
       const s = A.session(n.machine + '/' + n.session);
-      return h('div', { class: 'did' + (n.error ? ' wrong' : '') }, h('time', null, clock(n.at)), h('div', null, h('b', null, n.by === 'you' ? n.who : `${n.who} (${WHO[n.by] || n.by})`), ` ${DID[n.do] || n.do} `, n.title && (s ? h('button', { class: 'to', onclick: () => { close(); openSession(s); } }, n.title) : h('i', null, n.title)), n.machine && ` on ${A.machine(n.machine).name}`,
+      return h('div', { class: 'did' + (n.error ? ' wrong' : '') }, h('time', null, clock(n.at)), h('div', null, h('b', null, n.by === 'you' ? n.who : `${n.who} (${WHO[n.by] || n.by})`), ` ${did(n.do)} `, n.title && (s ? h('button', { class: 'to', onclick: () => { close(); openSession(s); } }, n.title) : h('i', null, n.title)), n.machine && ` on ${A.machine(n.machine).name}`,
         n.note && h('p', null, n.note), n.error && h('p', { class: 'bad' }, 'It did not work: ' + n.error)));
     }) : [h('p', { class: 'none' }, notes.length ? 'Nothing like that.' : 'Nothing has been written down yet.')]));
   };

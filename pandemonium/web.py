@@ -12,7 +12,7 @@ from pathlib import Path
 
 from aiohttp import WSMsgType, web
 
-from . import __version__, terminal
+from . import __version__, modules, terminal
 from .auth import HOURS, LEVELS, Slow
 from .agent.text import sound
 from .hub import Trouble
@@ -70,11 +70,14 @@ NOTED = {"pass_invite", "pass_remove", "pass_open", "answer", "send", "key", "st
 
 # What needs you at home: a thief who has an open page outside must not get a way in that lasts.
 HOME = {"add_key", "pass_invite", "door_shut"}
+# What takes something away.
+TAKES = {"pass_remove", "sign_off"}
+OWN = frozenset(YOURS | WORK | NOTED | HOME | TAKES | set(MACHINE))      # as it is before any module: none of them can answer one of these
 
 
 def takes(d):
     """Whether a request takes something away: that counts at once, also when the disk is full. Opening the door does not."""
-    return d.get("do") in ("pass_remove", "sign_off") or d.get("do") == "door_shut" and bool(d.get("shut")) or d.get("do") == "pass_open" and not d.get("on")
+    return str(d.get("do")) in TAKES or d.get("do") == "door_shut" and bool(d.get("shut")) or d.get("do") == "pass_open" and not d.get("on")
 
 
 
@@ -130,11 +133,26 @@ class Console:
         self.open = {}                          # device id -> its open sockets
         self.missions = self.officer = self.team = self.relay = self.night = self.push = self.outside = None
         self.standing = self.services = self.effort = self.why = self.evening = self.house = self.ends = self.revive = self.handover = self.lessons = self.patrol = self.pathfinder = None
+        self.modules, self.asks = {}, {}        # the optional parts by name, and which of them answers a request
         self.warnings = set()
         self.byes = weakref.WeakKeyDictionary() # sockets that are being closed from here
         self.wires = weakref.WeakKeyDictionary()
 
     # ---- who is there ----
+
+    def add(self, name, module):
+        """Takes in an optional part. What it may be asked is for you alone, at home, and written down, unless it says otherwise."""
+        for what, how in module.asks.items():
+            if what in OWN or what in self.asks:
+                raise ValueError("The module %s cannot answer %s: that is taken." % (name, what))
+            if set(how) - modules.RIGHTS or bool(how.get("says")) == bool(how.get("reads")):
+                raise ValueError("The module %s has to say in words what %s does, or that it only reads." % (name, what))
+        for what, how in module.asks.items():
+            YOURS.add(what)
+            for right, group in ((not how.get("reads"), NOTED), (not how.get("outside"), HOME), (how.get("takes"), TAKES)):
+                (group.add if right else group.discard)(what)
+            self.asks[what] = module
+        self.modules[name] = module
 
     @staticmethod
     def address(request):
@@ -352,7 +370,7 @@ class Console:
         else:
             s = self.route(d) or self.hub.session(d.get("machine"), d.get("session")) or (self.missions.all.get(d.get("mission")) if self.missions and what.startswith("mission_") else None) or {}
         about = {"by": "key" if device["kind"] == "key" else "you", "who": device["name"], "do": what, "machine": d.get("machine") or s.get("machine"), "session": d.get("session") or s.get("id") if what == "pass_on" else d.get("session") or s.get("session") if what.startswith("path_") else d.get("session"),
-                 "title": str(s.get("title") or d.get("title") or d.get("name") or "")[:200] or None, "note": self.detail(d, s)}
+                 "title": str(s.get("title") or d.get("title") or d.get("name") or "")[:200] or None, "note": self.asks[what].note(d) if what in self.asks else self.detail(d, s)}
         try:
             got = await self.carry_out(d, device)
         except Trouble as e:
@@ -586,6 +604,8 @@ class Console:
                 raise Trouble("That is too much to remember.")
             self.memory.put(key, value)
             return {}
+        if what in self.asks:
+            return await self.asks[what].do(what, d)
         raise Trouble("There is no such request.")
 
     async def script(self, request):
@@ -696,7 +716,8 @@ class Console:
         self.hub.listeners.add(state)
         jobs = {asyncio.ensure_future(out())}
         queue.put_nowait({"hello": {"user": self.gate.user, "device": device["id"], "version": __version__, "memory": self.memory.data, "app": bool(self.app_zip and self.app_zip.exists()) and not request.app[DOOR],
-                                    "door": request.app[DOOR], "outside": bool(self.outside)}})
+                                    "door": request.app[DOOR], "outside": bool(self.outside),
+                                    "modules": [{"title": m.title, "script": "/modules/%s.js" % name, "says": {a: how["says"] for a, how in m.asks.items() if how.get("says")}} for name, m in self.modules.items()]}})
         state(self.hub.state())
         try:
             async for m in ws:
@@ -755,6 +776,14 @@ class Console:
         """It receives notifications, and may only do so for the whole page when it lies at the top."""
         return web.FileResponse(WEB / "sw.js", headers={"Content-Type": "text/javascript"})
 
+    async def module(self, request):
+        """The page of an optional part. It lies in the folder of that part, so not under /web/, and only you get it."""
+        self.device(request)
+        name = request.match_info["name"]
+        if name not in self.modules:
+            raise web.HTTPNotFound(text="There is no such module.")
+        return web.FileResponse(modules.script(name), headers={"Content-Type": "text/javascript"})
+
     async def certificate(self, request):
         return web.Response(body=self.authority.read_bytes(), content_type="application/x-x509-ca-cert", headers={"Content-Disposition": 'attachment; filename="pandemonium.crt"'})
 
@@ -774,6 +803,7 @@ class Console:
         a.router.add_post("/api/paste", self.paste)
         a.router.add_get("/ws", self.socket)
         a.router.add_get("/ws/terminal", self.terminal)
+        a.router.add_get("/modules/{name}.js", self.module)
         if outside:                             # no password, no keys for scripts, nothing to download
             a.router.add_post("/api/pass/options", self.pass_options)
             a.router.add_post("/api/pass/add", self.pass_add)

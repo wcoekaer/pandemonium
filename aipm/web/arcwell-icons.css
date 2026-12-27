@@ -1,0 +1,112 @@
+/* Arcwell Icons v0.2 — original 24px icons drawn to sit with Arcwell Sans */
+@font-face {
+  font-family: "Arcwell Icons";
+  src: url("arcwell-icons.woff2") format("woff2");
+  font-weight: normal;
+  font-style: normal;
+  font-display: block;
+}
+
+.aw-ico {
+  font-family: "Arcwell Icons";
+  font-weight: normal;
+  font-style: normal;
+  font-variant: normal;
+  text-transform: none;
+  line-height: 1;
+  display: inline-block;
+  vertical-align: -0.125em;
+  speak: never;
+  -webkit-font-smoothing: antialiased;
+}
+
+.aw-ico-menu::before { content: "\e000"; }
+.aw-ico-chevron-right::before { content: "\e001"; }
+.aw-ico-layers::before { content: "\e002"; }
+.aw-ico-location-pin::before { content: "\e003"; }
+.aw-ico-wave-form::before { content: "\e004"; }
+.aw-ico-target::before { content: "\e005"; }
+.aw-ico-bell-ring::before { content: "\e006"; }
+.aw-ico-camera::before { content: "\e007"; }
+.aw-ico-search::before { content: "\e008"; }
+.aw-ico-document-check::before { content: "\e009"; }
+.aw-ico-file-document::before { content: "\e00a"; }
+.aw-ico-navigation::before { content: "\e00b"; }
+.aw-ico-cloud::before { content: "\e00c"; }
+.aw-ico-code::before { content: "\e00d"; }
+.aw-ico-check::before { content: "\e00e"; }
+.aw-ico-bars::before { content: "\e00f"; }
+.aw-ico-more::before { content: "\e010"; }
+.aw-ico-command::before { content: "\e011"; }
+.aw-ico-close::before { content: "\e012"; }
+.aw-ico-plus::before { content: "\e013"; }
+.aw-ico-minus::before { content: "\e014"; }
+.aw-ico-chevron-left::before { content: "\e015"; }
+.aw-ico-chevron-down::before { content: "\e016"; }
+.aw-ico-chevron-up::before { content: "\e017"; }
+.aw-ico-arrow-left::before { content: "\e018"; }
+.aw-ico-filter::before { content: "\e019"; }
+.aw-ico-list::before { content: "\e01a"; }
+.aw-ico-grip-vertical::before { content: "\e01b"; }
+.aw-ico-drag-dots::before { content: "\e01c"; }
+.aw-ico-copy::before { content: "\e01d"; }
+.aw-ico-trash::before { content: "\e01e"; }
+.aw-ico-edit::before { content: "\e01f"; }
+.aw-ico-compose::before { content: "\e020"; }
+.aw-ico-external-link::before { content: "\e021"; }
+.aw-ico-download::before { content: "\e022"; }
+.aw-ico-upload::before { content: "\e023"; }
+.aw-ico-logout::before { content: "\e024"; }
+.aw-ico-lock::before { content: "\e025"; }
+.aw-ico-key::before { content: "\e026"; }
+.aw-ico-file::before { content: "\e027"; }
+.aw-ico-attachment::before { content: "\e028"; }
+.aw-ico-user::before { content: "\e029"; }
+.aw-ico-theme::before { content: "\e02a"; }
+.aw-ico-eye::before { content: "\e02b"; }
+.aw-ico-check-circle::before { content: "\e02c"; }
+.aw-ico-info::before { content: "\e02d"; }
+.aw-ico-error::before { content: "\e02e"; }
+.aw-ico-warning::before { content: "\e02f"; }
+.aw-ico-help::before { content: "\e030"; }
+.aw-ico-play::before { content: "\e031"; }
+.aw-ico-pause::before { content: "\e032"; }
+.aw-ico-stop::before { content: "\e033"; }
+.aw-ico-send::before { content: "\e034"; }
+.aw-ico-chat::before { content: "\e035"; }
+.aw-ico-inbox::before { content: "\e036"; }
+.aw-ico-clock-history::before { content: "\e037"; }
+.aw-ico-refresh::before { content: "\e038"; }
+.aw-ico-reset::before { content: "\e039"; }
+.aw-ico-undo::before { content: "\e03a"; }
+.aw-ico-alarm-clock::before { content: "\e03b"; }
+.aw-ico-calendar-clock::before { content: "\e03c"; }
+.aw-ico-polygon::before { content: "\e03d"; }
+.aw-ico-circle::before { content: "\e03e"; }
+.aw-ico-rings::before { content: "\e03f"; }
+.aw-ico-frame-fit::before { content: "\e040"; }
+.aw-ico-crosshair::before { content: "\e041"; }
+.aw-ico-map::before { content: "\e042"; }
+.aw-ico-panel-collapse::before { content: "\e043"; }
+.aw-ico-panel-expand::before { content: "\e044"; }
+.aw-ico-panel-widen::before { content: "\e045"; }
+.aw-ico-panel-narrow::before { content: "\e046"; }
+.aw-ico-photo-camera::before { content: "\e047"; }
+.aw-ico-video-on::before { content: "\e048"; }
+.aw-ico-film::before { content: "\e049"; }
+.aw-ico-game-controller::before { content: "\e04a"; }
+.aw-ico-tablet-portrait::before { content: "\e04b"; }
+.aw-ico-battery-charge::before { content: "\e04c"; }
+.aw-ico-power-on::before { content: "\e04d"; }
+.aw-ico-ethernet::before { content: "\e04e"; }
+.aw-ico-bluetooth::before { content: "\e04f"; }
+.aw-ico-radio::before { content: "\e050"; }
+.aw-ico-antenna::before { content: "\e051"; }
+.aw-ico-binoculars::before { content: "\e052"; }
+.aw-ico-building::before { content: "\e053"; }
+.aw-ico-shield::before { content: "\e054"; }
+.aw-ico-fingerprint::before { content: "\e055"; }
+.aw-ico-weather-wind::before { content: "\e056"; }
+.aw-ico-widgets::before { content: "\e057"; }
+
+/* ⌘ ⋯ ☰ are also mapped to their own Unicode codepoints, so a span in the icon font can hold the real character. */

@@ -24,7 +24,7 @@ import { missions, newMission, members, says, needs, cards } from './missions.js
 
 const B = document.body, link = new Link(), talks = new Talks(link), native = window.webkit?.messageHandlers?.pandemonium;
 export const A = {
-  link, native, machines: [], sessions: [], links: [], clashes: [], missions: null, team: null, talks: null, officer: null, night: null, standing: null, services: null, why: null, evening: null, door: null, ends: null, revive: null, handover: null, lessons: null, patrol: null, paths: null, members: new Map(), accounts: [], projects: [], memory: {}, skew: 0, by: new Map(), past: new Map(), cur: null, loaded: false,
+  link, native, modules: [], machines: [], sessions: [], links: [], clashes: [], missions: null, team: null, talks: null, officer: null, night: null, standing: null, services: null, why: null, evening: null, door: null, ends: null, revive: null, handover: null, lessons: null, patrol: null, paths: null, members: new Map(), accounts: [], projects: [], memory: {}, skew: 0, by: new Map(), past: new Map(), cur: null, loaded: false,
   now: () => Date.now() / 1000 + A.skew,
   machine: id => A.machines.find(m => m.id === id) || { id, name: id, up: false, accounts: [], models: [], folders: [] },
   session: key => A.by.get(key) || A.past.get(key),
@@ -452,7 +452,7 @@ navigator.serviceWorker?.addEventListener('message', e => { if (A.loaded && type
 
 let gone = 0;
 link.addEventListener('up', ({ detail }) => {
-  A.memory = detail.memory; A.user = detail.user; A.device = detail.device; A.app = detail.app; A.outside = detail.outside; A.version = detail.version;
+  A.memory = detail.memory; A.user = detail.user; A.device = detail.device; A.app = detail.app; A.outside = detail.outside; A.modules = detail.modules || []; A.version = detail.version;
   replay.idle();
   if (!A.memory.began) A.remember('began', Math.floor(Date.now() / 1000));
   calm(!!A.memory.calm); wear(A.memory.theme);

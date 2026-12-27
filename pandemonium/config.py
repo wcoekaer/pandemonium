@@ -8,6 +8,8 @@ from pathlib import Path
 
 import yaml
 
+from . import modules
+
 DATA = Path(os.path.expanduser("~/Library/Application Support/Pandemonium" if os.uname().sysname == "Darwin" else "~/.local/share/pandemonium"))
 
 
@@ -63,6 +65,10 @@ def complete(c):
             c["evening"] = "%02d:%02d" % divmod(c["evening"], 60)
         if not re.match(r"^([01]\d|2[0-3]):[0-5]\d$", str(c["evening"])):
             raise Problem('evening needs a time such as "18:00", in quotes, or nothing for no summary at the end of the day.')
+    try:
+        modules.check(c)
+    except ValueError as e:
+        raise Problem(str(e))
     c["services"] = services(c["services"] or [], seen)
     return c
 

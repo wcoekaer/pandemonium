@@ -1,0 +1,71 @@
+#!/usr/bin/python3
+"""Runs after each answer: makes every page in /work/out one whole file, and a small picture of each result."""
+import base64
+import mimetypes
+import os
+import pathlib
+import re
+import subprocess
+
+OUT, THUMBS = pathlib.Path("/work/out"), pathlib.Path("/work/out/.thumbs")
+
+
+def data(page, link):
+    """A file next to the page, as an address that holds the file itself; or None when it is something else."""
+    link = link.split("#")[0].split("?")[0]
+    if not link or re.match(r"(?i)[a-z][a-z0-9+.-]*:|//|/", link):
+        return None
+    path = (page.parent / link).resolve()
+    if OUT.resolve().parent not in path.parents or not path.is_file() or path.stat().st_size > 15 << 20:
+        return None
+    return path
+
+
+def whole(page):
+    text = page.read_text(encoding="utf-8", errors="replace")
+
+    def picture(m):
+        path = data(page, m.group(3))
+        return m.group(0) if not path else "%s%sdata:%s;base64,%s%s" % (m.group(1), m.group(2), mimetypes.guess_type(path.name)[0] or "application/octet-stream", base64.b64encode(path.read_bytes()).decode(), m.group(2))
+
+    def style(m):
+        at = re.search(r"""href=["']([^"']+)["']""", m.group(0))
+        path = data(page, at.group(1)) if at and "stylesheet" in m.group(0) else None
+        return m.group(0) if not path else "<style>" + path.read_text(errors="replace") + "</style>"
+    new = re.sub(r"(?i)<link\b[^>]*>", style, text)
+    new = re.sub(r"(?is)<script\b.*?</script\s*>", "", new)              # they do not run where it is shown, so the small picture should not show what they would do
+    new = re.sub(r"""(?i)(<(?:img|source|video|audio)\b[^>]*?\bsrc=)(["'])([^"']+)["']""", picture, new)
+    new = re.sub(r"""(?i)(url\()(["']?)([^"')]+)["']?(?=\))""", picture, new)
+    if new != text:
+        page.write_text(new, encoding="utf-8")
+
+
+def thumb(path):
+    to, end = THUMBS / (path.name + ".png"), path.suffix.lower()
+    if to.exists() and to.stat().st_mtime > path.stat().st_mtime:
+        return
+    big = THUMBS / ".big.png"
+    twin, own = path.with_suffix(".pdf"), THUMBS / ".own.pdf"
+    if end in (".pptx", ".docx") and not twin.exists():
+        twin = own
+        subprocess.run(["topdf", str(path), str(own)], timeout=60, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if end == ".pdf" or end in (".pptx", ".docx") and twin.exists():
+        subprocess.run(["pdftoppm", "-png", "-r", "90", "-f", "1", "-singlefile", str(path if end == ".pdf" else twin), str(big)[:-4]], timeout=40)
+        own.unlink(missing_ok=True)
+    elif end == ".html":
+        subprocess.run(["shot", str(path), str(big), "1280", "800"], timeout=40, stdout=subprocess.DEVNULL)
+    elif end in (".png", ".jpg", ".jpeg", ".webp"):
+        big = path
+    if big.exists():
+        subprocess.run(["convert", str(big) + "[0]", "-resize", "640x640>", "-strip", str(to)], timeout=40)
+        big != path and big.unlink()
+
+
+for f in sorted(OUT.iterdir()):
+    if f.is_file() and not f.is_symlink() and not f.name.startswith("."):
+        THUMBS.mkdir(exist_ok=True)
+        for work in (whole, thumb) if f.suffix.lower() in (".html", ".htm") else (thumb,):
+            try:
+                work(f)
+            except (OSError, subprocess.SubprocessError, ValueError):
+                pass

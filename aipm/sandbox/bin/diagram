@@ -1,0 +1,35 @@
+#!/usr/bin/python3
+"""diagram in.mmd out.svg|out.png      draws a Mermaid diagram"""
+import base64
+import html
+import pathlib
+import re
+import subprocess
+import sys
+import tempfile
+
+if len(sys.argv) != 3:
+    sys.exit("diagram in.mmd out.svg (or out.png)")
+source, out = pathlib.Path(sys.argv[1]).read_text(), pathlib.Path(sys.argv[2])
+page = pathlib.Path(tempfile.mkdtemp()) / "d.html"
+page.write_text("""<!doctype html><meta charset="utf-8"><body><script src="file:///opt/aipm/js/mermaid.min.js"></script><pre id="s">%s</pre><script>
+const say = t => { document.body.textContent = "@@" + btoa(unescape(encodeURIComponent(t))) + "@@"; };
+(async () => { try {
+  mermaid.initialize({ startOnLoad: false, theme: "base", themeCSS: ".edgeLabel rect, .labelBkg { opacity: 1 !important }", themeVariables: { primaryColor: "#eef1fb", primaryBorderColor: "#5b6bb0", primaryTextColor: "#1b2140", lineColor: "#5d6480", secondaryColor: "#e6f5f1", tertiaryColor: "#f8f8fb", edgeLabelBackground: "#ffffff", fontSize: "16px" }, htmlLabels: false, flowchart: { htmlLabels: false }, fontFamily: "Noto Sans, sans-serif" });
+  const { svg } = await mermaid.render("d", document.getElementById("s").textContent);
+  say(new XMLSerializer().serializeToString(new DOMParser().parseFromString(svg, "text/html").querySelector("svg")));
+} catch (e) { say("ERROR " + e.message); } })();
+</script>""" % html.escape(source))
+got = subprocess.run(["browser", "--virtual-time-budget=15000", "--dump-dom", "file://%s" % page], stdout=subprocess.PIPE).stdout.decode()
+m = re.search("@@([A-Za-z0-9+/=]*)@@", got)
+svg = base64.b64decode(m.group(1)).decode() if m else "ERROR it could not be drawn"
+if svg.startswith("ERROR"):
+    sys.exit(svg)
+if out.suffix == ".png":
+    size = [float(x) for x in (re.search(r'viewBox="([^"]+)"', svg) or [0, "0 0 1200 800"])[1].split()[2:]]
+    big = max(1.0, min(2.0, 2400 / size[0]))
+    page.write_text('<!doctype html><style>body{margin:0;background:#fff}svg{width:%dpx!important;max-width:none!important;height:auto}</style>%s' % (size[0] * big, svg))
+    subprocess.run(["shot", str(page), str(out), str(int(size[0] * big) + 1), str(int(size[1] * big) + 1)], stdout=subprocess.DEVNULL)
+else:
+    out.write_text(svg)
+print(out)

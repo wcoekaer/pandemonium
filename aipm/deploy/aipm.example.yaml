@@ -1,0 +1,31 @@
+# AI-PM on its own machine: /etc/aipm/aipm.yaml. There is no secret in here, so every service may read it.
+
+# What people type. Caddy gets the certificate for this name.
+address: https://pm.example.com
+
+# The model, and how hard it thinks (low, medium, high, xhigh, max).
+model: claude-opus-5-6
+effort: medium
+
+# The most one question may cost, and one person in a day (UTC), in dollars. A person can have another limit for the day.
+# The relay counts, and a question may end a little earlier: what the next step could cost has to fit too.
+question_usd: 5
+day_usd: 25
+
+# So many questions at once; the others wait. One person can have one fewer, so that there is a place for somebody else. After so many minutes a question is stopped.
+at_once: 3
+minutes: 30
+
+# How long somebody stays signed in with a token, in days.
+days: 30
+
+# The projects. Who sees which of them is decided for each person. `branch` is the main branch of the repository when left out.
+projects:
+  - name: Shop
+    repo: example/shop
+    group: Shop
+    about: The web shop and its checkout
+  - name: Shop-iOS
+    repo: example/shop-ios
+    group: Shop
+    about: The shop on the iPhone

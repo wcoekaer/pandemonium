@@ -321,3 +321,13 @@ know nothing of that sandbox. All this is kept with the session, so it also hold
   mission with the number of the route, never with its text. Check and setup commands of a mission are never taken from it.
 - Limits: three at once, one for each session, 15 minutes, one reminder. By itself: three in 24 hours, once for each circle, and only when an account is known to have more left than you set.
 - Who may: `look` keys read, sending one needs what starting a session needs, and the two switches, "not a problem" and changing the words of a route need you.
+
+### Modules
+
+An optional part is a folder next to `pandemonium/` with a `console.py` and a `console.js`, and exists when `config.yaml` has a setting with the name of the folder. The first is AI-PM (`aipm/README.md`). The console knows none of them by name: they
+bring their button, their page, their requests and their words for the log.
+
+- **They get the least.** A request of a module is for you alone, so no key can make it. It works only at home and is written down. It has to say what is different, and cannot answer a request that the console has. So whoever forgets to say something gets a
+  request that is too strict, not one that is open.
+- **They are trusted code.** A module runs inside the console, and its page has the rights of the console's own page. This is for parts that live in this repository, not for something downloaded.
+- Rejected: finding modules without a setting (a folder that lies there should do nothing), and a repository of its own for AI-PM (what masks secrets would exist twice, and the console and that machine could grow apart).

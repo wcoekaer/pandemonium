@@ -1,0 +1,7 @@
+#!/bin/bash
+# shot page.html out.png [width] [height]      page.html may also be an address on this machine, http://127.0.0.1:…
+set -e
+[ $# -ge 2 ] || { echo "shot page.html out.png [width] [height]" >&2; exit 2; }
+case "$1" in http://127.0.0.1:*|http://localhost:*) at="$1" ;; *) at="file://$(realpath "$1")" ;; esac
+browser --window-size="${3:-1280},${4:-800}" --virtual-time-budget=6000 --screenshot="$(realpath -m "$2")" "$at"
+[ -s "$2" ] && echo "$2: $(identify -format '%wx%h' "$2")"

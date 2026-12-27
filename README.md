@@ -17,7 +17,7 @@ It comes in seventeen themes. The picture above is the first of them, sci-fi, an
 **On this page:** [What it can do](#what-it-can-do), [A look around](#a-look-around), [Install](#install), [How sessions work](#how-sessions-work),
 [Patrol and Pathfinder](#patrol-and-pathfinder), [Missions](#missions), [Agents that direct agents](#agents-that-direct-agents), [Talking agents, and the map](#talking-agents-and-the-map),
 [First officer](#first-officer), [Reports](#reports), [Night shift](#night-shift), [On your phone](#on-your-phone),
-[Two accounts](#two-accounts-on-one-machine), [Keys](#keys), [Themes](#themes), [For scripts](#for-scripts), [How it is built](#how-it-is-built)
+[AI-PM](#ai-pm), [Two accounts](#two-accounts-on-one-machine), [Keys](#keys), [Themes](#themes), [For scripts](#for-scripts), [How it is built](#how-it-is-built)
 
 ## What it can do
 
@@ -60,6 +60,10 @@ It comes in seventeen themes. The picture above is the first of them, sci-fi, an
 - **[Phone](#on-your-phone)**: the whole console on a small screen, with notifications when an agent needs you, a question for Siri, and a voice in your house that reads questions aloud.
 - **[From outside](#from-outside)**: an optional second door for the road that opens only with a passkey.
 
+**Let others ask**
+
+- **[AI-PM](#ai-pm)**: people you trust ask questions about your projects on a machine of its own, get answers, PDFs, slides and pages, and can change nothing.
+
 **Keep it in order**
 
 - **[Accounts](#accounts-and-budget)**: who is signed in where, how much budget is left and how long it will last, and several accounts side by side on one machine.
@@ -87,12 +91,14 @@ It comes in seventeen themes. The picture above is the first of them, sci-fi, an
 | Night shift | off | Settings, *Night shift* |
 | A voice in your house | off | Settings, *New key for a script*, *Home assistant* |
 | The door to the internet | does not exist | `outside` in `config.yaml`, and a passkey |
+| AI-PM | does not exist | a machine of its own, and `aipm` in `config.yaml` |
 
 ### What it does not do
 
 - The console never switches accounts by itself, never merges without your click, and never pushes.
 - It does not replace Claude Code or Codex. They run on your machines as always, with your sign-in and your settings.
 - It is for one person. Whoever signs in sees and controls everything, so there are no users with different rights. Only keys for scripts have levels.
+  Whoever should only ask about your projects gets a token for [AI-PM](#ai-pm), which knows nothing of the console.
 - It works with Claude Code and Codex, on Macs and Linux machines. The console itself needs a Mac.
 - It has no cloud service of its own. The console talks to your machines over SSH, and to your browsers. Only this goes further: what the first officer and *The day* give Claude to
   read, with your own sign-in; what you hand over to the other tool, or what a pathfinder is told, as if you had typed it there; notifications, through the push service of your browser's maker; and the request for a certificate, if you open the door to the outside. Your agents
@@ -434,6 +440,15 @@ curl ... -d '{"do": "door", "shut": true}'                        # shuts the do
 
 An `id` works once, for three minutes, and only while the same question is on the screen. Whoever can speak to your assistant can say yes to harmless commands and
 shut or open that door, so do not give this key to one that strangers can reach.
+
+## AI-PM
+
+An optional module for somebody you trust, such as a product manager. They sign in with a token on a machine of its own, and ask Claude about your projects. Claude reads the source and answers in plain words, or makes a PDF, slides,
+a document or a page to browse. Nothing can be changed from there, and everyone sees only the projects you choose.
+
+![AI-PM in its five looks: flocks of dots, an answer next to a city in the morning, drops of liquid metal, a map with mountains, the same city at night, and a harp](aipm/picture.webp)
+
+What it needs, how to install it, and why nothing can be changed: [aipm/README.md](aipm/README.md). Without the setting `aipm` in `config.yaml`, nothing of it is there.
 
 ## Two accounts on one machine
 

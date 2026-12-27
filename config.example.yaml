@@ -44,6 +44,11 @@ folders:
 # outside: https://console.example.com
 # outside_port: 8443          # where your router sends port 443 to
 
+# AI-PM: a machine on which people you trust can ask questions about your projects, and change nothing. What you would type after
+# "ssh" to get there, as a user who may use sudo. Read aipm/README.md first.
+# aipm: admin@pm.example.com
+# aipm: {ssh: admin@pm.example.com, options: ["-i", "~/.ssh/id_pm"]}
+
 # No notifications to your phone in these hours; what still waits is sent afterward. "" for no quiet hours.
 quiet: "22:00-07:00"
 

@@ -1,0 +1,10 @@
+[Unit]
+Description=AI-PM: keeps the copies at what is on the main branch
+
+[Timer]
+OnBootSec=1min
+OnUnitInactiveSec=5min
+RandomizedDelaySec=20
+
+[Install]
+WantedBy=timers.target

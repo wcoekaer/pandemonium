@@ -1,0 +1,43 @@
+# The web server in front of AI-PM. install.sh fills in the name and the port.
+{
+	admin off
+	acme_ca https://acme-v02.api.letsencrypt.org/directory
+	servers {
+		timeouts {
+			read_header 10s
+			read_body 30s
+			idle 2m
+		}
+		max_header_size 8KB
+	}
+}
+
+@NAME@ {
+	request_body {
+		max_size 200KB
+	}
+	encode zstd gzip {
+		match {
+			header Content-Type text/html*
+			header Content-Type text/css*
+			header Content-Type text/javascript*
+			header Content-Type application/json*
+		}
+	}
+	header {
+		-Server
+		-Via
+		defer
+	}
+	reverse_proxy 127.0.0.1:@PORT@ {
+		# Answers arrive word by word.
+		flush_interval -1
+	}
+	log {
+		output file /var/log/caddy/aipm.log {
+			mode 600
+			roll_size 10MiB
+			roll_keep 5
+		}
+	}
+}

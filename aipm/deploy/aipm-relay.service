@@ -1,0 +1,40 @@
+[Unit]
+Description=AI-PM: passes requests from the sandbox on to the model
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=aipm-relay
+Group=aipm-relay
+SupplementaryGroups=aipm-run
+Environment=PYTHONPATH=/opt/aipm/lib PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/aipm/venv/bin/python -m aipm relay
+LoadCredential=anthropic:/etc/aipm/keys/anthropic
+RuntimeDirectory=aipm-relay
+RuntimeDirectoryMode=0755
+Restart=always
+RestartSec=3
+ProtectSystem=strict
+InaccessiblePaths=-/data -/scratch -/etc/aipm/keys
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectProc=invisible
+SystemCallFilter=@system-service
+SystemCallArchitectures=native
+MemoryMax=1G
+
+[Install]
+WantedBy=multi-user.target

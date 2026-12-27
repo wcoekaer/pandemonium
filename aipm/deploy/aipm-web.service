@@ -1,0 +1,41 @@
+[Unit]
+Description=AI-PM: the web service
+After=network.target aipm-run.service
+Wants=aipm-run.service
+
+[Service]
+User=aipm-web
+Group=aipm-web
+Environment=PYTHONPATH=/opt/aipm/lib PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/aipm/venv/bin/python -m aipm web
+Restart=always
+RestartSec=3
+ProtectSystem=strict
+ReadWritePaths=/data/web
+# It shows what the runner made of them; the projects themselves it cannot read.
+InaccessiblePaths=-/data/projects -/data/keeper -/scratch -/etc/aipm/keys
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_UNIX
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectProc=invisible
+SystemCallFilter=@system-service
+SystemCallArchitectures=native
+IPAddressAllow=localhost
+IPAddressDeny=any
+MemoryMax=2G
+LimitNOFILE=8192
+
+[Install]
+WantedBy=multi-user.target

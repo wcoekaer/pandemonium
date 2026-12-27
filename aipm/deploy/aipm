@@ -1,0 +1,24 @@
+#!/bin/bash
+# The command on the machine of AI-PM, for whoever may use sudo there.
+#   aipm people list | add NAME --projects A,B | edit ID … | renew ID | remove ID
+#   aipm key anthropic | key github OWNER       asks for the key without showing it
+#   aipm fetch                                  looks at GitHub now
+set -euo pipefail
+cd /
+case "${1:-}" in
+  people) exec runuser -u aipm-web -- env PYTHONPATH=/opt/aipm/lib PYTHONDONTWRITEBYTECODE=1 /opt/aipm/venv/bin/python -m aipm "$@" ;;
+  key)
+    case "${2:-}" in
+      anthropic) file=/etc/aipm/keys/anthropic ;;
+      github) [[ "${3:-}" =~ ^[A-Za-z0-9-]+$ ]] || { echo "aipm key github OWNER" >&2; exit 2; }; file=/etc/aipm/keys/github/$3 ;;
+      *) echo "aipm key anthropic | key github OWNER" >&2; exit 2 ;;
+    esac
+    [ -t 0 ] && printf 'Paste it here (it is not shown), then press Return: ' >&2
+    read -rs key; [ -t 0 ] && echo >&2
+    [ -n "$key" ] || { echo "Nothing was entered, so nothing changed." >&2; exit 1; }
+    umask 077; printf '%s\n' "$key" > "$file.new"; mv -f "$file.new" "$file"
+    if [ "$2" = anthropic ]; then systemctl restart aipm-relay; else systemctl start --no-block aipm-keeper; fi
+    echo "Saved." ;;
+  fetch) systemctl start aipm-keeper ;;
+  *) sed -n '2,5s/^# *//p' "$0" >&2; exit 2 ;;
+esac

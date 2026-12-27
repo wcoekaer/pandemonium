@@ -1,0 +1,14 @@
+#!/bin/bash
+# topdf page.html [out.pdf]    also takes .pptx and .docx when LibreOffice is installed
+set -e
+[ $# = 1 ] && set -- "$1" "${1%.*}.pdf"
+[ $# = 2 ] || { echo "topdf page.html [out.pdf]" >&2; exit 2; }
+case "$1" in
+  *.pptx|*.docx|*.xlsx)
+    office=/opt/aipm/office/program/soffice
+    [ -x "$office" ] || { echo "Office files cannot be turned into PDF here. Make the PDF from a page." >&2; exit 1; }
+    dir=$(mktemp -d); trap 'rm -rf "$dir"' EXIT
+    said=$("$office" -env:UserInstallation=file://"$dir"/profile --headless --convert-to pdf --outdir "$dir" "$1" 2>&1) && mv "$dir"/*.pdf "$2" || { echo "$said" >&2; exit 1; } ;;
+  *) browser --no-pdf-header-footer --virtual-time-budget=6000 --print-to-pdf="$(realpath -m "$2")" "file://$(realpath "$1")" ;;
+esac
+[ -s "$2" ] && echo "$2: $(pdfinfo "$2" | awk '/^Pages/{print $2}') pages"

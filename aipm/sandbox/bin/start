@@ -1,0 +1,5 @@
+#!/bin/bash
+# Runs inside the sandbox: opens the one way out, to the relay, and starts what it is told.
+socat TCP-LISTEN:8000,bind=127.0.0.1,reuseaddr,fork UNIX-CONNECT:/run/relay.sock 2>/dev/null &
+for _ in $(seq 1 100); do (exec 3<>/dev/tcp/127.0.0.1/8000) 2>/dev/null && break; sleep .05; done
+exec "$@"

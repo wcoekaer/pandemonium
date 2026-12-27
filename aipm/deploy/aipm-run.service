@@ -1,0 +1,44 @@
+[Unit]
+Description=AI-PM: answers questions, each in a sandbox
+After=aipm-relay.service
+Wants=aipm-relay.service
+
+[Service]
+User=aipm-run
+Group=aipm-run
+SupplementaryGroups=aipm-read aipm-web
+Environment=PYTHONPATH=/opt/aipm/lib PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/aipm/venv/bin/python -m aipm run
+RuntimeDirectory=aipm-run
+RuntimeDirectoryMode=0755
+Restart=always
+RestartSec=3
+KillMode=control-group
+# It has no network of its own either: the relay is reached through a socket.
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+ProtectSystem=strict
+ReadWritePaths=/scratch/work /scratch/home
+InaccessiblePaths=-/data/web -/data/keeper -/etc/aipm/keys
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictSUIDSGID=yes
+LockPersonality=yes
+ProtectClock=yes
+SystemCallArchitectures=native
+# Parts of the kernel that nothing here needs, and that have had more than their share of holes. It counts in the sandboxes too.
+SystemCallFilter=~@clock @cpu-emulation @module @obsolete @raw-io @reboot @swap bpf perf_event_open userfaultfd io_uring_setup io_uring_enter io_uring_register add_key request_key keyctl kexec_load kexec_file_load open_by_handle_at fanotify_init quotactl quotactl_fd lookup_dcookie vmsplice
+SystemCallErrorNumber=EPERM
+# What all questions together may use. The runner gets this branch of the kernel's accounting as its own, and gives each question a part of it.
+Delegate=memory pids
+DelegateSubgroup=service
+MemoryMax=75%
+MemorySwapMax=0
+TasksMax=1500
+CPUWeight=50
+OOMPolicy=continue
+
+[Install]
+WantedBy=multi-user.target

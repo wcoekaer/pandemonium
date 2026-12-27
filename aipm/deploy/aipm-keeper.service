@@ -1,0 +1,39 @@
+[Unit]
+Description=AI-PM: fetches the repositories and lays out copies to read
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=aipm-keeper
+Group=aipm-keeper
+SupplementaryGroups=aipm-read
+Environment=PYTHONPATH=/opt/aipm/lib PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/aipm/venv/bin/python -m aipm keeper
+# Every file in there, OWNER as github_OWNER. The key of the relay lies elsewhere.
+LoadCredential=github:/etc/aipm/keys/github
+TimeoutStartSec=3h
+Nice=10
+IOSchedulingClass=idle
+UMask=0022
+ProtectSystem=strict
+ReadWritePaths=/data/keeper /data/projects /data/index
+InaccessiblePaths=-/data/web -/scratch -/etc/aipm/keys
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectProc=invisible
+SystemCallFilter=@system-service
+SystemCallArchitectures=native
