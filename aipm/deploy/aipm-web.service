@@ -2,6 +2,8 @@
 Description=AI-PM: the web service
 After=network.target aipm-run.service
 Wants=aipm-run.service
+# At boot the disks can be later than this.
+RequiresMountsFor=/data
 
 [Service]
 User=aipm-web

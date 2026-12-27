@@ -2,6 +2,8 @@
 Description=AI-PM: fetches the repositories and lays out copies to read
 After=network-online.target
 Wants=network-online.target
+# At boot the disks can be later than this.
+RequiresMountsFor=/data
 
 [Service]
 Type=oneshot

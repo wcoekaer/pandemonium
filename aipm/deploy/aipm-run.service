@@ -2,6 +2,8 @@
 Description=AI-PM: answers questions, each in a sandbox
 After=aipm-relay.service
 Wants=aipm-relay.service
+# At boot the disks can be later than this.
+RequiresMountsFor=/data /scratch
 
 [Service]
 User=aipm-run

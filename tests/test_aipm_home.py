@@ -143,3 +143,13 @@ def test_the_setting():
 def test_the_log_has_words_for_it(tmp_path):
     console(tmp_path, There(tmp_path))
     assert {what for what, how in AiPm.asks.items() if how.get("says")} == {"pm_add", "pm_change", "pm_renew", "pm_remove"} == {what for what in web.NOTED if what.startswith("pm_")}
+
+
+def test_who_writes_on_a_disk_waits_for_it():
+    """At boot the disks can be later than the services."""
+    units = {f.name: f.read_text().splitlines() for f in (Path(__file__).parent.parent / "aipm" / "deploy").glob("*.service")}
+    said = lambda unit, what: {path for line in units[unit] if line.startswith(what + "=") for path in line.split("=", 1)[1].split()}
+    needs = {unit: {"/" + path.split("/")[1] for path in said(unit, "ReadWritePaths")} for unit in units}
+    assert needs == {"aipm-keeper.service": {"/data"}, "aipm-relay.service": set(), "aipm-run.service": {"/scratch"}, "aipm-web.service": {"/data"}}
+    needs["aipm-run.service"].add("/data")  # it reads the projects there
+    assert {unit: said(unit, "RequiresMountsFor") for unit in units} == needs
